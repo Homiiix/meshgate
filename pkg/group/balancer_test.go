@@ -304,3 +304,39 @@ func TestFormatRendersTable(t *testing.T) {
 		}
 	}
 }
+
+// TestPartialOptionsKeepWhatTheCallerSet guards a real trap: setting only one
+// field of Options must not silently discard it in favour of the defaults.
+func TestPartialOptionsKeepWhatTheCallerSet(t *testing.T) {
+	// Only Cooldown is set. The thresholds must still default to two failures,
+	// and the caller's cooldown must survive.
+	b, err := New(PolicyFailover, members("a", "b"), Options{Cooldown: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Report("a", false, "", at(0))
+	if got := mustPick(t, b, "", at(0)); got != "a" {
+		t.Fatalf("one failure demoted a; threshold was not defaulted: %q", got)
+	}
+	b.Report("a", false, "", at(0))
+	if got := mustPick(t, b, "", at(0)); got != "b" {
+		t.Fatalf("two failures did not demote a: %q", got)
+	}
+	// The caller's one-minute cooldown is in force, so a single success just
+	// after the failure cannot bring it back.
+	b.Report("a", true, "", at(time.Second))
+	if got := mustPick(t, b, "", at(time.Second)); got != "b" {
+		t.Fatalf("cooldown was discarded: %q", got)
+	}
+}
+
+// TestEmptyOptionsTakeDefaults covers the zero-value path used by Config.
+func TestEmptyOptionsTakeDefaults(t *testing.T) {
+	b, err := New(PolicyFailover, members("a", "b"), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.opts != DefaultOptions() {
+		t.Fatalf("opts = %+v, want the defaults %+v", b.opts, DefaultOptions())
+	}
+}

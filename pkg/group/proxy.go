@@ -38,12 +38,36 @@ type Config struct {
 	DialTimeout  time.Duration
 	IdleTimeout  time.Duration // UDP flow idle timeout
 
+	// LinkProbe reports whether the member's tunnel currently has an
+	// authenticated peer connection. The supervisor supplies
+	// tunnel.L4Links(name) > 0 here.
+	//
+	// This is the difference between guessing and knowing. The connect probe
+	// below can only observe that the member's listener behaved like a live
+	// chain; LinkProbe says whether the Kharej side is actually connected, so a
+	// dead server is demoted without waiting out a probe timeout, and a member
+	// whose carrier is up but whose target refuses still fails the connect
+	// probe. Both signals must agree before a member is treated as healthy.
+	//
+	// Nil disables it and leaves the connect probe alone.
+	LinkProbe func(name string) (up bool, detail string)
+
+	// Health tunes demotion and recovery. Zero fields take DefaultOptions, so a
+	// caller that does not care gets the anti-flap defaults. A long cooldown
+	// delays a repaired member rejoining, which is the trade against flapping.
+	Health Options
+
 	Logf func(format string, args ...any)
 }
 
 func (c *Config) fill() {
 	if c.ProbeTimeout <= 0 {
 		c.ProbeTimeout = 9 * time.Second
+	}
+	// An entirely unset Health takes the anti-flap defaults. A partially set one
+	// keeps what the caller chose, with New filling the thresholds.
+	if c.Health == (Options{}) {
+		c.Health = DefaultOptions()
 	}
 	if c.DialTimeout <= 0 {
 		c.DialTimeout = 5 * time.Second
@@ -74,7 +98,7 @@ type Runner struct {
 // error before serving.
 func Start(ctx context.Context, cfg Config) (*Runner, error) {
 	cfg.fill()
-	bal, err := New(cfg.Policy, cfg.Members, DefaultOptions())
+	bal, err := New(cfg.Policy, cfg.Members, cfg.Health)
 	if err != nil {
 		return nil, err
 	}
@@ -280,6 +304,16 @@ func (r *Runner) probeLoop(ctx context.Context) {
 // speak first (TLS, HTTP, Xray) and stays open; a dead chain closes the stream
 // when its carrier wait expires.
 func (r *Runner) probe(m Member) (bool, string) {
+	// The tunnel's own view comes first: no authenticated peer means nothing can
+	// traverse this member, whatever the local listener does.
+	if r.cfg.LinkProbe != nil {
+		if up, detail := r.cfg.LinkProbe(m.Name); !up {
+			if detail == "" {
+				detail = "no authenticated peer"
+			}
+			return false, detail
+		}
+	}
 	d := net.Dialer{Timeout: r.cfg.DialTimeout}
 	c, err := d.Dial("tcp", m.Addr)
 	if err != nil {

@@ -123,8 +123,19 @@ func New(policy Policy, members []Member, opts Options) (*Balancer, error) {
 	if len(members) == 0 {
 		return nil, errors.New("group: needs at least one member")
 	}
-	if opts.FailThreshold <= 0 || opts.RecoverThreshold <= 0 {
+	// An entirely unset Options takes the defaults, so the safe behaviour is the
+	// one you get by forgetting to think about it. Individual thresholds are
+	// filled the same way, but a caller who sets Cooldown keeps it — including
+	// zero, which means no cooldown at all.
+	if opts == (Options{}) {
 		opts = DefaultOptions()
+	} else if d := DefaultOptions(); opts.FailThreshold <= 0 || opts.RecoverThreshold <= 0 {
+		if opts.FailThreshold <= 0 {
+			opts.FailThreshold = d.FailThreshold
+		}
+		if opts.RecoverThreshold <= 0 {
+			opts.RecoverThreshold = d.RecoverThreshold
+		}
 	}
 	b := &Balancer{
 		policy: policy,
