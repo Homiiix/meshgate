@@ -168,23 +168,51 @@ go run ./cmd/karevan-local     # simulated tunnels; http://127.0.0.1:6969/<path>
 
 ## Known gaps (roadmap candidates)
 
-Verified absent from the tree, not merely undocumented:
+Verified absent from the tree, not merely undocumented. Ranked roughly by
+value-per-risk. Deeper detail in [SUBSYSTEMS.md](SUBSYSTEMS.md).
 
-1. **No container story.** No `Dockerfile`, no compose. Root + systemd + Linux
+**Operational safety — small, high value, low risk**
+
+1. **Health has no fixes, only advice.** `pkg/health` returns a `Fix` *string*
+   and nothing executes it; every failure is a manual copy-paste. The common
+   cases (Optimize, enable the agent, restart a unit, chmod a binary) are all
+   safe to automate behind a confirmation.
+2. **Updates cannot be rolled back.** A failed `try-restart` leaves the new
+   binary installed with no previous-version snapshot. Kernel tunnels
+   (`karevan@*`) are never restarted at all after an update.
+3. **Releases are unsigned.** Trust is HTTPS + `SHA256SUMS` from the same
+   release, so a compromised repo account produces checksums that verify. Sigstore
+   or minisign would close this.
+4. **First-connection downgrade.** The legacy `CT4\x01/02` handshake is accepted
+   until a pin exists, so a hostile path can force the unsealed target header on
+   the very first connection. Defaulting new tunnels to strict auth is a one-line
+   policy change with real security value.
+
+**Platform reach**
+
+5. **No container story.** No `Dockerfile`, no compose. Root + systemd + Linux
    only, which rules out most PaaS and NAS deployments.
-2. **No metrics.** Telemetry is SSE to the panel plus the Telegram bot. No
+6. **No multi-hop.** A Kharej server must be reachable from Iran directly.
+
+**Observability and automation**
+
+7. **No metrics.** Telemetry is SSE to the panel plus the Telegram bot. No
    `/metrics`, no Prometheus, no webhook alerting — nothing an ops stack can
    scrape or alert on.
-3. **No automation API.** Management is the session+CSRF web UI or the
-   interactive CLI. No token-authenticated REST surface.
-4. **Single-server panel.** `state.json` is per box; ten Kharej servers means
-   ten logins and no aggregate view.
-5. **Traffic is per tunnel, not per forward.** `pkg/tunnel/traffic.go` reads
-   interface counters, so a single service on a shared tunnel cannot be metered
-   or capped.
-6. **No downstream client configs.** Nothing emits sing-box / v2ray / WireGuard
-   peer configs or subscription links; it is server-to-server only.
-7. **No multi-hop.** A Kharej server must be reachable from Iran directly.
+8. **No automation API.** Management is the session+CSRF web UI or the
+   interactive CLI. No token-authenticated REST surface, and the CSRF token is a
+   single process-wide value rather than per-session.
+
+**Multi-tenancy and reach**
+
+9. **Single-server panel.** `state.json` is per box; ten Kharej servers means ten
+   logins and no aggregate view.
+10. **Traffic is per tunnel, not per forward.** `pkg/tunnel/traffic.go` reads
+    interface counters, so a single service on a shared tunnel cannot be metered
+    or capped.
+11. **No downstream client configs.** Nothing emits sing-box / v2ray / WireGuard
+    peer configs or subscription links; it is server-to-server only.
+
 
 ## Releasing
 
