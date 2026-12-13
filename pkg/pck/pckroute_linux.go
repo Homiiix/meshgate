@@ -163,7 +163,7 @@ func firstUsableIface() string {
 		return ""
 	}
 	for _, in := range ifaces {
-		// A point-to-point interface is a tunnel (a layer-3 Karevan device
+		// A point-to-point interface is a tunnel (a layer-3 MeshGate device
 		// among them), never the way out to the peer.
 		if in.Flags&net.FlagUp == 0 || in.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
 			continue

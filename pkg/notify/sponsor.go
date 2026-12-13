@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/atomicfile"
-	"karevan/pkg/sponsor"
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/sponsor"
 )
 
 const (

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/streamtls"
 )
 
 func TestProtectedStreamSetupFromDialer(t *testing.T) {

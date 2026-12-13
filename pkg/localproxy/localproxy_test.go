@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/socks"
+	"meshgate/pkg/socks"
 )
 
 // startEcho is a TCP service that echoes what it receives — the destination

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 // IsPassivePeer reports whether tc listens for incoming connections and may

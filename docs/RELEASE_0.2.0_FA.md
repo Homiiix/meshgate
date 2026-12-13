@@ -1,4 +1,4 @@
-# Karevan 0.2.0 — پایداری WireGuard و کریر Reverse
+# MeshGate 0.2.0 — پایداری WireGuard و کریر Reverse
 
 ## رفع خطای گزارش‌شده
 
@@ -7,18 +7,18 @@
 برای بازیابی فوری تونل t1 که در لاگ گزارش شده، روی همان سرور Ubuntu اجرا کنید:
 
 ```bash
-sudo apt-get update && sudo apt-get install -y wireguard-tools && sudo systemctl restart karevan@t1.service && sudo systemctl --no-pager --full status karevan@t1.service
+sudo apt-get update && sudo apt-get install -y wireguard-tools && sudo systemctl restart meshgate@t1.service && sudo systemctl --no-pager --full status meshgate@t1.service
 ```
 
 این فرمان فقط خطای وابستگی گزارش‌شده را رفع می‌کند. اگر سرویس هنوز failed است، متن کامل journal لازم است:
 
 ```bash
-sudo journalctl -u karevan@t1.service -n 80 --no-pager -o cat
+sudo journalctl -u meshgate@t1.service -n 80 --no-pager -o cat
 ```
 
 ## باگ‌فیکس‌ها
 
-- Reverse WireGuard اکنون به سرویس کرنلی karevan@ متصل می‌شود. قبلاً فقط وجود Reverse=true باعث انتخاب موتور اختصاصی می‌شد که مسئول پروتکل WireGuard نیست. Apply، سرویس قدیمی اشتباه را غیرفعال می‌کند.
+- Reverse WireGuard اکنون به سرویس کرنلی meshgate@ متصل می‌شود. قبلاً فقط وجود Reverse=true باعث انتخاب موتور اختصاصی می‌شد که مسئول پروتکل WireGuard نیست. Apply، سرویس قدیمی اشتباه را غیرفعال می‌کند.
 - نبود wg پیش از teardown تشخیص داده می‌شود؛ فایل موقت کلید خصوصی در شکست wg set هم پاک می‌شود.
 - ذخیرهٔ هم‌زمان فایل env از CLI و پنل، فایل موقت یکتا با مجوز 0600 دارد؛ نوشتن، Sync، Close و rename بررسی می‌شوند. این تغییر مشکل برخورد فایل .tmp را رفع می‌کند؛ تراکنش مشترک state.json و env یا داوری آخرین نویسنده را تضمین نمی‌کند.
 - دسترسی ioctl به TUN با SyscallConn.Control انجام می‌شود تا File.Fd حالت nonblocking دستگاه را از بین نبرد؛ این کار برای لغو خواندن دستگاه بیکار اهمیت دارد.
@@ -34,7 +34,7 @@ sudo journalctl -u karevan@t1.service -n 80 --no-pager -o cat
 
 ## ارتقا و سازگاری
 
-فرمت فریم، کلیدهای رمزگذاری و قالب فایل env تغییر نکرده‌اند؛ این اصلاحات نیازمند تغییر پروتکل peer نیستند. برای Reverse WireGuardهایی که قبلاً به سرویس اشتباه engine وصل شده‌اند، پس از نصب نسخهٔ جدید یک‌بار `sudo karevan restart t1` اجرا کنید؛ این فرمان unit درست را انتخاب می‌کند. اسم t1 را فقط در صورت متفاوت‌بودن نام تونل عوض کنید.
+فرمت فریم، کلیدهای رمزگذاری و قالب فایل env تغییر نکرده‌اند؛ این اصلاحات نیازمند تغییر پروتکل peer نیستند. برای Reverse WireGuardهایی که قبلاً به سرویس اشتباه engine وصل شده‌اند، پس از نصب نسخهٔ جدید یک‌بار `sudo meshgate restart t1` اجرا کنید؛ این فرمان unit درست را انتخاب می‌کند. اسم t1 را فقط در صورت متفاوت‌بودن نام تونل عوض کنید.
 
 بافرهای TCP اکنون به autotuning کرنل وابسته‌اند؛ در مسیر با BDP بزرگ، سقف tcp_rmem/tcp_wmem و RAM باید اندازه‌گیری شود. حذف buffer ثابت تضمین افزایش سرعت هر مسیر نیست. بازیابی با restart اتصال‌های باز TCP را حفظ نمی‌کند.
 
@@ -44,7 +44,7 @@ sudo journalctl -u karevan@t1.service -n 80 --no-pager -o cat
 - تست Go برای انتخاب unit کرنلی Reverse WireGuard و ذخیرهٔ env در 128 نوشتن هم‌زمان.
 - تست Go برای انتشار خطای read/write دستگاه، بستن listener، سقف pending-auth، تخلیهٔ صف بسته، short write و retry قابل لغو.
 - تست‌های همهٔ بسته‌های Go، go vet، ShellCheck و bash -n.
-- بررسی race برای cmd/karevan-engine و pkg/tunnel به CI اضافه شده است.
+- بررسی race برای cmd/meshgate-engine و pkg/tunnel به CI اضافه شده است.
 
 تست‌های جدید به interface واقعی TUN یا دسترسی به دو سرور نیاز ندارند؛ از pipe، listener ساختگی و mock استفاده می‌کنند. WireGuard واقعی روی سرور کاربر، reboot، محدودیت‌های provider و بنچمارک p95/p99 latency و throughput هنوز باید در محیط مقصد بررسی شوند.
 

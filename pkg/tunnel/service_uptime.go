@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 // GetStatusesWithUptime reads the panel's service states and start times in one

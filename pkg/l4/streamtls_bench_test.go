@@ -6,7 +6,7 @@ import (
 	"net"
 	"testing"
 
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/streamtls"
 )
 
 func BenchmarkStreamCarrierRoundTrip(b *testing.B) {

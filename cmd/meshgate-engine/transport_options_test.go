@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 func TestLoadTransportOptions(t *testing.T) {

@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/hostip"
-	"karevan/pkg/l4"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/hostip"
+	"meshgate/pkg/l4"
+	"meshgate/pkg/tunnel"
 )
 
 func pathTestPort(t *testing.T) int {

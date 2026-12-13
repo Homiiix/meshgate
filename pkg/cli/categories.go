@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 // TunnelCategory identifies the primary architectural group of a configured tunnel.

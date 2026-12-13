@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/l4"
-	"karevan/pkg/speedtest"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/l4"
+	"meshgate/pkg/speedtest"
 )
 
 // DefaultL4Port is where the Iran responder runs the layer-4 test tunnels.
@@ -47,7 +47,7 @@ const (
 )
 
 func l4Token(token []byte) string {
-	sum := sha256.Sum256(append([]byte("karevan-conntest-l4|"), token...))
+	sum := sha256.Sum256(append([]byte("meshgate-conntest-l4|"), token...))
 	return hex.EncodeToString(sum[:])
 }
 

@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/crypto"
-	"karevan/pkg/l4"
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/crypto"
+	"meshgate/pkg/l4"
+	"meshgate/pkg/streamtls"
 )
 
 const (

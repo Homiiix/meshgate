@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/notify"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/notify"
+	"meshgate/pkg/tunnel"
 )
 
 func signWebAppInitData(botToken string, userID int64, authDate time.Time) string {

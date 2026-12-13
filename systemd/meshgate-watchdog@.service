@@ -1,17 +1,17 @@
 [Unit]
-Description=Karevan end-to-end watchdog %i
+Description=MeshGate end-to-end watchdog %i
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/karevan/karevan-watchdog %i
+ExecStart=/usr/local/lib/meshgate/meshgate-watchdog %i
 TimeoutStartSec=75
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-RuntimeDirectory=karevan-watchdog
+RuntimeDirectory=meshgate-watchdog
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
-ReadWritePaths=/run/karevan-watchdog
+ReadWritePaths=/run/meshgate-watchdog

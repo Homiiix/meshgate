@@ -26,7 +26,7 @@ class Automation(unittest.TestCase):
 elif [[ "$*" == '-n net.ipv4.tcp_available_congestion_control' ]]; then echo 'reno cubic'
 elif [[ "$1" == '-n' ]]; then echo 1
 else exit '''+ ('1' if fail else '0') + '\nfi')
-        text = source or (ROOT/'scripts/karevan-kernel.sh').read_text()
+        text = source or (ROOT/'scripts/meshgate-kernel.sh').read_text()
         # Extract only the optimizer and its helper definitions, avoiding CLI root operations.
         text = text[:text.index('\ncase "${1:-}" in')]
         f=self.d/'optimizer.sh'
@@ -40,7 +40,7 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
         (net/'statistics/rx_bytes').write_text(f'{rx}\n')
         (net/'statistics/tx_bytes').write_text(f'{tx}\n')
         (self.d/'boot_id').write_text(boot+'\n')
-        text = (ROOT/'scripts/karevan-kernel.sh').read_text()
+        text = (ROOT/'scripts/meshgate-kernel.sh').read_text()
         f = self.d/'checkpoint.sh'
         f.write_text(text[:text.index('\ncase "${1:-}" in')] + '\nDEV=ct-t1-24001 NAME=t1-24001 traffic_checkpoint\n')
         r = subprocess.run(['bash', str(f)], env=dict(self.env, CT_DIR=str(self.d), CT_SYSFS=str(self.d/'sys'),
@@ -71,9 +71,9 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
         code = ('set -euo pipefail\ndie() { echo "$*" >&2; exit 1; }\n' + helper +
                 '\nresolve_installer_version "$0" "$INSTALLER_SOURCE" "$@"\nprintf "%s\\n" "$VERSION"\n')
         env = dict(self.env, INSTALLER_SOURCE=source)
-        env.pop('KAREVAN_VERSION', None)
+        env.pop('MESHGATE_VERSION', None)
         if configured is not None:
-            env['KAREVAN_VERSION'] = configured
+            env['MESHGATE_VERSION'] = configured
         return subprocess.run(['bash', '-c', code, launcher, *args], env=env,
                               capture_output=True, text=True)
     def test_installer_version_from_bash_c_zero_argument(self):
@@ -110,8 +110,8 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
         code = ('set -euo pipefail\ndie() { echo "$*" >&2; exit 1; }\n' + helper +
                 '\nresolve_installer_version "$0" "$INSTALLER_SOURCE" "$@"\nprintf "%s|%s\\n" "$VERSION" "$APPLY_LINK"\n')
         base_env = dict(self.env, INSTALLER_SOURCE='')
-        base_env.pop('KAREVAN_VERSION', None)
-        base_env.pop('KAREVAN_APPLY_LINK', None)
+        base_env.pop('MESHGATE_VERSION', None)
+        base_env.pop('MESHGATE_APPLY_LINK', None)
         # Valid forms: --apply-link <val>, --apply-link=<val>, bash -c $0 form, combined with version, and env var.
         r = subprocess.run(['bash', '-c', code, '--', '--apply-link', 'ctunnel://AbC_123-xyZ'], env=base_env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -122,7 +122,7 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
         r = subprocess.run(['bash', '-c', code, 'bash', 'v2.0.1', '--apply-link=ctunnel://AbC_123'], env=base_env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), 'v2.0.1|ctunnel://AbC_123')
-        r = subprocess.run(['bash', '-c', code, 'bash'], env=dict(base_env, KAREVAN_APPLY_LINK='ctunnel://EnvLink_1'), capture_output=True, text=True)
+        r = subprocess.run(['bash', '-c', code, 'bash'], env=dict(base_env, MESHGATE_APPLY_LINK='ctunnel://EnvLink_1'), capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), 'latest|ctunnel://EnvLink_1')
         # Malicious or malformed setup links must be rejected before installation.
@@ -150,12 +150,12 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
         code = ('set -euo pipefail\ndie() { echo "$*" >&2; exit 1; }\n' + ver_fn +
                 '\nresolve_installer_version "$0" "$INSTALLER_SOURCE" "$@"\nprintf "%s|%s|%s\\n" "$VERSION" "$OFFLINE_PATH" "$APPLY_LINK"\n')
         base_env = dict(self.env, INSTALLER_SOURCE='')
-        for k in ('KAREVAN_VERSION', 'KAREVAN_OFFLINE', 'KAREVAN_APPLY_LINK'):
+        for k in ('MESHGATE_VERSION', 'MESHGATE_OFFLINE', 'MESHGATE_APPLY_LINK'):
             base_env.pop(k, None)
-        r = subprocess.run(['bash', '-c', code, '--', '--offline', '/tmp/karevan-offline.zip', '--apply-link', 'ctunnel://AbC_1'],
+        r = subprocess.run(['bash', '-c', code, '--', '--offline', '/tmp/meshgate-offline.zip', '--apply-link', 'ctunnel://AbC_1'],
                            env=base_env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stdout.strip(), 'latest|/tmp/karevan-offline.zip|ctunnel://AbC_1')
+        self.assertEqual(r.stdout.strip(), 'latest|/tmp/meshgate-offline.zip|ctunnel://AbC_1')
         r = subprocess.run(['bash', '-c', code, '--offline=/tmp/a.tar.gz'], env=base_env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.strip(), 'latest|/tmp/a.tar.gz|')
@@ -165,28 +165,28 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
 
         # Build valid offline directory, .zip, and .tar.gz bundles and verify use_offline().
         off_fn = script[script.index('verify_sha256_file() {'):script.index('\nWORK="$(mktemp -d)"')]
-        bundle = self.d / 'karevan-offline'
+        bundle = self.d / 'meshgate-offline'
         bundle.mkdir()
-        assets = {'karevan-linux-amd64': b'bin1', 'karevan-engine-linux-amd64': b'bin2', 'karevan-kernel.sh': b'#!/bin/sh\n'}
+        assets = {'meshgate-linux-amd64': b'bin1', 'meshgate-engine-linux-amd64': b'bin2', 'meshgate-kernel.sh': b'#!/bin/sh\n'}
         sums = ''.join(f"{hashlib.sha256(v).hexdigest()}  {k}\r\n" for k, v in assets.items())
         for k, v in assets.items():
             (bundle / k).write_bytes(v)
         (bundle / 'SHA256SUMS').write_bytes(sums.encode())
 
-        zip_path = self.d / 'karevan-offline.zip'
+        zip_path = self.d / 'meshgate-offline.zip'
         with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
             for p in sorted(bundle.iterdir()):
-                zf.write(p, f'karevan-offline/{p.name}')
-        tgz_path = self.d / 'karevan-offline.tar.gz'
+                zf.write(p, f'meshgate-offline/{p.name}')
+        tgz_path = self.d / 'meshgate-offline.tar.gz'
         with tarfile.open(tgz_path, 'w:gz') as tf:
-            tf.add(bundle, arcname='karevan-offline')
+            tf.add(bundle, arcname='meshgate-offline')
 
         run_offline = (
             'set -euo pipefail\n'
             'die() { echo "$*" >&2; exit 1; }\n'
             'step() { :; }\nok() { :; }\n'
             'ARCH=amd64\n'
-            'ASSETS=(karevan-linux-amd64 karevan-engine-linux-amd64 karevan-kernel.sh)\n'
+            'ASSETS=(meshgate-linux-amd64 meshgate-engine-linux-amd64 meshgate-kernel.sh)\n'
             + off_fn + '\nuse_offline "$1"\n'
         )
         for src in (bundle, zip_path, tgz_path):
@@ -195,14 +195,14 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
             res = subprocess.run(['bash', '-c', run_offline, 'test', str(src)],
                                  env=dict(self.env, WORK=str(work)), capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f'{src}: {res.stderr}')
-            self.assertEqual((work / 'karevan-linux-amd64').read_bytes(), b'bin1')
+            self.assertEqual((work / 'meshgate-linux-amd64').read_bytes(), b'bin1')
 
         # Corrupt bundle must be rejected before anything is installed.
         bad_zip = self.d / 'bad.zip'
         with zipfile.ZipFile(bad_zip, 'w', zipfile.ZIP_DEFLATED) as zf:
             for p in sorted(bundle.iterdir()):
-                data = b'tampered' if p.name == 'karevan-linux-amd64' else p.read_bytes()
-                zf.writestr(f'karevan-offline/{p.name}', data)
+                data = b'tampered' if p.name == 'meshgate-linux-amd64' else p.read_bytes()
+                zf.writestr(f'meshgate-offline/{p.name}', data)
         work_bad = self.d / 'work-bad'
         work_bad.mkdir()
         res = subprocess.run(['bash', '-c', run_offline, 'test', str(bad_zip)],
@@ -212,8 +212,8 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
 
         # Older archives above omit the proxy unit. New archives must verify
         # it with the other assets before the installer writes any units.
-        proxy_unit = bundle / 'karevan-proxy.service'
-        proxy_data = b'[Service]\nExecStart=/usr/local/bin/karevan proxy-serve\n'
+        proxy_unit = bundle / 'meshgate-proxy.service'
+        proxy_data = b'[Service]\nExecStart=/usr/local/bin/meshgate proxy-serve\n'
         proxy_unit.write_bytes(proxy_data)
         proxy_line = f'{hashlib.sha256(proxy_data).hexdigest()}  {proxy_unit.name}\n'
         (bundle / 'SHA256SUMS').write_bytes((sums + proxy_line).encode())
@@ -242,10 +242,10 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
                               'flock -n "$MENU_LOCK" -c true\n'
                               'echo opened > "$MENU_MARKER"\n')
         executable.chmod(0o755)
-        helper = helper.replace('/usr/local/bin/karevan', shlex.quote(str(executable)))
+        helper = helper.replace('/usr/local/bin/meshgate', shlex.quote(str(executable)))
         code = ('set -euo pipefail\nexec 9>"$MENU_LOCK"\nflock 9\n' + helper + '\nlaunch_menu\n')
         env = dict(self.env, WORK=str(work), MENU_MARKER=str(marker),
-                   MENU_LOCK=str(self.d/'menu.lock'), KAREVAN_NO_MENU='1' if disabled else '0')
+                   MENU_LOCK=str(self.d/'menu.lock'), MESHGATE_NO_MENU='1' if disabled else '0')
         if interactive:
             master, slave = pty.openpty()
             try:
@@ -275,7 +275,7 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
         self.tool('curl', '''url=''; for arg; do [[ "$arg" == https://* ]] && url="$arg"; done
 printf '%s\\n' "$url" >> "$FIXTURE/urls"
 if [[ "$url" == */releases/latest ]]; then
-    printf '%s' 'https://github.com/fixture/karevan/releases/tag/v0.2.2'
+    printf '%s' 'https://github.com/fixture/meshgate/releases/tag/v0.2.2'
 else
     [[ "$url" == */releases/download/v0.2.2/* ]] || exit 1
     while [[ "$1" != -o ]]; do shift; done
@@ -285,13 +285,13 @@ fi''')
         helper=script[script.index('fetch_release() {'):script.index('\n# Go publishes')]
         code='set -euo pipefail\ndie() { echo "$*" >&2; exit 1; }\nASSETS=(binary)\n'+helper+'\nfetch_release\n'
         result=subprocess.run(['bash','-c',code], env=dict(self.env, WORK=str(work),
-                              FIXTURE=str(fixture), VERSION='latest', REPO='fixture/karevan'),
+                              FIXTURE=str(fixture), VERSION='latest', REPO='fixture/meshgate'),
                               capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((fixture/'urls').read_text().splitlines(), [
-            'https://github.com/fixture/karevan/releases/latest',
-            'https://github.com/fixture/karevan/releases/download/v0.2.2/SHA256SUMS',
-            'https://github.com/fixture/karevan/releases/download/v0.2.2/binary'])
+            'https://github.com/fixture/meshgate/releases/latest',
+            'https://github.com/fixture/meshgate/releases/download/v0.2.2/SHA256SUMS',
+            'https://github.com/fixture/meshgate/releases/download/v0.2.2/binary'])
     def test_release_checksums_reject_duplicates_and_corruption(self):
         import hashlib
         fixture=self.d/'fixture'; fixture.mkdir()
@@ -302,7 +302,7 @@ fi''')
         script=(ROOT/'install.sh').read_text()
         fn=script[script.index('fetch_release() {'):script.index('\n# use_checkout')]
         self.tool('curl', 'while [[ "$1" != -o ]]; do shift; done; cp "$FIXTURE/${2##*/}" "$2"')
-        env=dict(self.env, WORK=str(work),FIXTURE=str(fixture),VERSION='v1.0',REPO='fixture/karevan')
+        env=dict(self.env, WORK=str(work),FIXTURE=str(fixture),VERSION='v1.0',REPO='fixture/meshgate')
         code='set -euo pipefail\ndie() { echo "$*" >&2; exit 1; }\nASSETS=(binary)\n'+fn+'\nfetch_release\n'
         for content,expected in [(checksum,0),(checksum*2,1),('0'*64+'  binary\n',1),('',1)]:
             (fixture/'SHA256SUMS').write_text(content)
@@ -311,14 +311,14 @@ fi''')
     def test_failed_engine_after_binary_replacement_identifies_stage_and_disk_version(self):
         script = (ROOT/'install.sh').read_text()
         cleanup = script[script.index('install_stage=preflight'):script.index('# bash -c SCRIPT VERSION')]
-        restart = script[script.index('install_stage=list-engines'):script.index('failed_service=karevan-panel.service')]
-        self.tool('karevan', 'echo "karevan 2.2.0"')
-        self.tool('systemctl', 'if [[ "$1" == list-units ]]; then echo "karevan-engine@demo.service loaded active running"; else exit 8; fi')
-        cleanup = cleanup.replace('/usr/local/bin/karevan version', 'karevan version')
+        restart = script[script.index('install_stage=list-engines'):script.index('failed_service=meshgate-panel.service')]
+        self.tool('meshgate', 'echo "meshgate 2.2.0"')
+        self.tool('systemctl', 'if [[ "$1" == list-units ]]; then echo "meshgate-engine@demo.service loaded active running"; else exit 8; fi')
+        cleanup = cleanup.replace('/usr/local/bin/meshgate version', 'meshgate version')
         run = subprocess.run(['bash', '-c', 'set -euo pipefail\ndie() { exit 1; }\n' + cleanup + restart],
                              env=self.env, capture_output=True, text=True)
         self.assertNotEqual(run.returncode, 0)
-        self.assertIn('KAREVAN_FAILURE restart-service 2.2.0 karevan-engine@demo.service', run.stderr)
+        self.assertIn('MESHGATE_FAILURE restart-service 2.2.0 meshgate-engine@demo.service', run.stderr)
 
     def test_atomic_replace_preserves_running_inode(self):
         src=self.d/'new'; src.write_text('new version')
@@ -398,7 +398,7 @@ if [[ "$url" == *mode=json* ]]; then cp "$FIXTURE/metadata" "$2"; else cp "$FIXT
         self.assertFalse((work/'go').exists())
         self.assertNotIn('.tar.gz', urls)
     def test_wireguard_preflight_does_not_destroy_existing_interface(self):
-        text=(ROOT/'scripts/karevan-kernel.sh').read_text()
+        text=(ROOT/'scripts/meshgate-kernel.sh').read_text()
         text=text[:text.index('\ncase "${1:-}" in')]
         marker=self.d/'deleted-interface'
         code=text+\
@@ -428,7 +428,7 @@ if [[ "$url" == *mode=json* ]]; then cp "$FIXTURE/metadata" "$2"; else cp "$FIXT
         self.tool('systemctl', '''if [[ "$1" == is-active ]]; then [[ ! -e "$MOCK/inactive" ]]; else echo restart >> "$MOCK/restarts"; fi''')
         self.tool('curl', '''url="${!#}"; if [[ "$url" == http://tunnel/* && -e "$MOCK/tunnel-fail" ]] || [[ "$url" == http://origin/* && -e "$MOCK/origin-fail" ]]; then exit 7; fi; echo ok''')
     def tick(self):
-        r=subprocess.run(['bash',str(ROOT/'scripts/karevan-watchdog.sh'),'test'],env=self.env,capture_output=True,text=True)
+        r=subprocess.run(['bash',str(ROOT/'scripts/meshgate-watchdog.sh'),'test'],env=self.env,capture_output=True,text=True)
         self.assertEqual(r.returncode,0,r.stderr)
     def test_watchdog_three_failures_and_cooldown(self):
         self.watchdog_setup(); self.tick()

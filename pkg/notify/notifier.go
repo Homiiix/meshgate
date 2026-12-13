@@ -11,10 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tgrelay"
-	"karevan/pkg/tunnel"
-	"karevan/pkg/version"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tgrelay"
+	"meshgate/pkg/tunnel"
+	"meshgate/pkg/version"
 )
 
 const (

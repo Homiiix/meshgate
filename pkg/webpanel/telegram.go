@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"karevan/pkg/notify"
+	"meshgate/pkg/notify"
 )
 
 type telegramView struct {

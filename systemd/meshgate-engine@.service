@@ -1,5 +1,5 @@
 [Unit]
-Description=Karevan engine tunnel %i
+Description=MeshGate engine tunnel %i
 After=network-online.target
 Wants=network-online.target
 
@@ -7,9 +7,9 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStartPre=/usr/local/lib/karevan/karevan-kernel up %i
-ExecStart=/usr/local/bin/karevan-engine -config /etc/karevan/tunnels/%i.env
-ExecStopPost=/usr/local/lib/karevan/karevan-kernel down %i
+ExecStartPre=/usr/local/lib/meshgate/meshgate-kernel up %i
+ExecStart=/usr/local/bin/meshgate-engine -config /etc/meshgate/tunnels/%i.env
+ExecStopPost=/usr/local/lib/meshgate/meshgate-kernel down %i
 Restart=always
 RestartSec=5
 TimeoutStartSec=90

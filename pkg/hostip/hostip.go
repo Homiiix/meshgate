@@ -98,7 +98,7 @@ func fetchIP(parent context.Context, hc *http.Client, url string, v6 bool) strin
 	if err != nil {
 		return ""
 	}
-	req.Header.Set("User-Agent", "karevan")
+	req.Header.Set("User-Agent", "meshgate")
 	res, err := hc.Do(req)
 	if err != nil {
 		return ""

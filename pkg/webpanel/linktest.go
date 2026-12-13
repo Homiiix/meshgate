@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/conntest"
-	"karevan/pkg/speedtest"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/conntest"
+	"meshgate/pkg/speedtest"
 )
 
 const (

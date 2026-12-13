@@ -13,7 +13,7 @@ if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([+-][A-Za-z0-9][A-Za-z0-9.-]*)?$
     printf 'Invalid release version: %s\n' "${VERSION}" >&2
     exit 2
 fi
-LDFLAGS="-s -w -X karevan/pkg/version.Version=${VERSION}"
+LDFLAGS="-s -w -X meshgate/pkg/version.Version=${VERSION}"
 
 rm -rf dist
 mkdir -p dist
@@ -21,16 +21,16 @@ mkdir -p dist
 for target in "amd64 amd64 -" "arm64 arm64 -" "armv7 arm 7"; do
     read -r name goarch goarm <<< "${target}"
     [[ "${goarm}" == "-" ]] && goarm=""
-    CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" go build -trimpath -ldflags="${LDFLAGS}" -o "dist/karevan-linux-${name}" ./cmd/karevan
-    CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" go build -trimpath -ldflags="${LDFLAGS}" -o "dist/karevan-engine-linux-${name}" ./cmd/karevan-engine
+    CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" go build -trimpath -ldflags="${LDFLAGS}" -o "dist/meshgate-linux-${name}" ./cmd/meshgate
+    CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" go build -trimpath -ldflags="${LDFLAGS}" -o "dist/meshgate-engine-linux-${name}" ./cmd/meshgate-engine
 done
-cp scripts/karevan-kernel.sh systemd/*.service pkg/localproxy/karevan-proxy.service install.sh dist/
-(cd dist && sha256sum karevan-linux-* karevan-engine-linux-* karevan-kernel.sh ./*.service install.sh | sed 's#  \./#  #' > SHA256SUMS)
+cp scripts/meshgate-kernel.sh systemd/*.service pkg/localproxy/meshgate-proxy.service install.sh dist/
+(cd dist && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-kernel.sh ./*.service install.sh | sed 's#  \./#  #' > SHA256SUMS)
 
 pack_zip() {
     local stage_dir="$1" out_zip="$2"
     if command -v zip >/dev/null 2>&1; then
-        (cd "${stage_dir}" && zip -9 -rq "${out_zip}" karevan-offline)
+        (cd "${stage_dir}" && zip -9 -rq "${out_zip}" meshgate-offline)
     else
         python3 - "${stage_dir}" "${out_zip}" <<'PYTHON'
 import os
@@ -39,12 +39,12 @@ import sys
 import zipfile
 
 stage, out_zip = sys.argv[1], sys.argv[2]
-root = os.path.join(stage, "karevan-offline")
+root = os.path.join(stage, "meshgate-offline")
 with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
     for name in sorted(os.listdir(root)):
         full = os.path.join(root, name)
         st = os.stat(full)
-        zi = zipfile.ZipInfo(f"karevan-offline/{name}")
+        zi = zipfile.ZipInfo(f"meshgate-offline/{name}")
         zi.compress_type = zipfile.ZIP_DEFLATED
         zi.external_attr = (stat.S_IMODE(st.st_mode) & 0xFFFF) << 16
         with open(full, "rb") as fh:
@@ -58,41 +58,41 @@ make_offline_bundle() {
     shift 3
     local stage bundle_dir
     stage="$(mktemp -d)"
-    bundle_dir="${stage}/karevan-offline"
+    bundle_dir="${stage}/meshgate-offline"
     mkdir -p "${bundle_dir}"
-    cp dist/karevan-kernel.sh dist/*.service dist/install.sh LICENSE NOTICE "${bundle_dir}/"
+    cp dist/meshgate-kernel.sh dist/*.service dist/install.sh LICENSE NOTICE "${bundle_dir}/"
     local a
     for a in "$@"; do
-        cp "dist/karevan-linux-${a}" "dist/karevan-engine-linux-${a}" "${bundle_dir}/"
+        cp "dist/meshgate-linux-${a}" "dist/meshgate-engine-linux-${a}" "${bundle_dir}/"
     done
-    chmod 0755 "${bundle_dir}"/karevan-linux-* "${bundle_dir}"/karevan-engine-linux-* "${bundle_dir}/karevan-kernel.sh" "${bundle_dir}/install.sh"
+    chmod 0755 "${bundle_dir}"/meshgate-linux-* "${bundle_dir}"/meshgate-engine-linux-* "${bundle_dir}/meshgate-kernel.sh" "${bundle_dir}/install.sh"
     chmod 0644 "${bundle_dir}"/*.service
     cat > "${bundle_dir}/OFFLINE.txt" <<EOF
-Karevan v${VERSION} — Offline Bundle (${label})
+MeshGate v${VERSION} — Offline Bundle (${label})
 
 Install or update (no GitHub / internet access required):
-  sudo bash karevan-offline/install.sh
+  sudo bash meshgate-offline/install.sh
 
 Install and immediately connect a tunnel from a setup link:
-  sudo bash karevan-offline/install.sh --apply-link 'ctunnel://...'
+  sudo bash meshgate-offline/install.sh --apply-link 'ctunnel://...'
 
 The built-in proxy is configured from Manage > Built-in Proxy on the exit server.
 Upgrade both peers before reconnecting a WS/WSS tunnel with Stream encryption enabled.
 EOF
-    (cd "${bundle_dir}" && sha256sum karevan-linux-* karevan-engine-linux-* karevan-kernel.sh ./*.service install.sh OFFLINE.txt LICENSE NOTICE | sed 's#  \./#  #' > SHA256SUMS)
+    (cd "${bundle_dir}" && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-kernel.sh ./*.service install.sh OFFLINE.txt LICENSE NOTICE | sed 's#  \./#  #' > SHA256SUMS)
     pack_zip "${stage}" "${PWD}/dist/${zip_name}"
     if [[ -n "${tgz_name}" ]]; then
-        tar -C "${stage}" -czf "${PWD}/dist/${tgz_name}" karevan-offline
+        tar -C "${stage}" -czf "${PWD}/dist/${tgz_name}" meshgate-offline
     fi
     rm -rf "${stage}"
 }
 
 # Lightweight per-architecture offline bundles.
-make_offline_bundle "linux/amd64" "karevan-offline-amd64.zip" "karevan-offline-amd64.tar.gz" amd64
-make_offline_bundle "linux/arm64" "karevan-offline-arm64.zip" "" arm64
-make_offline_bundle "linux/armv7" "karevan-offline-armv7.zip" "" armv7
+make_offline_bundle "linux/amd64" "meshgate-offline-amd64.zip" "meshgate-offline-amd64.tar.gz" amd64
+make_offline_bundle "linux/arm64" "meshgate-offline-arm64.zip" "" arm64
+make_offline_bundle "linux/armv7" "meshgate-offline-armv7.zip" "" armv7
 # Universal all-architecture bundle for mixed/unknown CPUs.
-make_offline_bundle "linux/amd64, linux/arm64, linux/armv7" "karevan-offline.zip" "karevan-offline.tar.gz" amd64 arm64 armv7
+make_offline_bundle "linux/amd64, linux/arm64, linux/armv7" "meshgate-offline.zip" "meshgate-offline.tar.gz" amd64 arm64 armv7
 
-(cd dist && sha256sum karevan-offline-*.zip karevan-offline-*.tar.gz karevan-offline.zip karevan-offline.tar.gz >> SHA256SUMS)
+(cd dist && sha256sum meshgate-offline-*.zip meshgate-offline-*.tar.gz meshgate-offline.zip meshgate-offline.tar.gz >> SHA256SUMS)
 cat dist/SHA256SUMS

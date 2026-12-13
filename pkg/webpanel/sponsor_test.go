@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/sponsor"
+	"meshgate/pkg/sponsor"
 )
 
 func TestSponsorEndpointsServeSameOriginImage(t *testing.T) {

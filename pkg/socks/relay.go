@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"karevan/pkg/tcpmss"
+	"meshgate/pkg/tcpmss"
 )
 
 // RelayTCP forwards both directions, including client bytes buffered during a

@@ -4,12 +4,12 @@ import (
 	"net/http"
 	"time"
 
-	"karevan/pkg/localproxy"
-	"karevan/pkg/schedule"
+	"meshgate/pkg/localproxy"
+	"meshgate/pkg/schedule"
 )
 
 // What the Auto Refresh and Built-in Proxy cards change on the machine.
-// karevan-local and the tests replace them.
+// meshgate-local and the tests replace them.
 var (
 	AutoRefreshHours = schedule.AutoRefreshHours
 	SetAutoRefresh   = schedule.SetAutoRefresh

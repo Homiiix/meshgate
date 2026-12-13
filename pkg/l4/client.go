@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"karevan/pkg/hostip"
+	"meshgate/pkg/hostip"
 )
 
 type client struct {

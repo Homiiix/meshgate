@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/streamtls"
 )
 
 const secureWSPath = "/stream"

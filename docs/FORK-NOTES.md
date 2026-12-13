@@ -6,7 +6,7 @@ changed, and what is missing. Written after a full read of upstream v2.2.0
 
 ## Provenance and licence obligations
 
-Karevan is a fork of [C-Tunnel](https://github.com/CIAUB/C-Tunnel) by CIAUB,
+MeshGate is a fork of [C-Tunnel](https://github.com/CIAUB/C-Tunnel) by CIAUB,
 AGPL-3.0 **plus Section 7 additional terms**. The terms bind this fork:
 
 1. **Attribution is unalterable.** `Based on C-Tunnel by CIAUB` and
@@ -15,7 +15,7 @@ AGPL-3.0 **plus Section 7 additional terms**. The terms bind this fork:
    verbatim, with the fork's own copyright added alongside.
 2. **The name is not licensed.** "C-Tunnel", the name and the logo belong to
    CIAUB. A modified version must carry a different name and branding. Hence
-   `Karevan`, its own binaries, config paths and systemd units.
+   `MeshGate`, its own binaries, config paths and systemd units.
 3. **BackPack's line stays too:** `Based on BackPack by Amin Mohammadi
    (AminMGMT)` — `pkg/cli/manage.go`, `pkg/cli/health.go`, `pkg/socks`,
    `pkg/localproxy`, `pkg/schedule` and `pkg/netscore` are ported from BackPack,
@@ -29,12 +29,12 @@ Renamed (local identity — installs alongside upstream with no collisions):
 
 | Before | After |
 |---|---|
-| Go module `ctunnel` | `karevan` |
-| `ctunnel`, `ctunnel-engine`, `ctunnel-local` | `karevan`, `karevan-engine`, `karevan-local` |
-| `/etc/ctunnel`, `/var/log/ctunnel-update.log` | `/etc/karevan`, `/var/log/karevan-update.log` |
-| `/usr/local/lib/ctunnel/ctunnel-kernel` | `/usr/local/lib/karevan/karevan-kernel` |
-| `ctunnel@`, `ctunnel-engine@`, `ctunnel-panel`, `ctunnel-agent`, `ctunnel-proxy`, `ctunnel-watchdog@` | `karevan@`, … |
-| `CTUNNEL_*` env vars | `KAREVAN_*` |
+| Go module `ctunnel` | `meshgate` |
+| `ctunnel`, `ctunnel-engine`, `ctunnel-local` | `meshgate`, `meshgate-engine`, `meshgate-local` |
+| `/etc/ctunnel`, `/var/log/ctunnel-update.log` | `/etc/meshgate`, `/var/log/meshgate-update.log` |
+| `/usr/local/lib/ctunnel/ctunnel-kernel` | `/usr/local/lib/meshgate/meshgate-kernel` |
+| `ctunnel@`, `ctunnel-engine@`, `ctunnel-panel`, `ctunnel-agent`, `ctunnel-proxy`, `ctunnel-watchdog@` | `meshgate@`, … |
+| `CTUNNEL_*` env vars | `MESHGATE_*` |
 
 **Kept on purpose — these are wire identifiers, not branding.** Changing any of
 them would break pairing with an upstream peer or make upstream backups
@@ -45,14 +45,14 @@ unreadable:
 - backup format ids `ctunnel-backup/1`, `ctunnel-backup/2`
 - the packet format itself (see below)
 
-The practical result: a Karevan peer can pair with an upstream C-Tunnel peer,
-and `ctunnel-backup/2` files restore into Karevan.
+The practical result: a MeshGate peer can pair with an upstream C-Tunnel peer,
+and `ctunnel-backup/2` files restore into MeshGate.
 
 ## Repository identity
 
 Everything that points at GitHub derives from **one** value,
 `version.RepoSlug` (`pkg/version/version.go`), which defaults to the
-placeholder `OWNER/karevan`:
+placeholder `OWNER/meshgate`:
 
 - `catalog.DefaultGitHubRepo` — release checks
 - `catalog.DefaultInstallScriptURL` — the one-line installer
@@ -64,8 +64,8 @@ placeholder `OWNER/karevan`:
 Repoint the fork at release time:
 
 ```sh
-go build -ldflags "-X karevan/pkg/version.RepoSlug=you/karevan" ./cmd/karevan
-# and/or set KAREVAN_REPO=you/karevan for install.sh
+go build -ldflags "-X meshgate/pkg/version.RepoSlug=you/meshgate" ./cmd/meshgate
+# and/or set MESHGATE_REPO=you/meshgate for install.sh
 ```
 
 The placeholder default matters: an unconfigured build 404s on the update check
@@ -73,23 +73,23 @@ instead of silently installing upstream C-Tunnel binaries over this one.
 
 ## How the system fits together
 
-Three processes per server, all driven by `/etc/karevan/state.json`:
+Three processes per server, all driven by `/etc/meshgate/state.json`:
 
-- **`karevan`** — CLI and HTTP(S) panel. Never carries traffic. Validates a
-  config via `tunnel.Normalize`, writes `/etc/karevan/tunnels/NAME.env`, and
+- **`meshgate`** — CLI and HTTP(S) panel. Never carries traffic. Validates a
+  config via `tunnel.Normalize`, writes `/etc/meshgate/tunnels/NAME.env`, and
   drives systemd.
-- **`karevan@NAME`** — kernel side, `oneshot` + `RemainAfterExit`, runs
-  `karevan-kernel up NAME`: `ip link`, iptables port-forwards tagged
-  `karevan:NAME`, xfrm IPsec, tc. Serves the 23 kernel L2/L3 methods.
-- **`karevan-engine@NAME`** — userspace data plane, one process per tunnel,
-  selected in `cmd/karevan-engine/main.go`:
+- **`meshgate@NAME`** — kernel side, `oneshot` + `RemainAfterExit`, runs
+  `meshgate-kernel up NAME`: `ip link`, iptables port-forwards tagged
+  `meshgate:NAME`, xfrm IPsec, tc. Serves the 23 kernel L2/L3 methods.
+- **`meshgate-engine@NAME`** — userspace data plane, one process per tunnel,
+  selected in `cmd/meshgate-engine/main.go`:
   - `runL4` — Layer-4 port forwarding and `NoInterface` transports
   - `runReverseCarrier` — stealth streams / Reverse / Carrier
   - `runRawBridge` — EoIP, EtherIP
   - `runUDPCrypt` — everything encrypted over UDP/ICMP/raw TCP
 
 Key packages (LOC at v2.2.0): `pkg/l4` 8.9k, `pkg/webpanel` 7.1k, `pkg/notify`
-6.9k, `cmd/karevan-engine` 6.0k, `pkg/tunnel` 5.9k, `pkg/pck` 4.5k,
+6.9k, `cmd/meshgate-engine` 6.0k, `pkg/tunnel` 5.9k, `pkg/pck` 4.5k,
 `pkg/conntest` 4.3k, `pkg/cli` 3.8k, `pkg/streamtls` 1.9k, `pkg/sponsor` 1.7k,
 `pkg/speedtest` 1.7k, `pkg/agent` 1.6k, `pkg/socks` 1.6k, `pkg/localproxy` 1.5k,
 `pkg/dpi` 1.3k, `pkg/catalog` 0.97k, `pkg/health` 0.58k.
@@ -102,8 +102,8 @@ Each tunnel gets an index `N` (1–250) and from it everything else is allocated
 a second tunnel that would reuse a subnet, an exclusive port or a forwarded
 port. This is what lets one Iran server fan out to unlimited Kharej servers.
 
-Port forwards are iptables rules tagged `karevan:NAME`, so
-`karevan-kernel down NAME` removes exactly its own and stopping one tunnel never
+Port forwards are iptables rules tagged `meshgate:NAME`, so
+`meshgate-kernel down NAME` removes exactly its own and stopping one tunnel never
 disturbs another.
 
 ### UDP-Crypt packet format
@@ -162,8 +162,8 @@ TMPDIR=/tmp go test ./...
 Run it without touching the host network:
 
 ```sh
-go run ./cmd/karevan-local     # simulated tunnels; http://127.0.0.1:6969/<path>, code ctunnel-test
-./karevan-engine -selftest     # framing + crypto round-trip
+go run ./cmd/meshgate-local     # simulated tunnels; http://127.0.0.1:6969/<path>, code ctunnel-test
+./meshgate-engine -selftest     # framing + crypto round-trip
 ```
 
 ## Known gaps (roadmap candidates)
@@ -179,7 +179,7 @@ value-per-risk. Deeper detail in [SUBSYSTEMS.md](SUBSYSTEMS.md).
    safe to automate behind a confirmation.
 2. **Updates cannot be rolled back.** A failed `try-restart` leaves the new
    binary installed with no previous-version snapshot. Kernel tunnels
-   (`karevan@*`) are never restarted at all after an update.
+   (`meshgate@*`) are never restarted at all after an update.
 3. **Releases are unsigned.** Trust is HTTPS + `SHA256SUMS` from the same
    release, so a compromised repo account produces checksums that verify. Sigstore
    or minisign would close this.

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 // IranRoutes returns all candidate routes through which an Iran server can

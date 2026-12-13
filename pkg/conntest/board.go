@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 func dot(r Result) string {

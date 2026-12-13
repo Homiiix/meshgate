@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"karevan/pkg/pck"
+	"meshgate/pkg/pck"
 )
 
 // faketcp: the sealed packets ride TCP segments built by hand and read off a
@@ -207,13 +207,13 @@ func openICMP(cfg config, dialer bool) (*icmpSocket, func(), error) {
 
 // guardICMP installs the rule that drops the kernel's echo replies to the
 // tunnel's requests and returns what removes it. The rule carries the comment
-// karevan-kernel's fw_clear looks for, so a crash does not leave it behind.
+// meshgate-kernel's fw_clear looks for, so a crash does not leave it behind.
 func guardICMP(cfg config, id uint16) func() {
 	if _, err := exec.LookPath("iptables"); err != nil {
 		log.Printf("icmp: iptables not found; the kernel's own replies will reach the peer too")
 		return func() {}
 	}
-	tag := "karevan:" + cfg.name
+	tag := "meshgate:" + cfg.name
 	base := []string{"-p", "icmp", "--icmp-type", "echo-reply"}
 	tail := []string{"-m", "mark", "!", "--mark", fmt.Sprint(icmpMark), "-m", "comment", "--comment", tag, "-j", "DROP"}
 	byID := append(append(append([]string{}, base...), "-m", "u32", "--u32", fmt.Sprintf("0>>22&0x3C@4>>16=0x%04x", id)), tail...)

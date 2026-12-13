@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/streamtls"
 )
 
 type wrapResult struct {

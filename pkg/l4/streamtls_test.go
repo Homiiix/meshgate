@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/streamtls"
 )
 
 func TestProtectedPipeResetsTCPOnMissingFIN(t *testing.T) {
@@ -228,14 +228,14 @@ func TestStreamTLSEdge(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("test uses Linux system root overrides")
 	}
-	const childEndpoint = "KAREVAN_TEST_STREAM_EDGE"
+	const childEndpoint = "MESHGATE_TEST_STREAM_EDGE"
 	if edge := os.Getenv(childEndpoint); edge != "" {
 		// Use the real dial/handshake deadlines. A shorter outer deadline also
 		// charged the child for loading its certificate roots on a busy runner.
 		ctx := t.Context()
 		cfg := Config{
 			Role: "kharej", Transport: "wss", Port: 1, RemoteIP: "192.0.2.1",
-			Token: testToken, StreamTLS: true, StreamEdge: edge, StreamPin: os.Getenv("KAREVAN_TEST_STREAM_PIN"),
+			Token: testToken, StreamTLS: true, StreamEdge: edge, StreamPin: os.Getenv("MESHGATE_TEST_STREAM_PIN"),
 		}
 		if err := cfg.check(); err != nil {
 			t.Fatal(err)
@@ -292,7 +292,7 @@ func TestStreamTLSEdge(t *testing.T) {
 		t.Helper()
 		// Isolate the system roots cache and SSL_CERT_FILE from the other tests.
 		cmd := exec.Command(os.Args[0], "-test.run", "^TestStreamTLSEdge$")
-		cmd.Env = []string{childEndpoint + "=" + edgeHost, "KAREVAN_TEST_STREAM_PIN=" + pin, "SSL_CERT_FILE=" + certPath, "SSL_CERT_DIR=" + rootsDir}
+		cmd.Env = []string{childEndpoint + "=" + edgeHost, "MESHGATE_TEST_STREAM_PIN=" + pin, "SSL_CERT_FILE=" + certPath, "SSL_CERT_DIR=" + rootsDir}
 		return cmd.CombinedOutput()
 	}
 

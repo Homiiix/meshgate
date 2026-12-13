@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/dpi"
+	"meshgate/pkg/dpi"
 )
 
 const (

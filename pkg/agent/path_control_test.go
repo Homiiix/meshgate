@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/netscore"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/netscore"
+	"meshgate/pkg/tunnel"
 )
 
 func controlConfig(t *testing.T) catalog.TunnelConfig {

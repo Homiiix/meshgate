@@ -17,7 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"karevan/pkg/tcpmss"
+	"meshgate/pkg/tcpmss"
 )
 
 const (
@@ -710,7 +710,7 @@ func RunLive(ctx context.Context, target string, probes int, onSample func(dir b
 func Recommend(lossPct, jitterMs float64) (method, reason string) {
 	switch {
 	case lossPct >= 100:
-		return "-", "the target did not answer; start the responder there (karevan speedtest-server) and open its port"
+		return "-", "the target did not answer; start the responder there (meshgate speedtest-server) and open its port"
 	case lossPct == 0 && jitterMs < 5:
 		return "gre / 6to4 / ipip", "clean link: kernel tunnels have the lowest overhead and CPU cost"
 	case lossPct < 2:

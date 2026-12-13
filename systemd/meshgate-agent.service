@@ -1,5 +1,5 @@
 [Unit]
-Description=Karevan web panel
+Description=MeshGate agent (tunnel benchmark responder and failover)
 After=network-online.target
 Wants=network-online.target
 
@@ -7,12 +7,10 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/karevan panel
+ExecStart=/usr/local/bin/meshgate agent
 Restart=always
 RestartSec=5
-TimeoutStartSec=90
 TimeoutStopSec=30
-LimitNOFILE=1048576
 
 [Install]
 WantedBy=multi-user.target

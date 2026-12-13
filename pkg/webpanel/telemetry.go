@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 const telemetrySamples = 60

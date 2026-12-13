@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/streamtls"
 )
 
-const KernelHelper = "/usr/local/lib/karevan/karevan-kernel"
+const KernelHelper = "/usr/local/lib/meshgate/meshgate-kernel"
 
 var (
 	ErrStreamPeerIdentityRequired = errors.New("import the listener's setup link to verify its fingerprint before starting")
@@ -31,16 +31,16 @@ var Run = func(name string, args ...string) (string, error) {
 func Unit(tc catalog.TunnelConfig) string {
 	tc = Effective(tc)
 	if m, ok := catalog.LookupMethod(tc.Method); ok && (m.Userspace || ((tc.Reverse || tc.Carrier) && m.Name != "wireguard")) {
-		return "karevan-engine@" + tc.Name + ".service"
+		return "meshgate-engine@" + tc.Name + ".service"
 	}
-	return "karevan@" + tc.Name + ".service"
+	return "meshgate@" + tc.Name + ".service"
 }
 
 func otherUnit(tc catalog.TunnelConfig) string {
-	if strings.HasPrefix(Unit(tc), "karevan-engine@") {
-		return "karevan@" + tc.Name + ".service"
+	if strings.HasPrefix(Unit(tc), "meshgate-engine@") {
+		return "meshgate@" + tc.Name + ".service"
 	}
-	return "karevan-engine@" + tc.Name + ".service"
+	return "meshgate-engine@" + tc.Name + ".service"
 }
 
 func systemctl(args ...string) error {

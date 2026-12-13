@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/socks"
+	"meshgate/pkg/socks"
 )
 
 // A minimal HTTP proxy: CONNECT for HTTPS (and any TCP the client tunnels
@@ -47,7 +47,7 @@ type httpProxy struct {
 
 func (p *httpProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !p.authorized(r) {
-		w.Header().Set("Proxy-Authenticate", `Basic realm="karevan"`)
+		w.Header().Set("Proxy-Authenticate", `Basic realm="meshgate"`)
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}

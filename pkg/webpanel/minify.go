@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"karevan/pkg/version"
+	"meshgate/pkg/version"
 )
 
 type preparedPanel struct {

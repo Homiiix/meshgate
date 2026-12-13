@@ -1,4 +1,4 @@
-// Package agent is the background service (karevan agent) that runs on both
+// Package agent is the background service (meshgate agent) that runs on both
 // servers next to the tunnels: it serves the tunnel benchmark responder, relays
 // Telegram traffic from Iran servers through Kharej servers, sends Telegram
 // alerts, and switches tunnels with a backup method when both passive and
@@ -14,12 +14,12 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/notify"
-	"karevan/pkg/speedtest"
-	"karevan/pkg/tgrelay"
-	"karevan/pkg/tunlisten"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/notify"
+	"meshgate/pkg/speedtest"
+	"meshgate/pkg/tgrelay"
+	"meshgate/pkg/tunlisten"
+	"meshgate/pkg/tunnel"
 )
 
 // BenchPort is where the benchmark responder listens, on the tunnel IPs and

@@ -6,7 +6,7 @@ for tool in curl flock systemctl install; do command -v "$tool" >/dev/null || { 
 read -rp 'Watchdog name (lowercase letters, digits, hyphens): ' name
 [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || { echo 'Invalid name' >&2; exit 2; }
 read -rp 'Service unit to restart (including .service): ' unit
-[[ "$unit" =~ ^(karevan-engine@[a-z0-9-]+|karevan@[a-z0-9-]+|frpc|frps)\.service$ ]] || { echo 'Unsupported unit' >&2; exit 2; }
+[[ "$unit" =~ ^(meshgate-engine@[a-z0-9-]+|meshgate@[a-z0-9-]+|frpc|frps)\.service$ ]] || { echo 'Unsupported unit' >&2; exit 2; }
 read -rp 'HTTP(S) health URL reached THROUGH the tunnel: ' tunnel_url
 read -rp 'HTTP(S) health URL for the SAME origin over an INDEPENDENT path: ' origin_url
 [[ "$tunnel_url" != "$origin_url" ]] || { echo 'The control probe must use an independent path' >&2; exit 2; }
@@ -14,15 +14,15 @@ for url in "$tunnel_url" "$origin_url"; do [[ "$url" == http://* || "$url" == ht
 read -rp 'Expected response body (one nonempty line, no trailing newline): ' expected
 [[ -n "$expected" ]] || exit 2
 src="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-install -d -m 0700 /etc/karevan/watchdog
-install -d -m 0755 /usr/local/lib/karevan
+install -d -m 0700 /etc/meshgate/watchdog
+install -d -m 0755 /usr/local/lib/meshgate
 umask 077
-tmp="$(mktemp /etc/karevan/watchdog/.config.XXXXXX)"
+tmp="$(mktemp /etc/meshgate/watchdog/.config.XXXXXX)"
 trap 'rm -f "$tmp"' EXIT
 printf 'WATCH_UNIT=%q\nTUNNEL_URL=%q\nORIGIN_URL=%q\nEXPECTED_BODY=%q\n' "$unit" "$tunnel_url" "$origin_url" "$expected" > "$tmp"
-mv -f "$tmp" "/etc/karevan/watchdog/$name.env"
-install -m 0755 "$src/scripts/karevan-watchdog.sh" /usr/local/lib/karevan/karevan-watchdog
-install -m 0644 "$src/systemd/karevan-watchdog@.service" "$src/systemd/karevan-watchdog@.timer" /etc/systemd/system/
+mv -f "$tmp" "/etc/meshgate/watchdog/$name.env"
+install -m 0755 "$src/scripts/meshgate-watchdog.sh" /usr/local/lib/meshgate/meshgate-watchdog
+install -m 0644 "$src/systemd/meshgate-watchdog@.service" "$src/systemd/meshgate-watchdog@.timer" /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now "karevan-watchdog@$name.timer"
+systemctl enable --now "meshgate-watchdog@$name.timer"
 echo 'Installed. Automatic restart arms only after the first successful tunnel probe.'

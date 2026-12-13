@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	quicALPN          = "karevan-quic-datagram/1"
-	quicFECALPN       = "karevan-quic-datagram-fec/1"
+	quicALPN          = "meshgate-quic-datagram/1"
+	quicFECALPN       = "meshgate-quic-datagram-fec/1"
 	quicInitialPacket = 1200
 	quicControlStream = 0
 )

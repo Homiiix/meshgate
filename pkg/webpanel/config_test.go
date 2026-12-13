@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/conntest"
-	"karevan/pkg/tunnel"
-	"karevan/pkg/version"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/conntest"
+	"meshgate/pkg/tunnel"
+	"meshgate/pkg/version"
 )
 
 func TestPanelPathPersistsAndRootIsHidden(t *testing.T) {

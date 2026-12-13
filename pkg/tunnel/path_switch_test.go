@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func TestSwitchPathWritesRuntimeAndKeepsPrimaryOnDisk(t *testing.T) {

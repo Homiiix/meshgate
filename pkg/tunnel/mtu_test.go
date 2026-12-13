@@ -3,9 +3,9 @@ package tunnel
 import (
 	"testing"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/crypto"
-	"karevan/pkg/dpi"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/crypto"
+	"meshgate/pkg/dpi"
 )
 
 // Every UDP-Crypt / Gaming method's catalog Overhead must cover the real

@@ -5,7 +5,7 @@ import (
 	"net"
 	"strings"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 const (

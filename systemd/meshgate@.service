@@ -1,0 +1,13 @@
+[Unit]
+Description=MeshGate kernel tunnel %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/meshgate/meshgate-kernel up %i
+ExecStop=/usr/local/lib/meshgate/meshgate-kernel down %i
+
+[Install]
+WantedBy=multi-user.target

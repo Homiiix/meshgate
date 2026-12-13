@@ -1,9 +1,9 @@
-<p align="center"><img src="assets/karevan-hero.svg" alt="Karevan" width="960"></p>
+<p align="center"><img src="assets/meshgate-hero.svg" alt="MeshGate" width="960"></p>
 
 <p align="center"><a href="README.md">English</a> · <a href="README_FA.md">فارسی</a> · <b>Русский</b></p>
 
 <p align="center">
-  <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/Karevan?color=b91c1c&label=release" alt="Release"></a>
+  <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/MeshGate?color=b91c1c&label=release" alt="Release"></a>
   <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go 1.26">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&logoColor=white" alt="Linux amd64 | arm64 | armv7">
@@ -11,7 +11,7 @@
   <a href="https://t.me/CiAUB_CH"><img src="https://img.shields.io/badge/Telegram-@CiAUB__CH-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
 </p>
 
-# Karevan
+# MeshGate
 
 Перенаправляйте порты с одного сервера в Иране на один или несколько зарубежных серверов (Kharej). Для каждого узла создаются отдельные туннель, маршруты и служба. Настройте оба конца в терминале и следите за связью и трафиком в веб-панели.
 
@@ -20,18 +20,18 @@
 Выполните команды **на обоих серверах**. Нужны Linux с systemd и права root. На обоих концах разрешите порт или IP-протокол выбранного транспорта.
 
 ```bash
-curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/Karevan/main/install.sh &&
+curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/MeshGate/main/install.sh &&
   sudo bash install.sh &&
-  sudo karevan
+  sudo meshgate
 ```
 
 Установщик выбирает последний стабильный выпуск и сверяет файлы с его SHA256SUMS. Чтобы установить именно эту версию, выполните `sudo bash install.sh v2.2.0`.
 
 ## Соединение серверов
 
-1. Откройте `sudo karevan` и выберите **Setup Iran**. Укажите метод, IP второго узла и порты для переадресации.
+1. Откройте `sudo meshgate` и выберите **Setup Iran**. Укажите метод, IP второго узла и порты для переадресации.
 2. Передайте ссылку настройки по закрытому каналу. На втором сервере выберите **Setup Kharej** и вставьте ссылку.
-3. Проверьте состояние службы и трафик командой `sudo karevan status`. Чтобы проверить весь маршрут, подключитесь через перенаправленный порт.
+3. Проверьте состояние службы и трафик командой `sudo meshgate status`. Чтобы проверить весь маршрут, подключитесь через перенаправленный порт.
 
 ### Резервные IP-адреса и переключение
 
@@ -51,7 +51,7 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/Karevan/main/inst
 
 Включите **Stream encryption** на обоих узлах. TCP и его вариант с мультиплексированием используют TLS 1.3 с закреплением ключа. Защищённые WS/WSS используют X25519 и ChaCha20-Poly1305 после HTTP Upgrade. WSS сохраняет внешний слой TLS. Сначала настройте принимающую сторону (Иран в обратном режиме, Kharej в прямом), затем импортируйте её ссылку на инициаторе соединения. Ссылка содержит токен туннеля.
 
-Обновляйте оба конца защищённых WS/WSS до 2.2.0 одновременно. При переносе принимающего узла восстановите закрытый файл `/etc/karevan/transport-identity.pem` с доступом только для владельца перед импортом резервной копии JSON.
+Обновляйте оба конца защищённых WS/WSS до 2.2.0 одновременно. При переносе принимающего узла восстановите закрытый файл `/etc/meshgate/transport-identity.pem` с доступом только для владельца перед импортом резервной копии JSON.
 
 ### Встроенный прокси
 
@@ -59,7 +59,7 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/Karevan/main/inst
 
 ## Веб-панель
 
-В меню `sudo karevan` выберите **Web Panel → Start**. Для входа используйте адрес и код, которые напечатает меню. Изначально панель работает по HTTP. Используйте доверенное соединение или настройте HTTPS до ввода кода через публичную сеть.
+В меню `sudo meshgate` выберите **Web Panel → Start**. Для входа используйте адрес и код, которые напечатает меню. Изначально панель работает по HTTP. Используйте доверенное соединение или настройте HTTPS до ввода кода через публичную сеть.
 
 ### Обзор
 
@@ -73,11 +73,11 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/Karevan/main/inst
 
 На устройстве с интернетом скачайте архив для архитектуры целевого сервера и перенесите его на сервер. Выполните команды в новом каталоге с архивом. В примере используется amd64. Для ARM замените имя файла.
 
-[amd64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/karevan-offline-amd64.zip) · [arm64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/karevan-offline-arm64.zip) · [armv7](https://github.com/CIAUB/C-Tunnel/releases/latest/download/karevan-offline-armv7.zip)
+[amd64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/meshgate-offline-amd64.zip) · [arm64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/meshgate-offline-arm64.zip) · [armv7](https://github.com/CIAUB/C-Tunnel/releases/latest/download/meshgate-offline-armv7.zip)
 
 ```bash
-unzip -q karevan-offline-amd64.zip &&
-  sudo bash karevan-offline/install.sh
+unzip -q meshgate-offline-amd64.zip &&
+  sudo bash meshgate-offline/install.sh
 ```
 
 Установщик из архива проверяет SHA256SUMS локально. Если unzip недоступен, распакуйте соответствующий архив tar.gz с помощью tar. Установите необходимые системные утилиты до отключения сервера от сети.
@@ -199,11 +199,11 @@ TCP upload       431.0 Mbps     4 TCP streams, bytes confirmed by the receiver
 
 #### Сквозное шифрование потоков
 
-Включите **Stream encryption** в CLI или панели на обеих сторонах. Сначала настройте слушателя, затем импортируйте его ссылку на подключающейся стороне. Ссылка содержит токен и публичный отпечаток слушателя. Личный ключ хранится в `/etc/karevan/transport-identity.pem`. При переносе слушателя сохраните этот файл.
+Включите **Stream encryption** в CLI или панели на обеих сторонах. Сначала настройте слушателя, затем импортируйте его ссылку на подключающейся стороне. Ссылка содержит токен и публичный отпечаток слушателя. Личный ключ хранится в `/etc/meshgate/transport-identity.pem`. При переносе слушателя сохраните этот файл.
 
 Защищённый TCP использует TLS 1.3 и позволяет менять размер начальных записей. Значение `stream_padding=0` отключает разбиение. После HTTP Upgrade защищённые WS/WSS обмениваются временными ключами X25519. ChaCha20-Poly1305 защищает проверку подлинности и данные. WSS сохраняет внешнее шифрование TLS. Для защищённых WS/WSS обновите обе стороны до `v2.2.0`. Задержка рукопожатия по умолчанию равна нулю.
 
-Для WSS через обратный прокси укажите его DNS-имя в **WSS reverse proxy**. Прокси принимает WSS с доверенным сертификатом и пересылает WebSocket Upgrade по пути `/stream` на WS-слушатель Karevan. Клиент проверяет отпечаток слушателя отдельно.
+Для WSS через обратный прокси укажите его DNS-имя в **WSS reverse proxy**. Прокси принимает WSS с доверенным сертификатом и пересылает WebSocket Upgrade по пути `/stream` на WS-слушатель MeshGate. Клиент проверяет отпечаток слушателя отдельно.
 
 #### QUIC DATAGRAM
 
@@ -322,25 +322,25 @@ TCP upload       431.0 Mbps     4 TCP streams, bytes confirmed by the receiver
 
 | Команда | Описание |
 |---|---|
-| `karevan` | Интерактивное меню |
-| `karevan status` | Туннели с состоянием и трафиком |
-| `karevan up\|restart\|down NAME` | Управление одним туннелем |
-| `karevan set-peer NAME NEW_IP` | Сменить IP удалённого сервера на месте (`-all OLD NEW` обновляет все подходящие туннели) |
-| `karevan set-profile NAME auto\|eco\|turbo\|hyper` | Сменить профиль производительности и перезапустить |
-| `karevan link NAME` | Ссылка настройки, однострочная команда установки и команды MikroTik для другой стороны |
-| `karevan apply-link 'ctunnel://…'` | Создать и запустить туннель по ссылке |
-| `karevan conntest-server` | Иранская сторона теста соединения, выводит ссылку |
-| `karevan conntest 'ctunnel-test://…'` | Зарубежная сторона: какие методы проходят, скорость, рекомендация |
-| `karevan conntest -new 'ctunnel-test://…'` | Только методы, новые в 2.0; `-only udp,udpmux` — любой список |
-| `karevan linktest HOST` | Задержка, потери и пропускная способность до HOST, например туннельного IP |
-| `karevan speedtest-server` | Ответчик для `linktest` (TCP 7711) |
-| `karevan optimize` | BBR + fq, буферы сокетов 64 МБ, IP forwarding |
-| `karevan restart-all` | Перезапустить все туннели (Manage → Auto Refresh запускает это из cron) |
-| `karevan proxy-serve` | Встроенный прокси SOCKS5/HTTP (настраивается в Manage → Built-in Proxy) |
-| `karevan agent` | Failover и ответчик бенчмарка туннелей (запускается `karevan-agent.service`) |
-| `karevan panel` | Запустить веб-панель в текущем терминале |
-| `karevan catalog` | Список всех методов |
-| `karevan --version` | Показать версию |
+| `meshgate` | Интерактивное меню |
+| `meshgate status` | Туннели с состоянием и трафиком |
+| `meshgate up\|restart\|down NAME` | Управление одним туннелем |
+| `meshgate set-peer NAME NEW_IP` | Сменить IP удалённого сервера на месте (`-all OLD NEW` обновляет все подходящие туннели) |
+| `meshgate set-profile NAME auto\|eco\|turbo\|hyper` | Сменить профиль производительности и перезапустить |
+| `meshgate link NAME` | Ссылка настройки, однострочная команда установки и команды MikroTik для другой стороны |
+| `meshgate apply-link 'ctunnel://…'` | Создать и запустить туннель по ссылке |
+| `meshgate conntest-server` | Иранская сторона теста соединения, выводит ссылку |
+| `meshgate conntest 'ctunnel-test://…'` | Зарубежная сторона: какие методы проходят, скорость, рекомендация |
+| `meshgate conntest -new 'ctunnel-test://…'` | Только методы, новые в 2.0; `-only udp,udpmux` — любой список |
+| `meshgate linktest HOST` | Задержка, потери и пропускная способность до HOST, например туннельного IP |
+| `meshgate speedtest-server` | Ответчик для `linktest` (TCP 7711) |
+| `meshgate optimize` | BBR + fq, буферы сокетов 64 МБ, IP forwarding |
+| `meshgate restart-all` | Перезапустить все туннели (Manage → Auto Refresh запускает это из cron) |
+| `meshgate proxy-serve` | Встроенный прокси SOCKS5/HTTP (настраивается в Manage → Built-in Proxy) |
+| `meshgate agent` | Failover и ответчик бенчмарка туннелей (запускается `meshgate-agent.service`) |
+| `meshgate panel` | Запустить веб-панель в текущем терминале |
+| `meshgate catalog` | Список всех методов |
+| `meshgate --version` | Показать версию |
 
 </details>
 
@@ -349,25 +349,25 @@ TCP upload       431.0 Mbps     4 TCP streams, bytes confirmed by the receiver
 
 | Путь | Назначение |
 |---|---|
-| `/etc/karevan/state.json` | Туннели, порт панели и код входа |
-| `/etc/karevan/panel.json` | Сохранённые базовый путь панели, домен и пути к сертификатам |
-| `/etc/karevan/proxy.json` | Настройки и учётные данные встроенного прокси |
-| `/etc/karevan/transport-identity.pem` | Постоянный ключ слушателя защищённых транспортов |
-| `/etc/karevan/tunnels/NAME.env` | Настройки одного туннеля |
-| `/usr/local/lib/karevan/karevan-kernel` | Создаёт интерфейсы, пробросы портов и IPsec |
-| `karevan@NAME.service` | Туннели ядра |
-| `karevan-engine@NAME.service` | UDP-Crypt, EoIP и EtherIP |
-| `karevan-panel.service` | Веб-панель |
-| `karevan-proxy.service` | Встроенный прокси SOCKS5 и HTTP |
-| `karevan-agent.service` | Failover и ответчик бенчмарка туннелей (TCP 7719 на туннельных IP) |
-| `/etc/karevan/failover/NAME` | Выбранный резервный путь или метод |
-| `/etc/karevan/telegram.json` | Настройки уведомлений Telegram (токен бота, chat ID, уведомления) |
-| `/var/log/karevan-update.log` | Журнал последнего обновления, запущенного из панели |
+| `/etc/meshgate/state.json` | Туннели, порт панели и код входа |
+| `/etc/meshgate/panel.json` | Сохранённые базовый путь панели, домен и пути к сертификатам |
+| `/etc/meshgate/proxy.json` | Настройки и учётные данные встроенного прокси |
+| `/etc/meshgate/transport-identity.pem` | Постоянный ключ слушателя защищённых транспортов |
+| `/etc/meshgate/tunnels/NAME.env` | Настройки одного туннеля |
+| `/usr/local/lib/meshgate/meshgate-kernel` | Создаёт интерфейсы, пробросы портов и IPsec |
+| `meshgate@NAME.service` | Туннели ядра |
+| `meshgate-engine@NAME.service` | UDP-Crypt, EoIP и EtherIP |
+| `meshgate-panel.service` | Веб-панель |
+| `meshgate-proxy.service` | Встроенный прокси SOCKS5 и HTTP |
+| `meshgate-agent.service` | Failover и ответчик бенчмарка туннелей (TCP 7719 на туннельных IP) |
+| `/etc/meshgate/failover/NAME` | Выбранный резервный путь или метод |
+| `/etc/meshgate/telegram.json` | Настройки уведомлений Telegram (токен бота, chat ID, уведомления) |
+| `/var/log/meshgate-update.log` | Журнал последнего обновления, запущенного из панели |
 
 Журналы:
 
 ```bash
-journalctl -u karevan@t1 -u karevan-engine@t1 -n 50
+journalctl -u meshgate@t1 -u meshgate-engine@t1 -n 50
 ```
 
 </details>
@@ -390,7 +390,7 @@ journalctl -u karevan@t1 -u karevan-engine@t1 -n 50
 
 ```bash
 git clone https://github.com/CIAUB/C-Tunnel.git
-cd Karevan
+cd MeshGate
 go test ./...
 sudo bash install.sh                  # build and install from this checkout
 bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
@@ -407,7 +407,7 @@ bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
 
 ## Лицензия
 
-Karevan — свободное ПО под лицензией [AGPL-3.0](LICENSE). Условия указания авторства и товарного знака — в [NOTICE](NOTICE).
+MeshGate — свободное ПО под лицензией [AGPL-3.0](LICENSE). Условия указания авторства и товарного знака — в [NOTICE](NOTICE).
 
 Меню Manage (туннели, состояние, проверка состояния, exit health, метрики, автообновление, встроенный прокси, расположение файлов) взято из BackPack:
 **Based on BackPack by Amin Mohammadi (AminMGMT)** — https://github.com/AminMGMT/BackPack

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/notify"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/notify"
 )
 
 const tgToken = "123456789:AAEexampleexampleexampleexample123"

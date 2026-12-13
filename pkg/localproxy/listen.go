@@ -5,8 +5,8 @@ import (
 	"log"
 	"net"
 
-	"karevan/pkg/socks"
-	"karevan/pkg/tunlisten"
+	"meshgate/pkg/socks"
+	"meshgate/pkg/tunlisten"
 )
 
 // listenUDP opens the UDP side of a SOCKS5 listener on the same address and

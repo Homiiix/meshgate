@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 const (

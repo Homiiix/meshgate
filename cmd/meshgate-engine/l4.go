@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"karevan/pkg/atomicfile"
-	"karevan/pkg/l4"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/l4"
+	"meshgate/pkg/tunnel"
 )
 
 // runL4 serves a layer-4 tunnel (pkg/l4) in either Reverse or Direct mode.
@@ -52,7 +52,7 @@ func l4Config(cfg config, dir string) (l4.Config, error) {
 	}
 	pinPath := ""
 	if base := filepath.Base(cfg.name); base != "" && base != "." && base != string(filepath.Separator) && base == cfg.name {
-		pinPath = filepath.Join("/etc/karevan/tunnels", base+".peerpin")
+		pinPath = filepath.Join("/etc/meshgate/tunnels", base+".peerpin")
 	}
 	return l4.Config{
 		Role:               cfg.role,

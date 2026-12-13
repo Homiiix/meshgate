@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func TestStreamOptionsExplainCostsBeforeJitter(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/version"
+	"meshgate/pkg/version"
 )
 
 func TestServedPanelMinifiesAndMatchesCSPHashes(t *testing.T) {
@@ -75,7 +75,7 @@ func TestIndexSupportsGzipAndETagRevalidation(t *testing.T) {
 	}
 	body, err := io.ReadAll(gr)
 	_ = gr.Close()
-	if err != nil || !strings.Contains(string(body), "Karevan") {
+	if err != nil || !strings.Contains(string(body), "MeshGate") {
 		t.Fatalf("unexpected decoded index body: err=%v len=%d", err, len(body))
 	}
 

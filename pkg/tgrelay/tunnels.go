@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"time"
 
-	"karevan/pkg/tunlisten"
+	"meshgate/pkg/tunlisten"
 )
 
 // RefreshEvery is how often ServeTunnels checks for added or removed tunnels.

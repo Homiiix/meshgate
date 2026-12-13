@@ -27,9 +27,9 @@ import (
 
 	"github.com/xtaci/smux"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/crypto"
-	"karevan/pkg/hostip"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/crypto"
+	"meshgate/pkg/hostip"
 )
 
 // Transports lists the transport names in the order the panel offers them.
@@ -246,7 +246,7 @@ func (c *Config) check() error {
 
 // wsPath is the WebSocket path, from the token, so a probe without it gets a 404.
 func wsPath(token string) string {
-	sum := sha256.Sum256([]byte("karevan-l4-ws|" + token))
+	sum := sha256.Sum256([]byte("meshgate-l4-ws|" + token))
 	return "/" + hex.EncodeToString(sum[:6])
 }
 
@@ -264,7 +264,7 @@ const (
 	handshakeTimeout = 10 * time.Second
 )
 
-var errAuth = errors.New("handshake failed: wrong token or not a Karevan peer")
+var errAuth = errors.New("handshake failed: wrong token or not a MeshGate peer")
 
 func mac(token string, tag byte, cnonce, snonce, extra []byte) []byte {
 	h := hmac.New(sha256.New, []byte(token))

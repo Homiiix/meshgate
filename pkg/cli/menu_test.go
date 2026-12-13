@@ -3,7 +3,7 @@ package cli
 import (
 	"testing"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func TestMethodMenuListsEveryActiveMethodOnceAndHidesLegacy(t *testing.T) {
@@ -32,7 +32,7 @@ func TestMethodMenuListsEveryActiveMethodOnceAndHidesLegacy(t *testing.T) {
 
 // The update runs the repository in a shell command: only owner/name passes.
 func TestRepoSlugRefusesShell(t *testing.T) {
-	for _, ok := range []string{"CIAUB/Karevan", "a_b/c.d-e"} {
+	for _, ok := range []string{"CIAUB/MeshGate", "a_b/c.d-e"} {
 		if !repoSlugRe.MatchString(ok) {
 			t.Errorf("refused %q", ok)
 		}

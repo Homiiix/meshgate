@@ -2,7 +2,7 @@ package tunnel
 
 import (
 	"bytes"
-	"karevan/pkg/atomicfile"
+	"meshgate/pkg/atomicfile"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 // FailoverDir holds the selected runtime path independently of the configuration.
-var FailoverDir = "/etc/karevan/failover"
+var FailoverDir = "/etc/meshgate/failover"
 
 // Selection identifies a configured endpoint pair and transport on both peers.
 type Selection struct {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/sponsor"
+	"meshgate/pkg/sponsor"
 )
 
 var sponsorModTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

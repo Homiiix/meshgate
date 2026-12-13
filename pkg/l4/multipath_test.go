@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/hostip"
+	"meshgate/pkg/hostip"
 )
 
 func TestMultiIPCarrierSocketPair(t *testing.T) {

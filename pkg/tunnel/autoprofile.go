@@ -6,13 +6,13 @@ import (
 	"path/filepath"
 	"strings"
 
-	"karevan/pkg/atomicfile"
-	"karevan/pkg/catalog"
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/catalog"
 )
 
 // ProfileDir holds the live runtime tier ("eco", "turbo", or "hyper") chosen by
-// karevan-agent for each tunnel configured with Profile == "auto". Tests override it.
-var ProfileDir = "/etc/karevan/profile"
+// meshgate-agent for each tunnel configured with Profile == "auto". Tests override it.
+var ProfileDir = "/etc/meshgate/profile"
 
 func liveProfilePath(name string) string {
 	return filepath.Join(ProfileDir, SanitizeName(name))
@@ -111,7 +111,7 @@ func ApplyAutoProfile(storeDir string, tc catalog.TunnelConfig, tier string) err
 	if err := WriteEnv(storeDir, eff); err != nil {
 		return err
 	}
-	if strings.HasPrefix(Unit(tc), "karevan-engine@") {
+	if strings.HasPrefix(Unit(tc), "meshgate-engine@") {
 		return systemctl("restart", Unit(tc))
 	}
 	return Apply(tc)

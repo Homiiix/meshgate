@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/version"
+	"meshgate/pkg/version"
 )
 
 const (
@@ -41,7 +41,7 @@ var fetchLatestRelease = func() (releaseResponse, error) {
 	if err != nil {
 		return releaseResponse{}, err
 	}
-	req.Header.Set("User-Agent", "karevan-webpanel")
+	req.Header.Set("User-Agent", "meshgate-webpanel")
 	req.Header.Set("Accept", "application/vnd.github+json")
 	res, err := client.Do(req)
 	if err != nil {

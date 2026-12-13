@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func TestMeasurePingPrefersICMPForL3AndL4(t *testing.T) {

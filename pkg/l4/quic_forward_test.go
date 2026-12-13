@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/dpi"
+	"meshgate/pkg/dpi"
 )
 
 func TestQUICDatagramForwarding(t *testing.T) {

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/version"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/version"
 )
 
 const testToken = "123456789:AAEexampleexampleexampleexample123"

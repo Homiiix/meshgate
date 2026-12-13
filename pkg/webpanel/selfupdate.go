@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"karevan/pkg/version"
+	"meshgate/pkg/version"
 )
 
 // One-click update: the panel starts the installer in a transient systemd unit
@@ -18,7 +18,7 @@ import (
 // and the panel reads its log back while it runs.
 
 const (
-	updateUnit = "karevan-update"
+	updateUnit = "meshgate-update"
 	// The last line the update writes: updateOK and the new version, or
 	// updateFailed.
 	updateOK     = "== updated:"
@@ -26,7 +26,7 @@ const (
 )
 
 // updateLog is where the installer's output goes; a variable for tests.
-var updateLog = "/var/log/karevan-update.log"
+var updateLog = "/var/log/meshgate-update.log"
 
 var repoSlug = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
@@ -35,16 +35,16 @@ var repoSlug = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 func updateScript(slug string) string {
 	installer := "https://raw.githubusercontent.com/" + slug + "/main/install.sh"
 	return fmt.Sprintf(`exec >%s 2>&1
-echo "Updating Karevan %s from %s"
+echo "Updating MeshGate %s from %s"
 f=
 stage=prepare-installer
 finish_update() {
   rc=$?
   if test -n "$f"; then rm -f -- "$f"; fi
   if test "$rc" -ne 0; then
-    if ! grep -q "^KAREVAN_FAILURE " %s; then
-      disk=$(/usr/local/bin/karevan version 2>/dev/null | awk '$1 == "karevan" {print $2; exit}')
-      echo "KAREVAN_FAILURE $stage ${disk:-unknown} -"
+    if ! grep -q "^MESHGATE_FAILURE " %s; then
+      disk=$(/usr/local/bin/meshgate version 2>/dev/null | awk '$1 == "meshgate" {print $2; exit}')
+      echo "MESHGATE_FAILURE $stage ${disk:-unknown} -"
     fi
     echo "%s (exit $rc)"
   fi
@@ -54,8 +54,8 @@ f=$(mktemp) || exit $?
 stage=download-installer
 if curl -fsSL --connect-timeout 15 --retry 2 %q -o "$f" && test -s "$f"; then
   stage=run-installer
-  if KAREVAN_REPO=%q KAREVAN_NO_MENU=1 bash "$f"; then
-    echo "%s $(/usr/local/bin/karevan version 2>/dev/null | awk '{print $2}')"
+  if MESHGATE_REPO=%q MESHGATE_NO_MENU=1 bash "$f"; then
+    echo "%s $(/usr/local/bin/meshgate version 2>/dev/null | awk '{print $2}')"
     exit 0
   else rc=$?; fi
 else rc=$?; fi
@@ -109,7 +109,7 @@ func readUpdateStatus() selfUpdateStatus {
 		if st.Done && !st.OK {
 			for _, line := range strings.Split(st.Log, "\n") {
 				f := strings.Fields(line)
-				if len(f) == 4 && f[0] == "KAREVAN_FAILURE" {
+				if len(f) == 4 && f[0] == "MESHGATE_FAILURE" {
 					st.Stage, st.DiskVersion = f[1], f[2]
 					if f[3] != "-" {
 						st.FailedService = f[3]

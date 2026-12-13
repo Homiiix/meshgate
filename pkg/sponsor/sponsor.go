@@ -1,4 +1,4 @@
-// Package sponsor manages Karevan's square Overview Sponsor Space card:
+// Package sponsor manages MeshGate's square Overview Sponsor Space card:
 // multi-format (PNG/JPG/WebP/GIF/MP4/WebM/MOV) discovery of sponsor*/sponser*
 // assets, atomic disk cache, ETag/Last-Modified revalidation, strict magic-byte
 // validation, random non-repeating rotation, tunnel relay fallback, and embedded
@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/atomicfile"
-	"karevan/pkg/tgrelay"
-	"karevan/pkg/version"
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/tgrelay"
+	"meshgate/pkg/version"
 )
 
 //go:embed default.png
@@ -136,7 +136,7 @@ func (s State) Present() bool {
 	return s.Hash != "" && s.Type != ""
 }
 
-// DefaultItems returns the embedded native Karevan media pool (banner PNG + lightweight promo MP4).
+// DefaultItems returns the embedded native MeshGate media pool (banner PNG + lightweight promo MP4).
 func DefaultItems() []MediaItem {
 	var items []MediaItem
 	if len(defaultImage) > 0 {
@@ -158,7 +158,7 @@ func DefaultItems() []MediaItem {
 	return items
 }
 
-// DefaultState returns the embedded native Karevan Sponsor Space metadata
+// DefaultState returns the embedded native MeshGate Sponsor Space metadata
 // (banner + promo video pool, formatted caption, and link/button) so
 // pre-release and offline binaries work out of the box.
 func DefaultState() State {
@@ -959,7 +959,7 @@ func httpGet(c *http.Client, rawURL string, hdr http.Header, limit int64) ([]byt
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
-	req.Header.Set("User-Agent", "Karevan/"+version.Version)
+	req.Header.Set("User-Agent", "MeshGate/"+version.Version)
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, 0, nil, err

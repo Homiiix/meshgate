@@ -6,8 +6,8 @@ import (
 	"sort"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 func (m *Monitor) current(name string) tunnel.Selection {

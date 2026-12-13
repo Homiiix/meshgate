@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/crypto"
-	"karevan/pkg/dpi"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/crypto"
+	"meshgate/pkg/dpi"
 )
 
 const (

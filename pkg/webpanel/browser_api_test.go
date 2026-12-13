@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/version"
+	"meshgate/pkg/version"
 )
 
 // Run with Playwright and Chromium installed:

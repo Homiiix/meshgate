@@ -124,23 +124,23 @@ individual feature.
 
 Update semantics are asymmetric and this bites:
 
-- `karevan-engine@*` → `try-restart`; `karevan-panel` and proxy → `try-restart`;
+- `meshgate-engine@*` → `try-restart`; `meshgate-panel` and proxy → `try-restart`;
   agent → `enable --restart`.
-- **`karevan@*` (kernel tunnels) is never restarted.** A tunnel whose kernel
+- **`meshgate@*` (kernel tunnels) is never restarted.** A tunnel whose kernel
   setup only breaks under the new helper stays up-but-wrong until someone
   restarts it by hand.
 - There is **no rollback**. A failed `try-restart` reports the stage and leaves
   the new binary installed.
 
-`scripts/karevan-kernel.sh` subcommands: `up <name>`, `down <name>`,
+`scripts/meshgate-kernel.sh` subcommands: `up <name>`, `down <name>`,
 `optimize`, `doctor`. `up` short-circuits for zero-interface kinds (the engine
 owns the socket), and otherwise tears down then rebuilds. Port forwards are
-iptables rules tagged `karevan:<name>`; `fw_clear` deletes by parsing
+iptables rules tagged `meshgate:<name>`; `fw_clear` deletes by parsing
 `iptables -S` and rewriting `-A` to `-D` — no nftables path, and no IPv6
 notrack/MSS/forward rules.
 
 Traffic survives restarts and reboots because `down` folds interface counters
-into `/etc/karevan/traffic/<name>` keyed by `bootid:ifindex`, adding only the
+into `/etc/meshgate/traffic/<name>` keyed by `bootid:ifindex`, adding only the
 delta when the key matches.
 
 ## Health and connection test
@@ -157,7 +157,7 @@ the common ones into actual actions is a self-contained, high-value feature.
 
 The connection test sends **synthetic headers** shaped like each protocol rather
 than running real tunnels (only the L4 rows start real `l4.Run` tunnels), so a
-method can pass the test and still fail `karevan-kernel up` on that host. Speed
+method can pass the test and still fail `meshgate-kernel up` on that host. Speed
 figures are 850 ms one-shot per direction with no repetition or median — good for
 ranking reachability, not for capacity claims.
 

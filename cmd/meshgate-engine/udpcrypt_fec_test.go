@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/crypto"
-	"karevan/pkg/dpi"
+	"meshgate/pkg/crypto"
+	"meshgate/pkg/dpi"
 )
 
 func TestAdaptiveFECUDPAuthenticatedRecovery(t *testing.T) {

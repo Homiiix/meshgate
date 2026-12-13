@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/conntest"
-	"karevan/pkg/speedtest"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/conntest"
+	"meshgate/pkg/speedtest"
+	"meshgate/pkg/tunnel"
 )
 
 var (

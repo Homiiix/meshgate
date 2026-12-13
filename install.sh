@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Karevan installer.
+# MeshGate installer.
 #
-#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/Karevan/main/install.sh)"
+#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/MeshGate/main/install.sh)"
 #
 # A trailing version also works with bash -c (where it becomes $0):
-#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/Karevan/main/install.sh)" v2.2.0
+#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/MeshGate/main/install.sh)" v2.2.0
 # To install and immediately apply a setup link on a peer server:
-#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/Karevan/main/install.sh)" -- --apply-link 'ctunnel://...'
+#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/MeshGate/main/install.sh)" -- --apply-link 'ctunnel://...'
 # Offline installation (no GitHub / internet access required):
-#   sudo bash karevan-offline/install.sh
-#   sudo bash install.sh --offline karevan-offline.zip
+#   sudo bash meshgate-offline/install.sh
+#   sudo bash install.sh --offline meshgate-offline.zip
 # Downloads the latest stable GitHub Release by default and verifies SHA256SUMS.
-# Explicit arguments override KAREVAN_VERSION; source mode uses KAREVAN_LOCAL=1.
+# Explicit arguments override MESHGATE_VERSION; source mode uses MESHGATE_LOCAL=1.
 # When run from an extracted offline bundle, offline mode is enabled automatically.
 set -euo pipefail
 
-REPO="${KAREVAN_REPO:-OWNER/karevan}"
-GO_VERSION="${KAREVAN_GO_VERSION:-}"
+REPO="${MESHGATE_REPO:-OWNER/meshgate}"
+GO_VERSION="${MESHGATE_GO_VERSION:-}"
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "invalid repository" >&2; exit 1; }
 
 die() { echo -e "\033[1;31m✗ error:\033[0m $*" >&2; exit 1; }
@@ -34,8 +34,8 @@ failed_service=-
 installer_exit() {
     local rc="$1" disk_version
     if ((rc != 0)); then
-        disk_version="$(/usr/local/bin/karevan version 2>/dev/null | awk '$1 == "karevan" {print $2; exit}')" || disk_version=""
-        printf 'KAREVAN_FAILURE %s %s %s\n' "$install_stage" "${disk_version:-unknown}" "$failed_service" >&2
+        disk_version="$(/usr/local/bin/meshgate version 2>/dev/null | awk '$1 == "meshgate" {print $2; exit}')" || disk_version=""
+        printf 'MESHGATE_FAILURE %s %s %s\n' "$install_stage" "${disk_version:-unknown}" "$failed_service" >&2
     fi
     if [[ -n "${WORK:-}" ]]; then rm -rf -- "$WORK"; fi
 }
@@ -48,8 +48,8 @@ resolve_installer_version() {
     local launch_name="$1" source_path="$2"
     shift 2
     local positional=()
-    APPLY_LINK="${KAREVAN_APPLY_LINK:-}"
-    OFFLINE_PATH="${KAREVAN_OFFLINE:-}"
+    APPLY_LINK="${MESHGATE_APPLY_LINK:-}"
+    OFFLINE_PATH="${MESHGATE_OFFLINE:-}"
     if [[ -z "$source_path" && "$launch_name" == "--apply-link" ]]; then
         [[ "$#" -ge 1 && -n "$1" ]] || die "--apply-link requires a ctunnel:// setup link"
         APPLY_LINK="$1"
@@ -94,7 +94,7 @@ resolve_installer_version() {
         esac
     done
     [[ "${#positional[@]}" -le 1 ]] || die "expected at most one version argument"
-    VERSION="${KAREVAN_VERSION:-latest}"
+    VERSION="${MESHGATE_VERSION:-latest}"
     if [[ "${#positional[@]}" -eq 1 ]]; then
         VERSION="${positional[0]}"
     elif [[ -z "$source_path" && ( "$launch_name" == latest || "$launch_name" =~ ^v?[0-9] ) ]]; then
@@ -126,16 +126,16 @@ esac
 # Auto-detect an extracted offline bundle when install.sh is launched directly from it.
 script="${BASH_SOURCE[0]:-}"
 OFFLINE_SRC="${OFFLINE_PATH:-}"
-if [[ -z "${OFFLINE_SRC}" && "${KAREVAN_LOCAL:-0}" != "1" && -n "${script}" && -f "${script}" ]]; then
+if [[ -z "${OFFLINE_SRC}" && "${MESHGATE_LOCAL:-0}" != "1" && -n "${script}" && -f "${script}" ]]; then
     script_dir="$(cd "$(dirname "${script}")" && pwd)"
-    if [[ -f "${script_dir}/SHA256SUMS" && -f "${script_dir}/karevan-linux-${ARCH}" && -f "${script_dir}/karevan-engine-linux-${ARCH}" && -f "${script_dir}/karevan-kernel.sh" ]]; then
+    if [[ -f "${script_dir}/SHA256SUMS" && -f "${script_dir}/meshgate-linux-${ARCH}" && -f "${script_dir}/meshgate-engine-linux-${ARCH}" && -f "${script_dir}/meshgate-kernel.sh" ]]; then
         OFFLINE_SRC="${script_dir}"
     fi
 fi
 
 # Serialize package installation and binary/unit replacement across invocations.
 if command -v flock >/dev/null 2>&1; then
-    exec 9>/run/karevan-install.lock
+    exec 9>/run/meshgate-install.lock
     flock -w 120 9 || die "another installation is running"
 elif [[ -z "${OFFLINE_SRC}" ]]; then
     die "install util-linux (flock) first"
@@ -152,7 +152,7 @@ else
     command -v iptables >/dev/null 2>&1  || missing+=(iptables)
     command -v curl >/dev/null 2>&1      || missing+=(curl)
     command -v sha256sum >/dev/null 2>&1 || missing+=(coreutils)
-    if [[ "${KAREVAN_LOCAL:-0}" == "1" ]] && ! command -v go >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
+    if [[ "${MESHGATE_LOCAL:-0}" == "1" ]] && ! command -v go >/dev/null 2>&1 && ! command -v python3 >/dev/null 2>&1; then
         missing+=(python3)
     fi
     if [[ "${#missing[@]}" -gt 0 ]]; then
@@ -163,13 +163,13 @@ else
 fi
 
 ASSETS=(
-    "karevan-linux-${ARCH}"
-    "karevan-engine-linux-${ARCH}"
-    "karevan-kernel.sh"
-    "karevan@.service"
-    "karevan-engine@.service"
-    "karevan-panel.service"
-    "karevan-agent.service"
+    "meshgate-linux-${ARCH}"
+    "meshgate-engine-linux-${ARCH}"
+    "meshgate-kernel.sh"
+    "meshgate@.service"
+    "meshgate-engine@.service"
+    "meshgate-panel.service"
+    "meshgate-agent.service"
 )
 
 # fetch_release downloads the assets and SHA256SUMS of one release into WORK and stops
@@ -188,11 +188,11 @@ fetch_release() {
         [[ "${VERSION}" == v* ]] || VERSION="v${VERSION}"
         base="https://github.com/${REPO}/releases/download/${VERSION}"
     fi
-    echo "Downloading Karevan (${VERSION}) from github.com/${REPO}..."
+    echo "Downloading MeshGate (${VERSION}) from github.com/${REPO}..."
     curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 "${base}/SHA256SUMS" -o "${WORK}/SHA256SUMS" \
         || die "download failed: ${base}/SHA256SUMS"
-    if awk '$2 == "karevan-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
-        ASSETS+=(karevan-proxy.service)
+    if awk '$2 == "meshgate-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
+        ASSETS+=(meshgate-proxy.service)
     fi
     for a in "${ASSETS[@]}"; do
         curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 "${base}/${a}" -o "${WORK}/${a}" \
@@ -271,11 +271,11 @@ use_checkout() {
     fi
     echo "Building from source..."
     (cd "${src}" && mkdir -p bin \
-        && env CGO_ENABLED=0 "${GO_TARGET[@]}" go build -trimpath -ldflags="-s -w" -o "bin/karevan-linux-${ARCH}" ./cmd/karevan \
-        && env CGO_ENABLED=0 "${GO_TARGET[@]}" go build -trimpath -ldflags="-s -w" -o "bin/karevan-engine-linux-${ARCH}" ./cmd/karevan-engine)
-    cp "${src}/bin/karevan-linux-${ARCH}" "${src}/bin/karevan-engine-linux-${ARCH}" "${src}/scripts/karevan-kernel.sh" "${src}"/systemd/*.service "${WORK}/"
-    if [[ -f "${src}/pkg/localproxy/karevan-proxy.service" ]]; then
-        cp "${src}/pkg/localproxy/karevan-proxy.service" "${WORK}/"
+        && env CGO_ENABLED=0 "${GO_TARGET[@]}" go build -trimpath -ldflags="-s -w" -o "bin/meshgate-linux-${ARCH}" ./cmd/meshgate \
+        && env CGO_ENABLED=0 "${GO_TARGET[@]}" go build -trimpath -ldflags="-s -w" -o "bin/meshgate-engine-linux-${ARCH}" ./cmd/meshgate-engine)
+    cp "${src}/bin/meshgate-linux-${ARCH}" "${src}/bin/meshgate-engine-linux-${ARCH}" "${src}/scripts/meshgate-kernel.sh" "${src}"/systemd/*.service "${WORK}/"
+    if [[ -f "${src}/pkg/localproxy/meshgate-proxy.service" ]]; then
+        cp "${src}/pkg/localproxy/meshgate-proxy.service" "${WORK}/"
     fi
 }
 
@@ -300,8 +300,8 @@ use_offline() {
     if [[ -d "$src" ]]; then
         if [[ -f "${src}/SHA256SUMS" ]]; then
             bundle_dir="$src"
-        elif [[ -f "${src}/karevan-offline/SHA256SUMS" ]]; then
-            bundle_dir="${src}/karevan-offline"
+        elif [[ -f "${src}/meshgate-offline/SHA256SUMS" ]]; then
+            bundle_dir="${src}/meshgate-offline"
         else
             die "invalid offline directory: SHA256SUMS not found in ${src}"
         fi
@@ -320,7 +320,7 @@ use_offline() {
                 elif command -v bsdtar >/dev/null 2>&1; then
                     bsdtar -xf "$src" -C "${extract_dir}" || die "failed to extract ${src}"
                 else
-                    die "no zip extractor found (install unzip or python3, or use karevan-offline.tar.gz)"
+                    die "no zip extractor found (install unzip or python3, or use meshgate-offline.tar.gz)"
                 fi
                 ;;
             *.tar.gz|*.tgz|*.TAR.GZ|*.TGZ)
@@ -335,8 +335,8 @@ use_offline() {
         esac
         if [[ -f "${extract_dir}/SHA256SUMS" ]]; then
             bundle_dir="${extract_dir}"
-        elif [[ -f "${extract_dir}/karevan-offline/SHA256SUMS" ]]; then
-            bundle_dir="${extract_dir}/karevan-offline"
+        elif [[ -f "${extract_dir}/meshgate-offline/SHA256SUMS" ]]; then
+            bundle_dir="${extract_dir}/meshgate-offline"
         else
             local cand
             for cand in "${extract_dir}"/*; do
@@ -351,14 +351,14 @@ use_offline() {
         die "offline bundle not found: ${src}"
     fi
 
-    step "Installing Karevan offline (linux/${ARCH})..."
+    step "Installing MeshGate offline (linux/${ARCH})..."
     tr -d '\r' < "${bundle_dir}/SHA256SUMS" > "${WORK}/SHA256SUMS"
-    if [[ -f "${bundle_dir}/karevan-proxy.service" ]] ||
-        awk '$2 == "karevan-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
-        ASSETS+=(karevan-proxy.service)
+    if [[ -f "${bundle_dir}/meshgate-proxy.service" ]] ||
+        awk '$2 == "meshgate-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
+        ASSETS+=(meshgate-proxy.service)
     fi
     for a in "${ASSETS[@]}"; do
-        [[ -f "${bundle_dir}/${a}" ]] || die "missing ${a} in offline bundle (this server is linux/${ARCH}; use karevan-offline-${ARCH}.zip or the universal karevan-offline.zip)"
+        [[ -f "${bundle_dir}/${a}" ]] || die "missing ${a} in offline bundle (this server is linux/${ARCH}; use meshgate-offline-${ARCH}.zip or the universal meshgate-offline.zip)"
         cp "${bundle_dir}/${a}" "${WORK}/${a}"
     done
 
@@ -380,7 +380,7 @@ install_stage=prepare-assets
 
 if [[ -n "${OFFLINE_SRC:-}" ]]; then
     use_offline "${OFFLINE_SRC}"
-elif [[ "${KAREVAN_LOCAL:-0}" == "1" && -n "${script}" && -f "${script}" && -f "$(dirname "${script}")/scripts/karevan-kernel.sh" ]]; then
+elif [[ "${MESHGATE_LOCAL:-0}" == "1" && -n "${script}" && -f "${script}" && -f "$(dirname "${script}")/scripts/meshgate-kernel.sh" ]]; then
     use_checkout "$(cd "$(dirname "${script}")" && pwd)"
 else
     fetch_release
@@ -390,49 +390,49 @@ install_stage=install-files
 # Rename on the same filesystem: running executables remain intact until restart.
 atomic_binary() {
     local staged
-    staged="$(mktemp "$(dirname "$2")/.karevan-install.XXXXXX")"
+    staged="$(mktemp "$(dirname "$2")/.meshgate-install.XXXXXX")"
     if ! install -m "${3:-0755}" "$1" "$staged" || ! mv -f "$staged" "$2"; then
         rm -f "$staged"
         die "cannot install $2"
     fi
 }
-atomic_binary "${WORK}/karevan-linux-${ARCH}" /usr/local/bin/karevan
-atomic_binary "${WORK}/karevan-engine-linux-${ARCH}" /usr/local/bin/karevan-engine
-ln -sf /usr/local/bin/karevan /usr/local/bin/c-tunnel
-install -d -m 0755 /usr/local/lib/karevan
-sed 's/\r$//' "${WORK}/karevan-kernel.sh" > "${WORK}/kernel-normalized"
-atomic_binary "${WORK}/kernel-normalized" /usr/local/lib/karevan/karevan-kernel
-units=(karevan@.service karevan-engine@.service karevan-panel.service karevan-agent.service)
-if [[ -f "${WORK}/karevan-proxy.service" ]]; then
-    units+=(karevan-proxy.service)
+atomic_binary "${WORK}/meshgate-linux-${ARCH}" /usr/local/bin/meshgate
+atomic_binary "${WORK}/meshgate-engine-linux-${ARCH}" /usr/local/bin/meshgate-engine
+ln -sf /usr/local/bin/meshgate /usr/local/bin/c-tunnel
+install -d -m 0755 /usr/local/lib/meshgate
+sed 's/\r$//' "${WORK}/meshgate-kernel.sh" > "${WORK}/kernel-normalized"
+atomic_binary "${WORK}/kernel-normalized" /usr/local/lib/meshgate/meshgate-kernel
+units=(meshgate@.service meshgate-engine@.service meshgate-panel.service meshgate-agent.service)
+if [[ -f "${WORK}/meshgate-proxy.service" ]]; then
+    units+=(meshgate-proxy.service)
 fi
 for unit in "${units[@]}"; do
     sed 's/\r$//' "${WORK}/${unit}" > "${WORK}/unit-normalized"
     atomic_binary "${WORK}/unit-normalized" "/etc/systemd/system/${unit}" 0644
 done
-install -d -m 0700 /etc/karevan /etc/karevan/tunnels
+install -d -m 0700 /etc/meshgate /etc/meshgate/tunnels
 if command -v restorecon >/dev/null 2>&1; then
-    restorecon -RF /usr/local/bin/karevan /usr/local/bin/karevan-engine /usr/local/bin/c-tunnel /usr/local/lib/karevan /etc/systemd/system/karevan*.service 2>/dev/null || true
+    restorecon -RF /usr/local/bin/meshgate /usr/local/bin/meshgate-engine /usr/local/bin/c-tunnel /usr/local/lib/meshgate /etc/systemd/system/meshgate*.service 2>/dev/null || true
 fi
 install_stage=reload-systemd
 systemctl daemon-reload
 
 # Pick up the new engine and panel binaries on update.
 install_stage=list-engines
-engines="$(systemctl list-units --all --type=service --plain --no-legend 'karevan-engine@*.service')"
+engines="$(systemctl list-units --all --type=service --plain --no-legend 'meshgate-engine@*.service')"
 install_stage=restart-service
 while read -r engine _; do
-    [[ "$engine" == karevan-engine@*.service ]] || continue
+    [[ "$engine" == meshgate-engine@*.service ]] || continue
     failed_service="$engine"
     systemctl try-restart "$engine" || die "files installed, but engine restart failed; inspect journalctl -u $engine"
 done <<< "$engines"
-failed_service=karevan-panel.service
+failed_service=meshgate-panel.service
 systemctl try-restart "$failed_service" || die "files installed, but panel restart failed; inspect journalctl -u $failed_service"
-if [[ -f /etc/systemd/system/karevan-proxy.service ]]; then
-    failed_service=karevan-proxy.service
+if [[ -f /etc/systemd/system/meshgate-proxy.service ]]; then
+    failed_service=meshgate-proxy.service
     systemctl try-restart "$failed_service" || die "files installed, but proxy restart failed; inspect journalctl -u $failed_service"
 fi
-failed_service=karevan-agent.service
+failed_service=meshgate-agent.service
 install_stage=enable-service
 systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
 install_stage=restart-service
@@ -441,31 +441,31 @@ failed_service=-
 install_stage=read-version
 
 echo
-INSTALLED_VER="$(/usr/local/bin/karevan version | awk '{print $2}')"
-ok "Karevan ${INSTALLED_VER} installed."
+INSTALLED_VER="$(/usr/local/bin/meshgate version | awk '{print $2}')"
+ok "MeshGate ${INSTALLED_VER} installed."
 
 apply_setup_link() {
     [[ -n "${APPLY_LINK:-}" ]] || return 0
     step "Connecting tunnel from setup link..."
-    /usr/local/bin/karevan apply-link "$APPLY_LINK" || die "Karevan installed, but applying the setup link failed"
+    /usr/local/bin/meshgate apply-link "$APPLY_LINK" || die "MeshGate installed, but applying the setup link failed"
 }
 install_stage=apply-setup-link
 apply_setup_link
 
 if [[ -z "${APPLY_LINK:-}" ]]; then
-    printf '%bRun:%b sudo karevan\n' "${C_GRAY}" "${C_RST}"
+    printf '%bRun:%b sudo meshgate\n' "${C_GRAY}" "${C_RST}"
 fi
 
 # Only open the interactive menu in a terminal. Never leave the installation lock
 # or temporary release files attached to the menu's long-running process.
 launch_menu() {
-    [[ -z "${APPLY_LINK:-}" && "${KAREVAN_NO_MENU:-0}" != 1 && -t 0 && -t 1 ]] || return 0
+    [[ -z "${APPLY_LINK:-}" && "${MESHGATE_NO_MENU:-0}" != 1 && -t 0 && -t 1 ]] || return 0
     if command -v flock >/dev/null 2>&1; then
         flock -u 9 2>/dev/null || true
     fi
     exec 9>&- 2>/dev/null || true
     rm -rf -- "$WORK"
     trap - EXIT
-    exec /usr/local/bin/karevan
+    exec /usr/local/bin/meshgate
 }
 launch_menu

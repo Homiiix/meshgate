@@ -11,7 +11,7 @@ import (
 // SharedUDP relays every UDP ASSOCIATE of one listener through a single UDP
 // socket bound to the listener's own address and port.
 //
-// A port forwarded through a tunnel reaches only that port: karevan-kernel
+// A port forwarded through a tunnel reaches only that port: meshgate-kernel
 // DNATs tcp and udp of the forwarded port and nothing else, so the relay port
 // the kernel would pick per association is unreachable from behind the Iran
 // server. The reply names 0.0.0.0 and this port, and clients send to the

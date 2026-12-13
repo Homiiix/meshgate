@@ -16,7 +16,7 @@ jobs:
       - run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test ./...
-      - run: go test -race ./cmd/karevan-engine ./pkg/l4 ./pkg/localproxy ./pkg/socks ./pkg/tunnel ./pkg/webpanel
+      - run: go test -race ./cmd/meshgate-engine ./pkg/l4 ./pkg/localproxy ./pkg/socks ./pkg/tunnel ./pkg/webpanel
       - run: shellcheck install.sh scripts/*.sh
       - run: python3 -m unittest discover -s tests -v
 
@@ -36,17 +36,17 @@ jobs:
           old_ref="v0.2.0"
           git rev-parse --verify --quiet "${old_ref}^{commit}" >/dev/null || old_ref="dbd4864f332014695d8c52be9dbde5ff857e66b6"
           git archive "${old_ref}" | tar -x -C "$RUNNER_TEMP/gre-old"
-          go build -o "$RUNNER_TEMP/engine-fixed" ./cmd/karevan-engine
-          (cd "$RUNNER_TEMP/gre-old" && go build -o "$RUNNER_TEMP/engine-old" ./cmd/karevan-engine)
+          go build -o "$RUNNER_TEMP/engine-fixed" ./cmd/meshgate-engine
+          (cd "$RUNNER_TEMP/gre-old" && go build -o "$RUNNER_TEMP/engine-old" ./cmd/meshgate-engine)
       - name: Reproduce 0.2.0 GRE regression in isolated namespaces
         run: |
           set +e
-          sudo timeout 60 unshare --mount --net --pid --fork --mount-proc env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin KAREVAN_TEST_NETNS=1 bash tests/integration-gre.sh "$RUNNER_TEMP/engine-old" "$PWD/scripts/karevan-kernel.sh"
+          sudo timeout 60 unshare --mount --net --pid --fork --mount-proc env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin MESHGATE_TEST_NETNS=1 bash tests/integration-gre.sh "$RUNNER_TEMP/engine-old" "$PWD/scripts/meshgate-kernel.sh"
           result=$?
           set -e
           test "$result" -eq 42
       - name: Verify fixed DIRECT and REVERSE GRE with real kernel devices
-        run: sudo timeout 60 unshare --mount --net --pid --fork --mount-proc env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin KAREVAN_TEST_NETNS=1 bash tests/integration-gre.sh "$RUNNER_TEMP/engine-fixed" "$PWD/scripts/karevan-kernel.sh"
+        run: sudo timeout 60 unshare --mount --net --pid --fork --mount-proc env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin MESHGATE_TEST_NETNS=1 bash tests/integration-gre.sh "$RUNNER_TEMP/engine-fixed" "$PWD/scripts/meshgate-kernel.sh"
 
   panel-browser:
     runs-on: ubuntu-24.04

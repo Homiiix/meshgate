@@ -13,9 +13,9 @@ import (
 	"syscall"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
-	"karevan/pkg/version"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
+	"meshgate/pkg/version"
 )
 
 var (
@@ -117,15 +117,15 @@ func (n *Notifier) Handle(ctx context.Context, bot *Bot, u Update) {
 			var msg string
 			if lang == "fa" {
 				if mode == "over" {
-					msg = n.em("overwrite") + " <b>آماده ریستور (بازنویسی تانل‌های هم‌نام)</b>\nفایل بکاپ <code>karevan-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن."
+					msg = n.em("overwrite") + " <b>آماده ریستور (بازنویسی تانل‌های هم‌نام)</b>\nفایل بکاپ <code>meshgate-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن."
 				} else {
-					msg = n.em("restore") + " <b>آماده ریستور امن (حفظ تانل‌های فعلی)</b>\nفایل بکاپ <code>karevan-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن."
+					msg = n.em("restore") + " <b>آماده ریستور امن (حفظ تانل‌های فعلی)</b>\nفایل بکاپ <code>meshgate-backup-*.json</code> را تا ۵ دقیقه آینده در همین چت ارسال کن."
 				}
 			} else {
 				if mode == "over" {
-					msg = n.em("overwrite") + " <b>Restore Ready (Overwrite Existing)</b>\nUpload your <code>karevan-backup-*.json</code> file in this chat within 5 minutes."
+					msg = n.em("overwrite") + " <b>Restore Ready (Overwrite Existing)</b>\nUpload your <code>meshgate-backup-*.json</code> file in this chat within 5 minutes."
 				} else {
-					msg = n.em("restore") + " <b>Restore Ready (Keep Existing)</b>\nUpload your <code>karevan-backup-*.json</code> file in this chat within 5 minutes."
+					msg = n.em("restore") + " <b>Restore Ready (Keep Existing)</b>\nUpload your <code>meshgate-backup-*.json</code> file in this chat within 5 minutes."
 				}
 			}
 			v := plainView(msg, [][]Button{{n.btn("cancel", tr(lang, "l.no"), "danger", "bk:")}})
@@ -988,7 +988,7 @@ func (n *Notifier) mainView(actorID int64) View {
 
 	// 1. Native Bot API 10.1+ Rich HTML Table.
 	var rh strings.Builder
-	fmt.Fprintf(&rh, "<p>%s <b>Karevan</b> · <code>%s</code> (%s)</p>",
+	fmt.Fprintf(&rh, "<p>%s <b>MeshGate</b> · <code>%s</code> (%s)</p>",
 		n.em("shield"), esc(n.Host), n.roleWord(lang, st))
 	if len(results) == 0 {
 		fmt.Fprintf(&rh, "<p>%s</p>", tr(lang, "noTunnels"))
@@ -1014,7 +1014,7 @@ func (n *Notifier) mainView(actorID int64) View {
 
 	// 2. Fallback Standard HTML (<pre> Unicode box-drawing table).
 	var fb strings.Builder
-	fmt.Fprintf(&fb, "%s <b>Karevan</b> · <code>%s</code> (%s)\n", n.em("shield"), esc(n.Host), n.roleWord(lang, st))
+	fmt.Fprintf(&fb, "%s <b>MeshGate</b> · <code>%s</code> (%s)\n", n.em("shield"), esc(n.Host), n.roleWord(lang, st))
 	if len(results) == 0 {
 		fb.WriteString(tr(lang, "noTunnels"))
 	} else {

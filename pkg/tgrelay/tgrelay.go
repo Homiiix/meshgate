@@ -1,5 +1,5 @@
 // Package tgrelay relays allowlisted HTTPS connections (Telegram Bot API and
-// Karevan sponsor/asset hosts) from an Iran server through a tunnel to the
+// MeshGate sponsor/asset hosts) from an Iran server through a tunnel to the
 // Kharej server at the other end. Only explicitly allowlisted port-443 targets
 // are accepted so it cannot be used as an open proxy.
 package tgrelay
@@ -47,7 +47,7 @@ func Ports(token string) []int {
 	ports := make([]int, 0, 8)
 	seen := map[int]bool{}
 	for i := 0; len(ports) < 8 && i < 32; i++ {
-		sum := sha256.Sum256([]byte(fmt.Sprintf("karevan-tgrelay|%d|%s", i, token)))
+		sum := sha256.Sum256([]byte(fmt.Sprintf("meshgate-tgrelay|%d|%s", i, token)))
 		p := 20000 + int(binary.BigEndian.Uint16(sum[:2]))%40000
 		if !seen[p] {
 			seen[p] = true

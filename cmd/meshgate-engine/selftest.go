@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"fmt"
 
-	"karevan/pkg/crypto"
-	"karevan/pkg/dpi"
-	"karevan/pkg/eoip"
+	"meshgate/pkg/crypto"
+	"meshgate/pkg/dpi"
+	"meshgate/pkg/eoip"
 )
 
 func runSelfTest() error {

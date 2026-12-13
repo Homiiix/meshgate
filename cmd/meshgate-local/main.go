@@ -1,4 +1,4 @@
-// karevan-local runs the web panel on a desktop for trying the UI. Tunnels are
+// meshgate-local runs the web panel on a desktop for trying the UI. Tunnels are
 // simulated: systemctl and journalctl are answered in memory, nothing on the
 // computer's network changes.
 package main
@@ -16,17 +16,17 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/localproxy"
-	"karevan/pkg/speedtest"
-	"karevan/pkg/tunnel"
-	"karevan/pkg/webpanel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/localproxy"
+	"meshgate/pkg/speedtest"
+	"meshgate/pkg/tunnel"
+	"meshgate/pkg/webpanel"
 )
 
 const (
 	addr     = "127.0.0.1:6969"
-	basePath = "/karevan-local"
-	code     = "karevan-test"
+	basePath = "/meshgate-local"
+	code     = "meshgate-test"
 )
 
 var (
@@ -73,7 +73,7 @@ func fakeRun(name string, args ...string) (string, error) {
 			return "-- No entries --", nil
 		}
 		host, _ := os.Hostname()
-		lines := []string{"Starting Karevan tunnel " + u + "...", "karevan-kernel: tunnel up", "peer address active: 203.0.113.5:24001", "warning: peer keepalive timed out, retrying", "peer address active: 203.0.113.5:24001", "error: write device: input/output error (simulated)", "peer address active: 203.0.113.5:24001"}
+		lines := []string{"Starting MeshGate tunnel " + u + "...", "meshgate-kernel: tunnel up", "peer address active: 203.0.113.5:24001", "warning: peer keepalive timed out, retrying", "peer address active: 203.0.113.5:24001", "error: write device: input/output error (simulated)", "peer address active: 203.0.113.5:24001"}
 		for i, l := range lines {
 			fmt.Fprintf(&b, "%s %s %s: %s\n", t.Add(time.Duration(i)*time.Second).Format("2006-01-02T15:04:05-0700"), host, strings.TrimSuffix(u, ".service"), l)
 		}
@@ -84,7 +84,7 @@ func fakeRun(name string, args ...string) (string, error) {
 
 func main() {
 	exe, _ := os.Executable()
-	dir := filepath.Join(filepath.Dir(exe), "karevan-local-data")
+	dir := filepath.Join(filepath.Dir(exe), "meshgate-local-data")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		log.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func main() {
 		log.Fatal(err)
 	}
 	url := "http://" + addr + pc.BasePath + "/"
-	fmt.Println("Karevan local panel (simulated tunnels)")
+	fmt.Println("MeshGate local panel (simulated tunnels)")
 	fmt.Println("  Address:    " + url)
 	fmt.Println("  Login code: " + code)
 	fmt.Println("Close this window to stop it.")

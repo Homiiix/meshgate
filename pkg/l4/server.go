@@ -20,7 +20,7 @@ import (
 
 	"github.com/xtaci/smux"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 const (

@@ -22,7 +22,7 @@ func TestEveryIntervalReadsBackAsItWasWritten(t *testing.T) {
 			t.Errorf("%dh produced no schedule", hours)
 			continue
 		}
-		got := intervalFromLine(spec + " /usr/local/bin/karevan restart-all # karevan-auto-refresh")
+		got := intervalFromLine(spec + " /usr/local/bin/meshgate restart-all # meshgate-auto-refresh")
 		if got != hours {
 			t.Errorf("%dh was written as %q and reads back as %dh", hours, spec, got)
 		}

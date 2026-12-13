@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func TestPeerStatusNeedsAReplyOnTheTunnel(t *testing.T) {

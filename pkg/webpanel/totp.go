@@ -32,11 +32,11 @@ func OTPAuthURI(secret, account string) string {
 	}
 	v := url.Values{}
 	v.Set("secret", strings.ToUpper(strings.TrimSpace(secret)))
-	v.Set("issuer", "Karevan")
+	v.Set("issuer", "MeshGate")
 	v.Set("algorithm", "SHA1")
 	v.Set("digits", "6")
 	v.Set("period", "30")
-	return fmt.Sprintf("otpauth://totp/Karevan:%s?%s", url.PathEscape(account), v.Encode())
+	return fmt.Sprintf("otpauth://totp/MeshGate:%s?%s", url.PathEscape(account), v.Encode())
 }
 
 // VerifyTOTP validates a 6-digit RFC 6238 TOTP code against a base32 secret,

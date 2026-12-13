@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/crypto"
+	"meshgate/pkg/crypto"
 )
 
 type countingDevice struct {

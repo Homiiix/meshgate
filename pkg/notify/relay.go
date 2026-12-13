@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/tgrelay"
+	"meshgate/pkg/tgrelay"
 )
 
 // RelayRoutes returns all candidate routes through which an Iran server can

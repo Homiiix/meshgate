@@ -1,4 +1,4 @@
-module karevan
+module meshgate
 
 go 1.26.0
 

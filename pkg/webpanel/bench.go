@@ -9,21 +9,21 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/agent"
-	"karevan/pkg/speedtest"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/agent"
+	"meshgate/pkg/speedtest"
+	"meshgate/pkg/tunnel"
 )
 
 // The tunnel benchmark measures every running tunnel through itself, against
 // the agent on the other server (port agent.BenchPort on its tunnel IP), one
 // tunnel at a time so they do not share the line.
 
-// RunBench measures one tunnel; karevan-local and the tests replace it.
+// RunBench measures one tunnel; meshgate-local and the tests replace it.
 var RunBench = func(ctx context.Context, target string) speedtest.Result {
 	return speedtest.Run(ctx, target, 10)
 }
 
-// BenchStatuses is tunnel.GetStatuses; karevan-local and the tests replace it.
+// BenchStatuses is tunnel.GetStatuses; meshgate-local and the tests replace it.
 var BenchStatuses = tunnel.GetStatuses
 
 type benchRow struct {
@@ -103,7 +103,7 @@ func (s *Server) handleBench(w http.ResponseWriter, r *http.Request) {
 				row := benchRow{Name: tc.Name, Method: statuses[i].Method, RTTMs: res.AvgMs, JitterMs: res.JitterMs,
 					LossPct: res.LossPct, Down: res.DownloadMbps, Up: res.UploadMbps, Error: res.SpeedError}
 				if res.LossPct >= 100 {
-					row.Error = "the other server does not answer on port " + strconv.Itoa(agent.BenchPort) + " (Karevan 1.0 or newer runs karevan-agent there)"
+					row.Error = "the other server does not answer on port " + strconv.Itoa(agent.BenchPort) + " (MeshGate 1.0 or newer runs meshgate-agent there)"
 				}
 				b.mu.Lock()
 				b.Rows = append(b.Rows, row)

@@ -25,12 +25,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/conntest"
-	"karevan/pkg/notify"
-	"karevan/pkg/sysinfo"
-	"karevan/pkg/tunnel"
-	"karevan/pkg/version"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/conntest"
+	"meshgate/pkg/notify"
+	"meshgate/pkg/sysinfo"
+	"meshgate/pkg/tunnel"
+	"meshgate/pkg/version"
 )
 
 //go:embed index.html
@@ -305,7 +305,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 
 func (s *Server) sign(code string) string {
 	mac := hmac.New(sha256.New, s.sessionKey[:])
-	mac.Write([]byte("karevan-session|" + strconv.FormatUint(s.authGeneration.Load(), 10) + "|" + code))
+	mac.Write([]byte("meshgate-session|" + strconv.FormatUint(s.authGeneration.Load(), 10) + "|" + code))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

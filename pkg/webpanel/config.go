@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"karevan/pkg/atomicfile"
+	"meshgate/pkg/atomicfile"
 )
 
 // PanelConfig contains no certificate contents or private key material.

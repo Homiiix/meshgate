@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/streamtls"
 )
 
 func TestEnsureIdentityConcurrent(t *testing.T) {

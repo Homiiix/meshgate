@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/socks"
+	"meshgate/pkg/socks"
 )
 
 func startProxy(t *testing.T, c Config) context.CancelFunc {

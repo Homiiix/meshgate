@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"karevan/pkg/dpi"
+	"meshgate/pkg/dpi"
 )
 
 func TestDupFilterSlidingWindow(t *testing.T) {

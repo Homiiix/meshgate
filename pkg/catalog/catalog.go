@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"karevan/pkg/atomicfile"
-	"karevan/pkg/version"
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/version"
 )
 
 type Family string
@@ -129,7 +129,7 @@ type MethodSpec struct {
 	NeedsPort     bool // always uses a UDP or TCP port
 	SupportsLanes bool // parallel ECMP lanes
 	IPv6Underlay  bool // LOCAL_IP / REMOTE_IP must be IPv6
-	Userspace     bool // carried by karevan-engine instead of a kernel driver
+	Userspace     bool // carried by meshgate-engine instead of a kernel driver
 	MikroTik      bool // RouterOS commands can be generated for the peer
 	Legacy        bool // deprecated for new tunnels; existing tunnels remain manageable
 }
@@ -310,7 +310,7 @@ type TunnelConfig struct {
 	FakeTCPHandshake bool   `json:"faketcp_handshake,omitempty"`
 	FakeTCPRSTGuard  *bool  `json:"faketcp_rst_guard,omitempty"` // nil keeps the default guard enabled
 	// BackupMethod is the method both servers switch to when this one stops
-	// carrying traffic (karevan agent); empty means no failover. BackupPort is
+	// carrying traffic (meshgate agent); empty means no failover. BackupPort is
 	// its port, 0 for the method's default.
 	BackupMethod string `json:"backup_method,omitempty"`
 	BackupPort   int    `json:"backup_port,omitempty"`
@@ -580,7 +580,7 @@ func ValidSetupLink(link string) bool {
 }
 
 // OneLineInstallCommand returns a copy-pasteable shell command for the peer
-// server that downloads/installs Karevan from GitHub and automatically applies
+// server that downloads/installs MeshGate from GitHub and automatically applies
 // the setup link. Returns "" if link fails strict syntax validation.
 func OneLineInstallCommand(link string) string {
 	link = strings.TrimSpace(link)

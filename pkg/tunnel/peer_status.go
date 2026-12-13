@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 // VerifiedPeer checks connectivity for an operator-facing status snapshot.

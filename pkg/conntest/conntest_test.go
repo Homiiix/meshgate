@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/speedtest"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/speedtest"
 )
 
 func TestLinkRoundTrip(t *testing.T) {

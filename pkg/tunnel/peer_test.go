@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func stubRunner(t *testing.T) {

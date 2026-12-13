@@ -7,8 +7,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/hostip"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/hostip"
 )
 
 func answer(body string, hits *atomic.Int32) *httptest.Server {

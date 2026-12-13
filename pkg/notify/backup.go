@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/tunnel"
 )
 
 const autoBackupCheckEvery = 15 * time.Minute
@@ -52,7 +52,7 @@ func (n *Notifier) maybeSendAutoBackup(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	filename := fmt.Sprintf("karevan-backup-%s-%s.json", safeFilePart(n.Host), now.UTC().Format("20060102-150405"))
+	filename := fmt.Sprintf("meshgate-backup-%s-%s.json", safeFilePart(n.Host), now.UTC().Format("20060102-150405"))
 	if n.premiumEmojiEligible(bot) {
 		n.ensureEmojiPack(ctx, bot)
 	}
@@ -81,7 +81,7 @@ func (n *Notifier) sendManualBackup(ctx context.Context, bot *Bot, chatID string
 	if err != nil {
 		return err
 	}
-	filename := fmt.Sprintf("karevan-backup-%s-%s.json", safeFilePart(n.Host), n.Now().UTC().Format("20060102-150405"))
+	filename := fmt.Sprintf("meshgate-backup-%s-%s.json", safeFilePart(n.Host), n.Now().UTC().Format("20060102-150405"))
 	if n.premiumEmojiEligible(bot) {
 		n.ensureEmojiPack(ctx, bot)
 	}
@@ -92,15 +92,15 @@ func (n *Notifier) sendManualBackup(ctx context.Context, bot *Bot, chatID string
 }
 
 func formatBackupCaption(lang, host string, count int, totalRx, totalTx uint64, auto bool) string {
-	title := "📦 Karevan Backup"
+	title := "📦 MeshGate Backup"
 	if auto {
-		title = "📦 Karevan Auto-Backup"
+		title = "📦 MeshGate Auto-Backup"
 	}
 	if lang == "fa" {
 		if auto {
-			title = "📦 بکاپ خودکار Karevan"
+			title = "📦 بکاپ خودکار MeshGate"
 		} else {
-			title = "📦 بکاپ Karevan"
+			title = "📦 بکاپ MeshGate"
 		}
 	}
 	return fmt.Sprintf("<b>%s</b> · <code>%s</code>\n<pre>%s\n%-10s %d\n%-10s %s (↓%s ↑%s)</pre>",

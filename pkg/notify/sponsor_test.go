@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/sponsor"
+	"meshgate/pkg/sponsor"
 )
 
 func TestSponsorFridayWindowTehran(t *testing.T) {

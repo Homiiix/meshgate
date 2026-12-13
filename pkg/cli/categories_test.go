@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 func TestCategorizeAndGroupTunnels(t *testing.T) {

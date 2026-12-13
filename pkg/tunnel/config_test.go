@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func iranTunnel(method, remote string) catalog.TunnelConfig {
@@ -120,7 +120,7 @@ func TestSaveStopsExistingBeforeEnvRewrite(t *testing.T) {
 	if err := Save(st, &tc); err != nil {
 		t.Fatal(err)
 	}
-	want := "systemctl disable --now karevan@t1.service"
+	want := "systemctl disable --now meshgate@t1.service"
 	found := false
 	for _, call := range calls {
 		if call == want {
@@ -315,7 +315,7 @@ func TestReverseTunnelPassiveIranAndMirroredKharej(t *testing.T) {
 }
 
 func TestReverseKernelTunnelUsesReverseCarrierAndCustomLocalIPs(t *testing.T) {
-	// 1. Reverse GRE tunnel on Iran without RemoteIP gets 0.0.0.0, port 24001, and karevan-engine@ unit.
+	// 1. Reverse GRE tunnel on Iran without RemoteIP gets 0.0.0.0, port 24001, and meshgate-engine@ unit.
 	greRev := catalog.TunnelConfig{
 		Role:       "iran",
 		Method:     "gre",
@@ -330,8 +330,8 @@ func TestReverseKernelTunnelUsesReverseCarrierAndCustomLocalIPs(t *testing.T) {
 	if greRev.RemoteIP != "0.0.0.0" || greRev.Port != 24001 {
 		t.Fatalf("expected RemoteIP=0.0.0.0 and Port=24001 for reverse GRE, got %+v", greRev)
 	}
-	if got := Unit(greRev); got != "karevan-engine@ir-24001.service" {
-		t.Fatalf("expected karevan-engine@ir-24001.service for reverse GRE, got %q", got)
+	if got := Unit(greRev); got != "meshgate-engine@ir-24001.service" {
+		t.Fatalf("expected meshgate-engine@ir-24001.service for reverse GRE, got %q", got)
 	}
 
 	// 2. A second tunnel on the same Iran server can reuse the same TunLocal4 (10.88.1.1) with a different TunRemote4.
@@ -354,10 +354,10 @@ func TestReverseKernelTunnelUsesReverseCarrierAndCustomLocalIPs(t *testing.T) {
 func TestReverseWireGuardUsesKernelService(t *testing.T) {
 	for _, role := range []string{"iran", "kharej"} {
 		tc := catalog.TunnelConfig{Name: "t1", Method: "wireguard", Role: role, Reverse: true}
-		if got := Unit(tc); got != "karevan@t1.service" {
+		if got := Unit(tc); got != "meshgate@t1.service" {
 			t.Fatalf("reverse WireGuard must use kernel unit, got %s", got)
 		}
-		if got := otherUnit(tc); got != "karevan-engine@t1.service" {
+		if got := otherUnit(tc); got != "meshgate-engine@t1.service" {
 			t.Fatalf("old incorrect engine unit must be disabled, got %s", got)
 		}
 	}
@@ -579,7 +579,7 @@ func TestPerformanceProfilesEcoTurboHyper(t *testing.T) {
 	if err := Normalize(&turbo, nil); err != nil {
 		t.Fatal(err)
 	}
-	if turbo.Profile != catalog.ProfileTurbo || !turbo.Carrier || turbo.Port == 0 || Unit(turbo) != "karevan-engine@"+turbo.Name+".service" {
+	if turbo.Profile != catalog.ProfileTurbo || !turbo.Carrier || turbo.Port == 0 || Unit(turbo) != "meshgate-engine@"+turbo.Name+".service" {
 		t.Fatalf("turbo Direct gre must activate BBR TCP carrier: %+v unit=%s", turbo, Unit(turbo))
 	}
 
@@ -670,7 +670,7 @@ func TestStealthTCPAndWSConfig(t *testing.T) {
 	if err := Normalize(&kh, nil); err != nil {
 		t.Fatalf("stealth-ws kharej direct failed: %v", err)
 	}
-	if !IsPassivePeer(kh) || kh.RemoteIP != "0.0.0.0" || kh.SNI != "cdn.example.com" || Unit(kh) != "karevan-engine@"+kh.Name+".service" {
+	if !IsPassivePeer(kh) || kh.RemoteIP != "0.0.0.0" || kh.SNI != "cdn.example.com" || Unit(kh) != "meshgate-engine@"+kh.Name+".service" {
 		t.Fatalf("unexpected stealth-ws config: %+v", kh)
 	}
 	// Reverse stealth-tcp on Iran is passive and clears SNI.

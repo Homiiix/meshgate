@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/localproxy"
-	"karevan/pkg/socks"
+	"meshgate/pkg/localproxy"
+	"meshgate/pkg/socks"
 )
 
 func TestEncryptedTunnelBuiltInProxy(t *testing.T) {

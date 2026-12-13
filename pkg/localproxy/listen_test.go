@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/socks"
-	"karevan/pkg/tunlisten"
+	"meshgate/pkg/socks"
+	"meshgate/pkg/tunlisten"
 )
 
 func TestTunnelIPsReadsLocalTunnelAddresses(t *testing.T) {

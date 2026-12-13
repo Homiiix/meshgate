@@ -7,51 +7,51 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/catalog"
+	"meshgate/pkg/catalog"
 )
 
 func TestReadSystemdStatusUptime(t *testing.T) {
 	rows := readSystemdStatus(`ActiveState=active
 ActiveEnterTimestampMonotonic=24999999
-Id=karevan@new.service
+Id=meshgate@new.service
 
-Id=karevan@old.service
+Id=meshgate@old.service
 ActiveState=active
 ActiveEnterTimestampMonotonic=17300000
 
-Id=karevan@inactive.service
+Id=meshgate@inactive.service
 ActiveEnterTimestampMonotonic=12300000
 ActiveState=inactive
 
-Id=karevan@future.service
+Id=meshgate@future.service
 ActiveState=active
 ActiveEnterTimestampMonotonic=25000001
 
-Id=karevan@missing.service
+Id=meshgate@missing.service
 ActiveState=active
 
-Id=karevan@invalid.service
+Id=meshgate@invalid.service
 ActiveState=active
 ActiveEnterTimestampMonotonic=invalid
 
-Id=karevan@unset.service
+Id=meshgate@unset.service
 ActiveState=active
 ActiveEnterTimestampMonotonic=0
 `, 25_000_000)
 	for name, want := range map[string]uint64{"new": 0, "old": 7} {
-		state := rows["karevan@"+name+".service"]
+		state := rows["meshgate@"+name+".service"]
 		if state.UptimeSec == nil || *state.UptimeSec != want {
 			t.Fatalf("%s uptime = %v, want %d seconds", name, state.UptimeSec, want)
 		}
 	}
 	for _, name := range []string{"inactive", "future", "missing", "invalid", "unset"} {
-		state := rows["karevan@"+name+".service"]
+		state := rows["meshgate@"+name+".service"]
 		if state.UptimeSec != nil {
 			t.Fatalf("%s uptime = %d, want unknown", name, *state.UptimeSec)
 		}
 	}
 	for name, want := range map[string]bool{"new": true, "inactive": false} {
-		payload, err := json.Marshal(rows["karevan@"+name+".service"])
+		payload, err := json.Marshal(rows["meshgate@"+name+".service"])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,11 +68,11 @@ func TestGetStatusesWithUptimeUsesOneBatch(t *testing.T) {
 	var calls [][]string
 	Run = func(command string, args ...string) (string, error) {
 		calls = append(calls, append([]string{command}, args...))
-		return `Id=karevan-engine@ir-2.service
+		return `Id=meshgate-engine@ir-2.service
 ActiveState=failed
 ActiveEnterTimestampMonotonic=42
 
-Id=karevan@ir-1.service
+Id=meshgate@ir-1.service
 ActiveState=active
 ActiveEnterTimestampMonotonic=0`, errors.New("exit status 1")
 	}
@@ -83,7 +83,7 @@ ActiveEnterTimestampMonotonic=0`, errors.New("exit status 1")
 	}
 	states := GetStatusesWithUptime(tunnels)
 	wantCall := []string{"systemctl", "show", "--property=Id,ActiveState,ActiveEnterTimestampMonotonic", "--",
-		"karevan@ir-1.service", "karevan-engine@ir-2.service", "karevan@ir-3.service"}
+		"meshgate@ir-1.service", "meshgate-engine@ir-2.service", "meshgate@ir-3.service"}
 	if !reflect.DeepEqual(calls, [][]string{wantCall}) {
 		t.Fatalf("systemctl calls = %q, want one batch %q", calls, wantCall)
 	}

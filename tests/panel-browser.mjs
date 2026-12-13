@@ -20,7 +20,7 @@ const html = preview ? sourceHTML
  : sourceHTML;
 const hash = tag => "'sha256-" + createHash('sha256').update(html.split(`<${tag}>`)[1].split(`</${tag}>`)[0].replace(/\r\n?/g, '\n')).digest('base64') + "'";
 const fixtureCode = 'local-browser-fixture';
-const assetsDir = process.env.KAREVAN_PREVIEW_ASSETS || fileURLToPath(new URL('../assets/', import.meta.url));
+const assetsDir = process.env.MESHGATE_PREVIEW_ASSETS || fileURLToPath(new URL('../assets/', import.meta.url));
 const manifest = JSON.parse(await readFile(resolve(assetsDir, 'sponsor.json'), 'utf8'));
 const [sponsorLink, sponsorLabel] = (await readFile(resolve(assetsDir, 'sponlink.txt'), 'utf8')).trim().split(/\r?\n/);
 const sponsorItems = await Promise.all([
@@ -216,7 +216,7 @@ const server = createServer(async (req, res) => {
   if (route === tunnelPath + '/stop' && req.method === 'POST') { state.stopCalls++; tunnel.state = 'inactive'; tunnel.status.service = 'inactive'; tunnel.status.link_up = false; delete tunnel.status.uptime_sec; send(200, { ok: true }); return; }
   if (route === tunnelPath + '/start' && req.method === 'POST') { state.startCalls++; tunnel.state = 'up'; tunnel.status = { ...tunnel.status, service: 'active', link_up: true, uptime_sec: 0 }; send(200, { ok: true }); return; }
   if (route.startsWith(tunnelPath + '/logs?lines=') && req.method === 'GET') {
-   send(200, { name: tunnel.name, unit: 'karevan@' + tunnel.name + '.service', since: 'Sun 2026-11-01 20:00:00 UTC', lines: ['2026-11-01T20:00:01+0000 edge karevan[1]: tunnel t1 up', '2026-11-01T20:00:02+0000 edge karevan-engine[2]: error: write device: input/output error'] }); return;
+   send(200, { name: tunnel.name, unit: 'meshgate@' + tunnel.name + '.service', since: 'Sun 2026-11-01 20:00:00 UTC', lines: ['2026-11-01T20:00:01+0000 edge meshgate[1]: tunnel t1 up', '2026-11-01T20:00:02+0000 edge meshgate-engine[2]: error: write device: input/output error'] }); return;
   }
   if (route === '/api/health' && req.method === 'GET') {
    send(200, { counts: { ok: 1, fail: 1 }, checks: [{ group: 'System', name: 'systemd', detail: 'available', level: 'ok' }, { group: 'Tunnel: t1', name: 'State', detail: 'failed', fix: 'Start, then Live Log if it stops', level: 'fail' }] }); return;
@@ -262,9 +262,9 @@ const server = createServer(async (req, res) => {
   send(404, {});
  } catch (err) { res.writeHead(500); res.end(JSON.stringify({ error: err.message })); }
 });
-const portOption = preview ? process.env.KAREVAN_PREVIEW_PORT : undefined;
+const portOption = preview ? process.env.MESHGATE_PREVIEW_PORT : undefined;
 if (portOption !== undefined && (!/^\d{1,5}$/.test(portOption) || Number(portOption) < 1 || Number(portOption) > 65535)) {
- throw new Error('KAREVAN_PREVIEW_PORT must be an integer from 1 to 65535');
+ throw new Error('MESHGATE_PREVIEW_PORT must be an integer from 1 to 65535');
 }
 await new Promise(resolve => server.listen(Number(portOption || 0), '127.0.0.1', resolve));
 const port = server.address().port;
@@ -985,7 +985,7 @@ async function exerciseOverviewTraffic() {
    firstOffset > middleOffset && middleOffset > 0 && Math.abs(lastOffset) < 0.1 &&
    firstOffset <= motion.width * (4000 / 240000) + 0.1,
   `the wave must settle within one sampling step: ${JSON.stringify(motion)}`);
-  if (process.env.KAREVAN_CHART_MEASURE) {
+  if (process.env.MESHGATE_CHART_MEASURE) {
    const cdp = await context.newCDPSession(page);
    await cdp.send('Performance.enable');
    const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(({name,value}) => [name,value]));
@@ -1301,7 +1301,7 @@ try {
  await page.getByRole('tab', { name: 'Connection test', exact: true }).click();
  await page.getByRole('button', { name: 'Start listener', exact: true }).click();
  await page.locator('#t-iran-link').waitFor({ state: 'visible' });
- assert.match(await page.locator('#t-iran-link').inputValue(), /^karevan-test:\/\//);
+ assert.match(await page.locator('#t-iran-link').inputValue(), /^meshgate-test:\/\//);
  assert.equal(state.listener, true);
  await page.getByRole('button', { name: 'Stop listener', exact: true }).click();
  await page.locator('#t-iran-status').waitFor({ state: 'hidden' });

@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"time"
 
-	"karevan/pkg/dpi"
+	"meshgate/pkg/dpi"
 )
 
 const (

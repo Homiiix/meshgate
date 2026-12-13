@@ -5,13 +5,13 @@ export LC_ALL=C
 umask 077
 name="${1:?watchdog name required}"
 [[ "$name" =~ ^[a-z0-9][a-z0-9-]{0,31}$ ]] || exit 2
-config_dir="${CT_WATCHDOG_CONFIG_DIR:-/etc/karevan/watchdog}"
-state_dir="${CT_WATCHDOG_STATE_DIR:-/run/karevan-watchdog}"
+config_dir="${CT_WATCHDOG_CONFIG_DIR:-/etc/meshgate/watchdog}"
+state_dir="${CT_WATCHDOG_STATE_DIR:-/run/meshgate-watchdog}"
 # Administrator-owned configuration, written by install-watchdog.sh using %q.
 # shellcheck disable=SC1090
 source "$config_dir/$name.env"
 : "${WATCH_UNIT:?}" "${TUNNEL_URL:?}" "${ORIGIN_URL:?}" "${EXPECTED_BODY:?}"
-[[ "$WATCH_UNIT" =~ ^(karevan-engine@[a-z0-9-]+|karevan@[a-z0-9-]+|frpc|frps)\.service$ ]] || exit 2
+[[ "$WATCH_UNIT" =~ ^(meshgate-engine@[a-z0-9-]+|meshgate@[a-z0-9-]+|frpc|frps)\.service$ ]] || exit 2
 for url in "$TUNNEL_URL" "$ORIGIN_URL"; do
     [[ "$url" == http://* || "$url" == https://* ]] || exit 2
 done

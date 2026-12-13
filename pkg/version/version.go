@@ -2,8 +2,8 @@
 // fork's repository. Both are overridable at build time, which is how a fork is
 // repointed for publishing:
 //
-//	go build -ldflags "-X karevan/pkg/version.Version=1.0.0 \
-//	                   -X karevan/pkg/version.RepoSlug=you/karevan"
+//	go build -ldflags "-X meshgate/pkg/version.Version=1.0.0 \
+//	                   -X meshgate/pkg/version.RepoSlug=you/meshgate"
 //
 // This package imports nothing, so every other package can depend on it.
 package version
@@ -16,7 +16,7 @@ var Version = "2.2.0"
 //
 // The default is deliberately a placeholder, so an unconfigured build can never
 // pull upstream C-Tunnel binaries over this one.
-var RepoSlug = "OWNER/karevan"
+var RepoSlug = "OWNER/meshgate"
 
 // RepoURL is the project's home page.
 var RepoURL = "https://github.com/" + RepoSlug

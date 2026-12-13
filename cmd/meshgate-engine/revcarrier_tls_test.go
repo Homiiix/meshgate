@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/streamtls"
+	"meshgate/pkg/streamtls"
 
 	"github.com/gorilla/websocket"
 )

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"karevan/pkg/catalog"
-	"karevan/pkg/crypto"
-	"karevan/pkg/dpi"
-	"karevan/pkg/tunnel"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/crypto"
+	"meshgate/pkg/dpi"
+	"meshgate/pkg/tunnel"
 )
 
 func TestSelfTestPasses(t *testing.T) {

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"karevan/pkg/version"
+	"meshgate/pkg/version"
 )
 
 func stubUpdate(t *testing.T) (*bool, *string) {
@@ -55,7 +55,7 @@ func TestSelfUpdateStartsOnceAndReportsTheResult(t *testing.T) {
 	}
 
 	*running = false
-	_ = os.WriteFile(updateLog, []byte("Updating Karevan 1.0.0\ndownloading\n"+updateOK+" 2.0.0\n"), 0o600)
+	_ = os.WriteFile(updateLog, []byte("Updating MeshGate 1.0.0\ndownloading\n"+updateOK+" 2.0.0\n"), 0o600)
 	_, body = c.do("GET", "/api/self-update", nil)
 	if body["done"] != true || body["ok"] != true || !strings.Contains(body["log"].(string), "downloading") {
 		t.Fatalf("after success: %v", body)
@@ -82,7 +82,7 @@ func TestSelfUpdateRefusesAStrangeRepository(t *testing.T) {
 
 func TestUpdateScriptEndsWithAResultLine(t *testing.T) {
 	s := updateScript(version.RepoSlug)
-	for _, want := range []string{"https://raw.githubusercontent.com/" + version.RepoSlug + "/main/install.sh", "KAREVAN_NO_MENU=1", updateOK, updateFailed, "exec >" + updateLog} {
+	for _, want := range []string{"https://raw.githubusercontent.com/" + version.RepoSlug + "/main/install.sh", "MESHGATE_NO_MENU=1", updateOK, updateFailed, "exec >" + updateLog} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("script lacks %q:\n%s", want, s)
 		}
@@ -92,8 +92,8 @@ func TestUpdateScriptEndsWithAResultLine(t *testing.T) {
 func TestPartialUpgradeReturnsActualDiskVersionAndService(t *testing.T) {
 	stubUpdate(t)
 	for _, sample := range []struct{ log, stage, version, service string }{
-		{"KAREVAN_FAILURE restart-service 2.2.0 karevan-proxy.service\n== update failed (exit 1)\n", "restart-service", "2.2.0", "karevan-proxy.service"},
-		{"KAREVAN_FAILURE download-installer 2.1.1 -\n== update failed (exit 22)\n", "download-installer", "2.1.1", ""},
+		{"MESHGATE_FAILURE restart-service 2.2.0 meshgate-proxy.service\n== update failed (exit 1)\n", "restart-service", "2.2.0", "meshgate-proxy.service"},
+		{"MESHGATE_FAILURE download-installer 2.1.1 -\n== update failed (exit 22)\n", "download-installer", "2.1.1", ""},
 	} {
 		if err := os.WriteFile(updateLog, []byte(sample.log), 0600); err != nil {
 			t.Fatal(err)
