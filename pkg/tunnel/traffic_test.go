@@ -127,7 +127,7 @@ func TestPartialTrafficKeepsKnownBytesAndCheckpoint(t *testing.T) {
 
 func TestTrafficReadsKernelScriptRecord(t *testing.T) {
 	h := newFakeHost(t)
-	// The line ctunnel-kernel down writes after folding an interface that showed 40/30.
+	// The line karevan-kernel down writes after folding an interface that showed 40/30.
 	if err := os.MkdirAll(TrafficDir, 0o700); err != nil {
 		t.Fatal(err)
 	}

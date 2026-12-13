@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/version"
+	"karevan/pkg/catalog"
+	"karevan/pkg/version"
 )
 
 const testToken = "123456789:AAEexampleexampleexampleexample123"

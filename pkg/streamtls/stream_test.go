@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/streamtls"
 )
 
 type wrapResult struct {

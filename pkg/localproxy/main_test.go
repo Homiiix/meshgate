@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"ctunnel/pkg/socks"
+	"karevan/pkg/socks"
 )
 
 // The tests have nothing to connect to but loopback, which the proxy refuses

@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"time"
 
-	"ctunnel/pkg/dpi"
+	"karevan/pkg/dpi"
 )
 
 const (

@@ -84,7 +84,7 @@ const icmpHeaderLen = 8
 // icmpID is the echo identifier of a tunnel, from its secret, so two icmp
 // tunnels between the same servers keep apart.
 func icmpID(secret string) uint16 {
-	sum := sha256.Sum256([]byte("ctunnel-icmp-id|" + secret))
+	sum := sha256.Sum256([]byte("karevan-icmp-id|" + secret))
 	return binary.BigEndian.Uint16(sum[:2])
 }
 

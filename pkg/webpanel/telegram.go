@@ -7,7 +7,7 @@ import (
 	"os"
 	"time"
 
-	"ctunnel/pkg/notify"
+	"karevan/pkg/notify"
 )
 
 type telegramView struct {

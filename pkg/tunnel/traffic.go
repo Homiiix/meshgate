@@ -8,13 +8,13 @@ import (
 	"strconv"
 	"strings"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 // Interface counters start from zero whenever the interface is created again:
 // on every restart, every edit and every reboot. To keep a running total, the
 // counters are folded into <TrafficDir>/<name> before the interface goes away
-// (ctunnel-kernel down, and the panel's periodic checkpoint), and the total is
+// (karevan-kernel down, and the panel's periodic checkpoint), and the total is
 // that saved base plus whatever the live interface has counted since.
 //
 // The file is one line: "baseRx baseTx key seenRx seenTx". key is
@@ -23,11 +23,11 @@ import (
 // twice adds only what it carried in between. An ifindex alone is not enough:
 // after a reboot a new interface can get the old number.
 var (
-	TrafficDir = "/etc/ctunnel/traffic"
+	TrafficDir = "/etc/karevan/traffic"
 	// L4Dir holds the counters of layer-4 tunnels, which have no interface:
-	// ctunnel-engine writes <L4Dir>/<dev>/ifindex, links and statistics/*
+	// karevan-engine writes <L4Dir>/<dev>/ifindex, links and statistics/*
 	// in the layout of /sys/class/net/<dev>.
-	L4Dir      = "/run/ctunnel/l4"
+	L4Dir      = "/run/karevan/l4"
 	sysfsRoot  = "/sys"
 	bootIDPath = "/proc/sys/kernel/random/boot_id"
 )
@@ -143,7 +143,7 @@ func trafficReading(name string) (rx, tx uint64, known, usable bool) {
 
 // CheckpointTraffic folds the live counters into the saved total, so an
 // unclean shutdown loses at most what was carried since the last checkpoint.
-// It holds the same lock as ctunnel-kernel up/down.
+// It holds the same lock as karevan-kernel up/down.
 func CheckpointTraffic(name string) error {
 	if !validName(name) {
 		return fmt.Errorf("invalid tunnel name %q", name)

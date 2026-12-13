@@ -23,9 +23,9 @@ import (
 	"github.com/xtaci/kcp-go/v5"
 	"golang.org/x/crypto/pbkdf2"
 
-	"ctunnel/pkg/pathctl"
-	"ctunnel/pkg/pck"
-	"ctunnel/pkg/tcpmss"
+	"karevan/pkg/pathctl"
+	"karevan/pkg/pck"
+	"karevan/pkg/tcpmss"
 )
 
 type listener interface {
@@ -358,7 +358,7 @@ func selfSignedCert(sni string) (tls.Certificate, error) {
 }
 
 func kcpBlock(token string) (kcp.BlockCrypt, error) {
-	return kcp.NewAESBlockCrypt(pbkdf2.Key([]byte(token), []byte("ctunnel-l4-kcp-v1"), 4096, 32, sha256.New))
+	return kcp.NewAESBlockCrypt(pbkdf2.Key([]byte(token), []byte("karevan-l4-kcp-v1"), 4096, 32, sha256.New))
 }
 
 const (

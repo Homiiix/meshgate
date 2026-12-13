@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 // IsPassivePeer reports whether tc listens for incoming connections and may

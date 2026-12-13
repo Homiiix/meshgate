@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/notify"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/notify"
+	"karevan/pkg/tunnel"
 )
 
 func signWebAppInitData(botToken string, userID int64, authDate time.Time) string {

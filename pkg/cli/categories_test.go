@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/tunnel"
 )
 
 func TestCategorizeAndGroupTunnels(t *testing.T) {

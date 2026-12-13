@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/sponsor"
+	"karevan/pkg/sponsor"
 )
 
 func TestSponsorFridayWindowTehran(t *testing.T) {

@@ -1,7 +1,7 @@
 // Ported from BackPack by Amin Mohammadi (AminMGMT), AGPL-3.0:
 // https://github.com/AminMGMT/BackPack — see NOTICE.
 
-// Package schedule keeps C-Tunnel's cron jobs: the Auto Refresh restart.
+// Package schedule keeps Karevan's cron jobs: the Auto Refresh restart.
 package schedule
 
 import (
@@ -15,10 +15,10 @@ import (
 )
 
 // AutoRefreshMarker tags the Auto Refresh line in the crontab.
-const AutoRefreshMarker = "ctunnel-auto-refresh"
+const AutoRefreshMarker = "karevan-auto-refresh"
 
 // BinPath is the command cron runs.
-const BinPath = "/usr/local/bin/ctunnel"
+const BinPath = "/usr/local/bin/karevan"
 
 // EffectiveHours returns the interval a request for `hours` actually produces.
 //
@@ -68,7 +68,7 @@ func HourlySpec(hours int) string {
 //
 // It used to answer both with nil, and SetCron then wrote a crontab built from
 // that nil — which is a crontab containing one line, ours. So any transient
-// failure of `crontab -l` turned installing a C-Tunnel job into deleting every
+// failure of `crontab -l` turned installing a Karevan job into deleting every
 // other job on the machine: the operator's backups, their certificate renewals,
 // their own scripts, gone, with the program reporting success.
 //

@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/tunnel"
 )
 
 func TestLoadTransportOptions(t *testing.T) {

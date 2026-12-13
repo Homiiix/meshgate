@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 func TestPeerStatusNeedsAReplyOnTheTunnel(t *testing.T) {

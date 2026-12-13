@@ -15,7 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"ctunnel/pkg/atomicfile"
+	"karevan/pkg/atomicfile"
+	"karevan/pkg/version"
 )
 
 type Family string
@@ -128,7 +129,7 @@ type MethodSpec struct {
 	NeedsPort     bool // always uses a UDP or TCP port
 	SupportsLanes bool // parallel ECMP lanes
 	IPv6Underlay  bool // LOCAL_IP / REMOTE_IP must be IPv6
-	Userspace     bool // carried by ctunnel-engine instead of a kernel driver
+	Userspace     bool // carried by karevan-engine instead of a kernel driver
 	MikroTik      bool // RouterOS commands can be generated for the peer
 	Legacy        bool // deprecated for new tunnels; existing tunnels remain manageable
 }
@@ -309,7 +310,7 @@ type TunnelConfig struct {
 	FakeTCPHandshake bool   `json:"faketcp_handshake,omitempty"`
 	FakeTCPRSTGuard  *bool  `json:"faketcp_rst_guard,omitempty"` // nil keeps the default guard enabled
 	// BackupMethod is the method both servers switch to when this one stops
-	// carrying traffic (ctunnel agent); empty means no failover. BackupPort is
+	// carrying traffic (karevan agent); empty means no failover. BackupPort is
 	// its port, 0 for the method's default.
 	BackupMethod string `json:"backup_method,omitempty"`
 	BackupPort   int    `json:"backup_port,omitempty"`
@@ -556,7 +557,13 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 	return tc, nil
 }
 
-const DefaultInstallScriptURL = "https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh"
+// DefaultGitHubRepo is the repository the panel checks for releases, and
+// DefaultInstallScriptURL is the installer the one-line command downloads.
+// Both follow version.RepoSlug, so a fork is repointed by setting that alone.
+var (
+	DefaultGitHubRepo       = version.RepoURL
+	DefaultInstallScriptURL = "https://raw.githubusercontent.com/" + version.RepoSlug + "/main/install.sh"
+)
 
 // ValidSetupLink reports whether link has the strict ctunnel://<base64url>
 // shape safe to embed inside single quotes in a shell one-liner.
@@ -573,7 +580,7 @@ func ValidSetupLink(link string) bool {
 }
 
 // OneLineInstallCommand returns a copy-pasteable shell command for the peer
-// server that downloads/installs C-Tunnel from GitHub and automatically applies
+// server that downloads/installs Karevan from GitHub and automatically applies
 // the setup link. Returns "" if link fails strict syntax validation.
 func OneLineInstallCommand(link string) string {
 	link = strings.TrimSpace(link)
@@ -654,8 +661,7 @@ type Store struct {
 }
 
 const (
-	DefaultGitHubRepo = "https://github.com/CIAUB/C-Tunnel"
-	DefaultPanelPort  = 6969
+	DefaultPanelPort = 6969
 )
 
 func GeneratePanelCode() string {

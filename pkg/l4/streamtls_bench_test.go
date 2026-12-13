@@ -6,7 +6,7 @@ import (
 	"net"
 	"testing"
 
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/streamtls"
 )
 
 func BenchmarkStreamCarrierRoundTrip(b *testing.B) {

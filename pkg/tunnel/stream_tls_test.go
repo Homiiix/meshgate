@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/catalog"
+	"karevan/pkg/streamtls"
 )
 
 func TestProtectedStreamSetupFromDialer(t *testing.T) {

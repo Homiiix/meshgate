@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	"ctunnel/pkg/atomicfile"
+	"karevan/pkg/atomicfile"
 )
 
 // PanelConfig contains no certificate contents or private key material.

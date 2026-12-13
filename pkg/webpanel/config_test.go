@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/conntest"
-	"ctunnel/pkg/tunnel"
-	"ctunnel/pkg/version"
+	"karevan/pkg/catalog"
+	"karevan/pkg/conntest"
+	"karevan/pkg/tunnel"
+	"karevan/pkg/version"
 )
 
 func TestPanelPathPersistsAndRootIsHidden(t *testing.T) {

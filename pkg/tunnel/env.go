@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"ctunnel/pkg/atomicfile"
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/atomicfile"
+	"karevan/pkg/catalog"
 )
 
 // envMu keeps same-process readers from opening a file mid-replace on Windows.
@@ -22,7 +22,7 @@ func EnvPath(storeDir, name string) string {
 	return filepath.Join(EnvDir(storeDir), name+".env")
 }
 
-// Env renders the KEY="value" file sourced by ctunnel-kernel and read by ctunnel-engine.
+// Env renders the KEY="value" file sourced by karevan-kernel and read by karevan-engine.
 // All values are validated by Normalize first, so none contain quotes or shell syntax.
 func Env(tc catalog.TunnelConfig) string {
 	var b strings.Builder

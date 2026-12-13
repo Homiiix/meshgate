@@ -10,7 +10,7 @@ import (
 	"regexp"
 	"strings"
 
-	"ctunnel/pkg/version"
+	"karevan/pkg/version"
 )
 
 // One-click update: the panel starts the installer in a transient systemd unit
@@ -18,7 +18,7 @@ import (
 // and the panel reads its log back while it runs.
 
 const (
-	updateUnit = "ctunnel-update"
+	updateUnit = "karevan-update"
 	// The last line the update writes: updateOK and the new version, or
 	// updateFailed.
 	updateOK     = "== updated:"
@@ -26,7 +26,7 @@ const (
 )
 
 // updateLog is where the installer's output goes; a variable for tests.
-var updateLog = "/var/log/ctunnel-update.log"
+var updateLog = "/var/log/karevan-update.log"
 
 var repoSlug = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
@@ -35,16 +35,16 @@ var repoSlug = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 func updateScript(slug string) string {
 	installer := "https://raw.githubusercontent.com/" + slug + "/main/install.sh"
 	return fmt.Sprintf(`exec >%s 2>&1
-echo "Updating C-Tunnel %s from %s"
+echo "Updating Karevan %s from %s"
 f=
 stage=prepare-installer
 finish_update() {
   rc=$?
   if test -n "$f"; then rm -f -- "$f"; fi
   if test "$rc" -ne 0; then
-    if ! grep -q "^CTUNNEL_FAILURE " %s; then
-      disk=$(/usr/local/bin/ctunnel version 2>/dev/null | awk '$1 == "ctunnel" {print $2; exit}')
-      echo "CTUNNEL_FAILURE $stage ${disk:-unknown} -"
+    if ! grep -q "^KAREVAN_FAILURE " %s; then
+      disk=$(/usr/local/bin/karevan version 2>/dev/null | awk '$1 == "karevan" {print $2; exit}')
+      echo "KAREVAN_FAILURE $stage ${disk:-unknown} -"
     fi
     echo "%s (exit $rc)"
   fi
@@ -54,8 +54,8 @@ f=$(mktemp) || exit $?
 stage=download-installer
 if curl -fsSL --connect-timeout 15 --retry 2 %q -o "$f" && test -s "$f"; then
   stage=run-installer
-  if CTUNNEL_REPO=%q CTUNNEL_NO_MENU=1 bash "$f"; then
-    echo "%s $(/usr/local/bin/ctunnel version 2>/dev/null | awk '{print $2}')"
+  if KAREVAN_REPO=%q KAREVAN_NO_MENU=1 bash "$f"; then
+    echo "%s $(/usr/local/bin/karevan version 2>/dev/null | awk '{print $2}')"
     exit 0
   else rc=$?; fi
 else rc=$?; fi
@@ -109,7 +109,7 @@ func readUpdateStatus() selfUpdateStatus {
 		if st.Done && !st.OK {
 			for _, line := range strings.Split(st.Log, "\n") {
 				f := strings.Fields(line)
-				if len(f) == 4 && f[0] == "CTUNNEL_FAILURE" {
+				if len(f) == 4 && f[0] == "KAREVAN_FAILURE" {
 					st.Stage, st.DiskVersion = f[1], f[2]
 					if f[3] != "-" {
 						st.FailedService = f[3]
@@ -126,7 +126,7 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, readUpdateStatus())
 		return
 	}
-	slug := "CIAUB/C-Tunnel"
+	slug := version.RepoSlug
 	if st, err := s.store(); err == nil && st.GitHubRepo != "" {
 		slug = strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(st.GitHubRepo), "https://github.com/"), "/")
 	}

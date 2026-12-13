@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/hostip"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/hostip"
+	"karevan/pkg/tunnel"
 )
 
 func publicIPv4() string                      { return hostip.Public4() }

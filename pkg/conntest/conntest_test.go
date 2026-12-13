@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/speedtest"
+	"karevan/pkg/catalog"
+	"karevan/pkg/speedtest"
 )
 
 func TestLinkRoundTrip(t *testing.T) {

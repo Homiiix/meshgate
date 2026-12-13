@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/speedtest"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/speedtest"
+	"karevan/pkg/tunnel"
 )
 
 func TestBenchMeasuresRunningTunnelsAndRanksThem(t *testing.T) {

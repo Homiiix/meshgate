@@ -1,5 +1,5 @@
 [Unit]
-Description=C-Tunnel agent (tunnel benchmark responder and failover)
+Description=Karevan web panel
 After=network-online.target
 Wants=network-online.target
 
@@ -7,10 +7,12 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-ExecStart=/usr/local/bin/ctunnel agent
+ExecStart=/usr/local/bin/karevan panel
 Restart=always
 RestartSec=5
+TimeoutStartSec=90
 TimeoutStopSec=30
+LimitNOFILE=1048576
 
 [Install]
 WantedBy=multi-user.target

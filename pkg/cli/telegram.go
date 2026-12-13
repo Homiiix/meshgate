@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/notify"
+	"karevan/pkg/catalog"
+	"karevan/pkg/notify"
 )
 
 func telegramLabel() string {
@@ -30,7 +30,7 @@ func telegramMenu() {
 		st, _ := catalog.LoadStore(StoreDir)
 		if st != nil && notify.IranServer(st) {
 			Info("Iran Server: Telegram Is Filtered Here, So Alerts Go Out Through A Tunnel")
-			Info("And The Kharej Server At Its Other End (C-Tunnel 2.0.0 On Both).")
+			Info("And The Kharej Server At Its Other End (Karevan 2.0.0 On Both).")
 			fmt.Println()
 		}
 		onOff := func(b bool) string {

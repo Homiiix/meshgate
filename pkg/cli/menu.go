@@ -14,20 +14,20 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/conntest"
-	"ctunnel/pkg/hostip"
-	"ctunnel/pkg/localproxy"
-	"ctunnel/pkg/schedule"
-	"ctunnel/pkg/speedtest"
-	"ctunnel/pkg/streamtls"
-	"ctunnel/pkg/tunnel"
-	"ctunnel/pkg/version"
-	"ctunnel/pkg/webpanel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/conntest"
+	"karevan/pkg/hostip"
+	"karevan/pkg/localproxy"
+	"karevan/pkg/schedule"
+	"karevan/pkg/speedtest"
+	"karevan/pkg/streamtls"
+	"karevan/pkg/tunnel"
+	"karevan/pkg/version"
+	"karevan/pkg/webpanel"
 )
 
 // StoreDir holds state.json and the per-tunnel env files.
-const StoreDir = "/etc/ctunnel"
+const StoreDir = "/etc/karevan"
 
 func loadStore() (*catalog.Store, bool) {
 	st, err := catalog.LoadStore(StoreDir)
@@ -50,7 +50,7 @@ func RunInteractiveMenu() {
 		Opt("5", "Optimize", "BBR, buffers, forwarding")
 		Opt("6", "Backup & Restore", "all tunnels in one file")
 		Opt("7", "Update", "latest GitHub release")
-		Opt("8", "Uninstall", "remove tunnels and C-Tunnel")
+		Opt("8", "Uninstall", "remove tunnels and Karevan")
 		Opt("9", "Exit", "")
 		fmt.Println()
 		Rule()
@@ -788,7 +788,7 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 	}
 
 	fmt.Printf(" %s├%s┤%s\n", BCyan, bar, Reset)
-	fmt.Printf(" %s│%s  %s▸ Menu  :%s %ssudo ctunnel%s    %s▸ Status :%s %sctunnel status%s\n",
+	fmt.Printf(" %s│%s  %s▸ Menu  :%s %ssudo karevan%s    %s▸ Status :%s %skarevan status%s\n",
 		BCyan, Reset, Gray, Reset, White, Reset, Gray, Reset, White, Reset)
 	fmt.Printf(" %s│%s  %s▸ Logs  :%s %sjournalctl -u %s -f%s\n",
 		BCyan, Reset, Gray, Reset, White, unit, Reset)
@@ -820,7 +820,7 @@ func showLink(tc catalog.TunnelConfig) {
 		Subtle("One-line install + connect (fresh or existing server — installs from GitHub & starts the tunnel):")
 		fmt.Printf("\n   %s%s%s\n", Bold+Green, cmd, Reset)
 	}
-	Subtle("\nOr if C-Tunnel is already installed (ctunnel -> Setup Kharej):")
+	Subtle("\nOr if Karevan is already installed (karevan -> Setup Kharej):")
 	fmt.Printf("\n   %s%s%s\n", Bold+White, link, Reset)
 	fmt.Printf("\n   Secret token: %s%s%s\n", Bold+White, tc.Token, Reset)
 	Subtle("A server without this token cannot join the tunnel.")
@@ -943,7 +943,7 @@ func connTestIran() {
 	defer stop()
 
 	Ok(fmt.Sprintf("Ready · UDP %d · TCP %d · layer 4 TCP+UDP %d · IP %v", link.UDPPort, link.TCPPort, link.L4Port, r.RawOpen))
-	Subtle("On kharej: ctunnel → 0 → Kharej, and paste:")
+	Subtle("On kharej: karevan → 0 → Kharej, and paste:")
 	fmt.Printf("\n   %s%s%s\n\n", Bold+White, conntest.EncodeLink(link), Reset)
 	Subtle("Live results show here. Enter = stop.")
 	attachResponderUI(r, host)
@@ -1194,7 +1194,7 @@ func webPanelMenu() {
 		}
 		Header()
 		Title("Web Panel")
-		state, _ := tunnel.Run("systemctl", "is-active", "ctunnel-panel.service")
+		state, _ := tunnel.Run("systemctl", "is-active", "karevan-panel.service")
 		address, err := webpanel.PanelURL(st.Dir, detectIP("udp4", "8.8.8.8:80"), st.PanelPort)
 		if err != nil {
 			Err(err.Error())
@@ -1217,17 +1217,17 @@ func webPanelMenu() {
 				st.PanelPort = v
 				_ = st.Save()
 			}
-			reportErr(systemctlRun("enable", "ctunnel-panel.service"), systemctlRun("restart", "ctunnel-panel.service"))
+			reportErr(systemctlRun("enable", "karevan-panel.service"), systemctlRun("restart", "karevan-panel.service"))
 		case 2:
-			reportErr(systemctlRun("disable", "--now", "ctunnel-panel.service"))
+			reportErr(systemctlRun("disable", "--now", "karevan-panel.service"))
 		case 3:
 			if v := askInt("New port", st.PanelPort); v > 0 && v < 65536 {
 				st.PanelPort = v
-				reportErr(st.Save(), systemctlRun("try-restart", "ctunnel-panel.service"))
+				reportErr(st.Save(), systemctlRun("try-restart", "karevan-panel.service"))
 			}
 		case 4:
 			st.PanelCode = catalog.GeneratePanelCode()
-			reportErr(st.Save(), systemctlRun("try-restart", "ctunnel-panel.service"))
+			reportErr(st.Save(), systemctlRun("try-restart", "karevan-panel.service"))
 		}
 	}
 }
@@ -1257,7 +1257,7 @@ func reportErr(errs ...error) {
 func optimizeScreen() {
 	Header()
 	Title("Optimize")
-	Subtle("Writes /etc/sysctl.d/99-ctunnel.conf: BBR + fq, 64 MB socket buffers,")
+	Subtle("Writes /etc/sysctl.d/99-karevan.conf: BBR + fq, 64 MB socket buffers,")
 	Subtle("IPv4/IPv6 forwarding, ECMP hashing, loose rp_filter, larger conntrack.")
 	fmt.Println()
 	if Confirm("Apply now?", true) {
@@ -1270,7 +1270,7 @@ func optimizeScreen() {
 	Pause()
 }
 
-const backupFile = "/root/ctunnel-backup.json"
+const backupFile = "/root/karevan-backup.json"
 
 func backupRestoreMenu() {
 	Header()
@@ -1316,7 +1316,7 @@ func backupRestoreMenu() {
 		// Legacy fallback for old raw state.json backups.
 		var saved catalog.Store
 		if err := json.Unmarshal(b, &saved); err != nil {
-			Err("Not a C-Tunnel backup: " + err.Error())
+			Err("Not a Karevan backup: " + err.Error())
 			break
 		}
 		st, ok := loadStore()
@@ -1376,14 +1376,14 @@ func updateMenu() {
 		}
 		installer := "https://raw.githubusercontent.com/" + slug + "/main/install.sh"
 		Info("Installing the latest release (every file is SHA-256 checked)")
-		script := fmt.Sprintf(`set -e; f=$(mktemp); curl -fsSL --connect-timeout 15 %q -o "$f"; CTUNNEL_REPO=%q bash "$f"; rm -f "$f"`, installer, slug)
+		script := fmt.Sprintf(`set -e; f=$(mktemp); curl -fsSL --connect-timeout 15 %q -o "$f"; KAREVAN_REPO=%q bash "$f"; rm -f "$f"`, installer, slug)
 		cmd := exec.Command("bash", "-c", script)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			Err("Update failed; the installed version is unchanged: " + err.Error())
 		} else {
 			Ok("Updated. Launching the new version...")
-			re := exec.Command("/usr/local/bin/ctunnel")
+			re := exec.Command("/usr/local/bin/karevan")
 			re.Stdin, re.Stdout, re.Stderr = os.Stdin, os.Stdout, os.Stderr
 			_ = re.Run()
 			os.Exit(0)
@@ -1421,8 +1421,8 @@ func latestVersion(repo string) string {
 func uninstallScreen() {
 	Header()
 	Title("Uninstall")
-	Warn("Stops and deletes every tunnel, the web panel and all C-Tunnel files.")
-	if !Confirm("Uninstall C-Tunnel?", false) {
+	Warn("Stops and deletes every tunnel, the web panel and all Karevan files.")
+	if !Confirm("Uninstall Karevan?", false) {
 		return
 	}
 	if st, err := catalog.LoadStore(StoreDir); err == nil {
@@ -1430,20 +1430,20 @@ func uninstallScreen() {
 			_ = tunnel.Remove(st, name)
 		}
 	}
-	_ = systemctlRun("disable", "--now", "ctunnel-panel.service")
-	_ = systemctlRun("disable", "--now", "ctunnel-agent.service")
+	_ = systemctlRun("disable", "--now", "karevan-panel.service")
+	_ = systemctlRun("disable", "--now", "karevan-agent.service")
 	localproxy.Remove()
 	_ = schedule.SetAutoRefresh(0)
 	for _, p := range []string{
-		StoreDir, "/etc/sysctl.d/99-ctunnel.conf", "/usr/local/lib/ctunnel",
-		"/etc/systemd/system/ctunnel@.service", "/etc/systemd/system/ctunnel-engine@.service",
-		"/etc/systemd/system/ctunnel-panel.service", "/etc/systemd/system/ctunnel-agent.service",
-		"/usr/local/bin/ctunnel-engine", "/usr/local/bin/c-tunnel", "/usr/local/bin/ctunnel",
+		StoreDir, "/etc/sysctl.d/99-karevan.conf", "/usr/local/lib/karevan",
+		"/etc/systemd/system/karevan@.service", "/etc/systemd/system/karevan-engine@.service",
+		"/etc/systemd/system/karevan-panel.service", "/etc/systemd/system/karevan-agent.service",
+		"/usr/local/bin/karevan-engine", "/usr/local/bin/c-tunnel", "/usr/local/bin/karevan",
 	} {
 		_ = os.RemoveAll(p)
 	}
 	_ = systemctlRun("daemon-reload")
-	Ok("C-Tunnel removed.")
+	Ok("Karevan removed.")
 	os.Exit(0)
 }
 
@@ -1481,7 +1481,7 @@ func bindIP() string {
 	return detectIP("udp4", "8.8.8.8:80")
 }
 
-// StatusTable prints the tunnel table for `ctunnel status`.
+// StatusTable prints the tunnel table for `karevan status`.
 func StatusTable() {
 	st, err := catalog.LoadStore(StoreDir)
 	if err != nil {
@@ -1513,7 +1513,7 @@ func ConnTestServer(host string) {
 		os.Exit(1)
 	}
 	fmt.Printf("responder ready: UDP %d, TCP %d, layer 4 TCP+UDP %d, IP protocols %v\n", link.UDPPort, link.TCPPort, link.L4Port, r.RawOpen)
-	fmt.Printf("on the kharej server run:\n  sudo ctunnel conntest '%s'\n\n", conntest.EncodeLink(link))
+	fmt.Printf("on the kharej server run:\n  sudo karevan conntest '%s'\n\n", conntest.EncodeLink(link))
 	attachResponderUI(r, host)
 	select {}
 }

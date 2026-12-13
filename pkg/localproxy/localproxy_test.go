@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/socks"
+	"karevan/pkg/socks"
 )
 
 // startEcho is a TCP service that echoes what it receives — the destination

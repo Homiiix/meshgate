@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/streamtls"
 
 	"github.com/gorilla/websocket"
 )

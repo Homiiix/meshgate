@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"ctunnel/pkg/dpi"
+	"karevan/pkg/dpi"
 )
 
 const (

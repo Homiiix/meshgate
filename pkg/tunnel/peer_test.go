@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 func stubRunner(t *testing.T) {

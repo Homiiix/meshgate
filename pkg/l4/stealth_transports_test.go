@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 func TestZeroInterfaceStealthAndGamingTransports(t *testing.T) {
@@ -125,7 +125,7 @@ func TestZeroInterfaceStealthAndGamingTransports(t *testing.T) {
 			}
 			defer c.Close()
 			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
-			payload := bytes.Repeat([]byte("ctunnel-zero-iface-"), 200)
+			payload := bytes.Repeat([]byte("karevan-zero-iface-"), 200)
 			if _, err := c.Write(payload); err != nil {
 				t.Fatalf("write: %v", err)
 			}

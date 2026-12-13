@@ -17,9 +17,9 @@ import (
 )
 
 var (
-	ErrAuthFailed   = errors.New("ctunnel: authentication or integrity check failed")
-	ErrReplayPacket = errors.New("ctunnel: packet replay detected")
-	ErrShortPacket  = errors.New("ctunnel: packet too short")
+	ErrAuthFailed   = errors.New("karevan: authentication or integrity check failed")
+	ErrReplayPacket = errors.New("karevan: packet replay detected")
+	ErrShortPacket  = errors.New("karevan: packet too short")
 )
 
 // SeqHeaderLen is the size of the obfuscated sequence number that prefixes every sealed packet.

@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/tunnel"
 )
 
 func TestBotMultiAdminMiniAppBackupRestoreAndQuota(t *testing.T) {

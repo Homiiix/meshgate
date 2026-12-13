@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/version"
+	"karevan/pkg/version"
 )
 
 func TestServedPanelMinifiesAndMatchesCSPHashes(t *testing.T) {
@@ -75,7 +75,7 @@ func TestIndexSupportsGzipAndETagRevalidation(t *testing.T) {
 	}
 	body, err := io.ReadAll(gr)
 	_ = gr.Close()
-	if err != nil || !strings.Contains(string(body), "C-Tunnel") {
+	if err != nil || !strings.Contains(string(body), "Karevan") {
 		t.Fatalf("unexpected decoded index body: err=%v len=%d", err, len(body))
 	}
 

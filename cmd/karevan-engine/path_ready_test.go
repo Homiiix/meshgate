@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/tunnel"
 )
 
 func TestL4EnginePublishesReadinessAfterCarrierBind(t *testing.T) {

@@ -1,4 +1,4 @@
-// Package sponsor manages C-Tunnel's square Overview Sponsor Space card:
+// Package sponsor manages Karevan's square Overview Sponsor Space card:
 // multi-format (PNG/JPG/WebP/GIF/MP4/WebM/MOV) discovery of sponsor*/sponser*
 // assets, atomic disk cache, ETag/Last-Modified revalidation, strict magic-byte
 // validation, random non-repeating rotation, tunnel relay fallback, and embedded
@@ -26,9 +26,9 @@ import (
 	"sync"
 	"time"
 
-	"ctunnel/pkg/atomicfile"
-	"ctunnel/pkg/tgrelay"
-	"ctunnel/pkg/version"
+	"karevan/pkg/atomicfile"
+	"karevan/pkg/tgrelay"
+	"karevan/pkg/version"
 )
 
 //go:embed default.png
@@ -72,12 +72,12 @@ const (
 
 // ManifestURL points to the published JSON manifest {"image","media","link","title"}.
 // Empty disables remote network refreshes while keeping any local fallback/cache.
-var ManifestURL = "https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/assets/sponsor.json"
+var ManifestURL = "https://raw.githubusercontent.com/" + version.RepoSlug + "/main/assets/sponsor.json"
 
 // AssetsAPIURL points to the GitHub Contents API directory listing for assets/
 // so any sponsor* or sponser* media file uploaded to assets/ is discovered
 // automatically without editing sponsor.json. Empty disables API discovery.
-var AssetsAPIURL = "https://api.github.com/repos/CIAUB/C-Tunnel/contents/assets"
+var AssetsAPIURL = "https://api.github.com/repos/" + version.RepoSlug + "/contents/assets"
 
 // LocalAssetsDir is an optional local assets directory scanned for sponsor*/sponser*
 // media files when non-empty (primarily for local deployments and tests).
@@ -136,7 +136,7 @@ func (s State) Present() bool {
 	return s.Hash != "" && s.Type != ""
 }
 
-// DefaultItems returns the embedded native C-Tunnel media pool (banner PNG + lightweight promo MP4).
+// DefaultItems returns the embedded native Karevan media pool (banner PNG + lightweight promo MP4).
 func DefaultItems() []MediaItem {
 	var items []MediaItem
 	if len(defaultImage) > 0 {
@@ -158,7 +158,7 @@ func DefaultItems() []MediaItem {
 	return items
 }
 
-// DefaultState returns the embedded native C-Tunnel Sponsor Space metadata
+// DefaultState returns the embedded native Karevan Sponsor Space metadata
 // (banner + promo video pool, formatted caption, and link/button) so
 // pre-release and offline binaries work out of the box.
 func DefaultState() State {
@@ -959,7 +959,7 @@ func httpGet(c *http.Client, rawURL string, hdr http.Header, limit int64) ([]byt
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
-	req.Header.Set("User-Agent", "C-Tunnel/"+version.Version)
+	req.Header.Set("User-Agent", "Karevan/"+version.Version)
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, 0, nil, err

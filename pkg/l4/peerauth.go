@@ -18,7 +18,7 @@ import (
 	"syscall"
 	"time"
 
-	"ctunnel/pkg/atomicfile"
+	"karevan/pkg/atomicfile"
 )
 
 // Peer authentication and target-header sealing for layer-4 transports.

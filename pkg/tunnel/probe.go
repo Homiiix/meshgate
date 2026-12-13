@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 const (

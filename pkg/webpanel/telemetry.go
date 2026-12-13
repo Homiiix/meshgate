@@ -5,8 +5,8 @@ import (
 	"sync"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/tunnel"
 )
 
 const telemetrySamples = 60

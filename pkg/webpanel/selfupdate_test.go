@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"karevan/pkg/version"
 )
 
 func stubUpdate(t *testing.T) (*bool, *string) {
@@ -41,7 +43,7 @@ func TestSelfUpdateStartsOnceAndReportsTheResult(t *testing.T) {
 	c.login(st.PanelCode)
 
 	res, body := c.do("POST", "/api/self-update", nil)
-	if res.StatusCode != http.StatusAccepted || *started != "CIAUB/C-Tunnel" || body["started"] != true {
+	if res.StatusCode != http.StatusAccepted || *started != version.RepoSlug || body["started"] != true {
 		t.Fatalf("start: %d %v, slug %q", res.StatusCode, body, *started)
 	}
 	if res, _ := c.do("POST", "/api/self-update", nil); res.StatusCode != http.StatusConflict {
@@ -53,7 +55,7 @@ func TestSelfUpdateStartsOnceAndReportsTheResult(t *testing.T) {
 	}
 
 	*running = false
-	_ = os.WriteFile(updateLog, []byte("Updating C-Tunnel 1.0.0\ndownloading\n"+updateOK+" 2.0.0\n"), 0o600)
+	_ = os.WriteFile(updateLog, []byte("Updating Karevan 1.0.0\ndownloading\n"+updateOK+" 2.0.0\n"), 0o600)
 	_, body = c.do("GET", "/api/self-update", nil)
 	if body["done"] != true || body["ok"] != true || !strings.Contains(body["log"].(string), "downloading") {
 		t.Fatalf("after success: %v", body)
@@ -79,8 +81,8 @@ func TestSelfUpdateRefusesAStrangeRepository(t *testing.T) {
 }
 
 func TestUpdateScriptEndsWithAResultLine(t *testing.T) {
-	s := updateScript("CIAUB/C-Tunnel")
-	for _, want := range []string{"https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh", "CTUNNEL_NO_MENU=1", updateOK, updateFailed, "exec >" + updateLog} {
+	s := updateScript(version.RepoSlug)
+	for _, want := range []string{"https://raw.githubusercontent.com/" + version.RepoSlug + "/main/install.sh", "KAREVAN_NO_MENU=1", updateOK, updateFailed, "exec >" + updateLog} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("script lacks %q:\n%s", want, s)
 		}
@@ -90,8 +92,8 @@ func TestUpdateScriptEndsWithAResultLine(t *testing.T) {
 func TestPartialUpgradeReturnsActualDiskVersionAndService(t *testing.T) {
 	stubUpdate(t)
 	for _, sample := range []struct{ log, stage, version, service string }{
-		{"CTUNNEL_FAILURE restart-service 2.2.0 ctunnel-proxy.service\n== update failed (exit 1)\n", "restart-service", "2.2.0", "ctunnel-proxy.service"},
-		{"CTUNNEL_FAILURE download-installer 2.1.1 -\n== update failed (exit 22)\n", "download-installer", "2.1.1", ""},
+		{"KAREVAN_FAILURE restart-service 2.2.0 karevan-proxy.service\n== update failed (exit 1)\n", "restart-service", "2.2.0", "karevan-proxy.service"},
+		{"KAREVAN_FAILURE download-installer 2.1.1 -\n== update failed (exit 22)\n", "download-installer", "2.1.1", ""},
 	} {
 		if err := os.WriteFile(updateLog, []byte(sample.log), 0600); err != nil {
 			t.Fatal(err)
@@ -106,7 +108,7 @@ func TestPartialUpgradeReturnsActualDiskVersionAndService(t *testing.T) {
 func TestUpdateReportsTempFileFailure(t *testing.T) {
 	stubUpdate(t)
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
-	if err := exec.Command("bash", "-c", updateScript("CIAUB/C-Tunnel")).Run(); err == nil {
+	if err := exec.Command("bash", "-c", updateScript(version.RepoSlug)).Run(); err == nil {
 		t.Fatal("update unexpectedly succeeded")
 	}
 	st := readUpdateStatus()

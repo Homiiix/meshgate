@@ -6,7 +6,7 @@ import (
 	"net"
 	"os"
 
-	"ctunnel/pkg/eoip"
+	"karevan/pkg/eoip"
 )
 
 // runRawBridge bridges a TAP device over raw IP: EoIP uses GRE (proto 47) exactly like

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ctunnel/pkg/tcpmss"
+	"karevan/pkg/tcpmss"
 )
 
 // RelayTCP forwards both directions, including client bytes buffered during a

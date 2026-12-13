@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/conntest"
-	"ctunnel/pkg/speedtest"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/conntest"
+	"karevan/pkg/speedtest"
+	"karevan/pkg/tunnel"
 )
 
 var (

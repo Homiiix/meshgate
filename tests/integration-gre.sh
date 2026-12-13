@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Run only inside a fresh network + mount + PID namespace on a disposable CI VM.
-# The two peers use real kernel GRE devices and the actual ctunnel-engine binary.
+# The two peers use real kernel GRE devices and the actual karevan-engine binary.
 set -euo pipefail
-[[ "${CTUNNEL_TEST_NETNS:-}" == 1 && "$(id -u)" == 0 ]] || { echo 'isolated root test only' >&2; exit 1; }
+[[ "${KAREVAN_TEST_NETNS:-}" == 1 && "$(id -u)" == 0 ]] || { echo 'isolated root test only' >&2; exit 1; }
 # Loaded tunnel modules create inert fallback devices in every new namespace.
 # Allow those, but reject any NIC, veth or non-loopback UP interface.
 while IFS= read -r line; do

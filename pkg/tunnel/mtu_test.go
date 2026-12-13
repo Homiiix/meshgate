@@ -3,9 +3,9 @@ package tunnel
 import (
 	"testing"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/dpi"
+	"karevan/pkg/catalog"
+	"karevan/pkg/crypto"
+	"karevan/pkg/dpi"
 )
 
 // Every UDP-Crypt / Gaming method's catalog Overhead must cover the real

@@ -6,8 +6,8 @@ import (
 	"sort"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/tunnel"
 )
 
 func (m *Monitor) current(name string) tunnel.Selection {

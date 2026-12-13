@@ -12,10 +12,10 @@ import (
 
 	"github.com/xtaci/kcp-go/v5"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/dpi"
-	"ctunnel/pkg/tcpmss"
+	"karevan/pkg/catalog"
+	"karevan/pkg/crypto"
+	"karevan/pkg/dpi"
+	"karevan/pkg/tcpmss"
 )
 
 func isDPIUDPTransport(t string) bool {
@@ -219,7 +219,7 @@ func dialStealthWS(ctx context.Context, cfg *Config, addr string) (net.Conn, err
 	return sc, nil
 }
 
-// dpiPacketConn wraps a UDP socket with C-Tunnel's DPI protocol framer,
+// dpiPacketConn wraps a UDP socket with Karevan's DPI protocol framer,
 // AES-256-GCM sealing, optional 2+1 XOR-FEC (game-fec / rudp-fec), and
 // redundant dual-send deduplication (game-dup), exposing a clean net.PacketConn
 // for kcp-go with zero TUN interfaces.

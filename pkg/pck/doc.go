@@ -1,5 +1,5 @@
 // Ported from BackPack (AGPL-3.0, https://github.com/AminMGMT/BackPack),
-// internal/utils/network/pck*.go, adapted to C-Tunnel.
+// internal/utils/network/pck*.go, adapted to Karevan.
 
 // Package pck carries KCP datagrams inside TCP segments this process builds and
 // reads through a packet socket, the "TCP + PCK" reverse transport. Linux only,

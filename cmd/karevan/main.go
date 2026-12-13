@@ -1,4 +1,4 @@
-// ctunnel is the management CLI: interactive menu, web panel and helper commands.
+// karevan is the management CLI: interactive menu, web panel and helper commands.
 package main
 
 import (
@@ -15,15 +15,15 @@ import (
 	"syscall"
 	"time"
 
-	"ctunnel/pkg/agent"
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/cli"
-	"ctunnel/pkg/conntest"
-	"ctunnel/pkg/localproxy"
-	"ctunnel/pkg/speedtest"
-	"ctunnel/pkg/tunnel"
-	"ctunnel/pkg/version"
-	"ctunnel/pkg/webpanel"
+	"karevan/pkg/agent"
+	"karevan/pkg/catalog"
+	"karevan/pkg/cli"
+	"karevan/pkg/conntest"
+	"karevan/pkg/localproxy"
+	"karevan/pkg/speedtest"
+	"karevan/pkg/tunnel"
+	"karevan/pkg/version"
+	"karevan/pkg/webpanel"
 )
 
 func main() {
@@ -41,7 +41,7 @@ func main() {
 
 	case "up", "restart", "down", "link":
 		if len(args) != 1 {
-			log.Fatalf("usage: ctunnel %s <name>", os.Args[1])
+			log.Fatalf("usage: karevan %s <name>", os.Args[1])
 		}
 		tunnelCommand(os.Args[1], args[0])
 
@@ -53,7 +53,7 @@ func main() {
 
 	case "apply-link":
 		if len(args) != 1 {
-			log.Fatal("usage: ctunnel apply-link 'ctunnel://...'")
+			log.Fatal("usage: karevan apply-link 'ctunnel://...'")
 		}
 		applyLink(args[0])
 
@@ -63,7 +63,7 @@ func main() {
 		newOnly := fs.Bool("new", false, "test only the methods new in 2.0")
 		_ = fs.Parse(args)
 		if fs.NArg() != 1 {
-			log.Fatal("usage: ctunnel conntest [-new | -only m1,m2] 'ctunnel-test://...'   (get the link with: ctunnel conntest-server on the iran server)")
+			log.Fatal("usage: karevan conntest [-new | -only m1,m2] 'ctunnel-test://...'   (get the link with: karevan conntest-server on the iran server)")
 		}
 		var methods []string
 		if *newOnly {
@@ -86,7 +86,7 @@ func main() {
 		port := fs.Int("port", speedtest.DefaultSpeedPort, "responder port")
 		_ = fs.Parse(args)
 		if fs.NArg() != 1 {
-			log.Fatal("usage: ctunnel linktest [-port N] <host>")
+			log.Fatal("usage: karevan linktest [-port N] <host>")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -160,10 +160,10 @@ func main() {
 		}
 
 	case "version", "-v", "--version":
-		fmt.Println("ctunnel", version.Version)
+		fmt.Println("karevan", version.Version)
 
 	default:
-		fmt.Print(`Usage: ctunnel [command]
+		fmt.Print(`Usage: karevan [command]
 
   (no command)                 interactive menu
   status                       tunnel table with state and traffic
@@ -225,7 +225,7 @@ func setPeerCommand(args []string) {
 	all := fs.Bool("all", false, "replace peer IP on all tunnels currently matching <old-ip>")
 	_ = fs.Parse(args)
 	if fs.NArg() != 2 {
-		log.Fatal("usage: ctunnel set-peer <name> <new-ip>  |  ctunnel set-peer -all <old-ip> <new-ip>")
+		log.Fatal("usage: karevan set-peer <name> <new-ip>  |  karevan set-peer -all <old-ip> <new-ip>")
 	}
 	st, err := catalog.LoadStore(cli.StoreDir)
 	if err != nil {
@@ -264,7 +264,7 @@ func setPeerCommand(args []string) {
 
 func setProfileCommand(args []string) {
 	if len(args) != 2 {
-		log.Fatal("usage: ctunnel set-profile <name> <auto|eco|turbo|hyper>")
+		log.Fatal("usage: karevan set-profile <name> <auto|eco|turbo|hyper>")
 	}
 	st, err := catalog.LoadStore(cli.StoreDir)
 	if err != nil {

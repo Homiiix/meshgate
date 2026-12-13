@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/crypto"
+	"karevan/pkg/crypto"
 )
 
 type countingDevice struct {

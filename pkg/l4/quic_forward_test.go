@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/dpi"
+	"karevan/pkg/dpi"
 )
 
 func TestQUICDatagramForwarding(t *testing.T) {

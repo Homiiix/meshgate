@@ -5,8 +5,8 @@ import (
 	"log"
 	"net"
 
-	"ctunnel/pkg/socks"
-	"ctunnel/pkg/tunlisten"
+	"karevan/pkg/socks"
+	"karevan/pkg/tunlisten"
 )
 
 // listenUDP opens the UDP side of a SOCKS5 listener on the same address and

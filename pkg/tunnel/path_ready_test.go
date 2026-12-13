@@ -1,7 +1,7 @@
 package tunnel
 
 import (
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 	"strings"
 	"testing"
 )
@@ -45,7 +45,7 @@ func TestReadyRequiresCurrentEngineInvocationForPacketAndStreamTransports(t *tes
 		state = "active"
 	}
 	wg := catalog.TunnelConfig{Name: "wg-a", Method: "wireguard", Role: "iran", Reverse: true}
-	if !FailoverReady(wg) || lastCommand != "is-active ctunnel@wg-a.service" {
+	if !FailoverReady(wg) || lastCommand != "is-active karevan@wg-a.service" {
 		t.Fatalf("wireguard readiness using %s", lastCommand)
 	}
 	state = "activating"

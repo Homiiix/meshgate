@@ -13,11 +13,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ctunnel/pkg/tcpmss"
+	"karevan/pkg/tcpmss"
 )
 
 // The carrier test speaks the same wire shape as the REVERSE TCP carrier of
-// ctunnel-engine: parallel TCP streams carrying TLS 1.2 application-data records
+// karevan-engine: parallel TCP streams carrying TLS 1.2 application-data records
 // [0x17 0x03 0x03 len] with random-looking bodies. A path that throttles or resets
 // that shape shows it here, before a reverse tunnel is built on it.
 const (

@@ -14,9 +14,9 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/notify"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/notify"
+	"karevan/pkg/tunnel"
 )
 
 type client struct {
@@ -245,7 +245,7 @@ func TestCreateTwoKharejAndDelete(t *testing.T) {
 	if len(tunnels) != 2 || tunnels[0].(map[string]any)["tun_local4"] == tunnels[1].(map[string]any)["tun_local4"] {
 		t.Fatalf("overview: %v", tunnels)
 	}
-	if !strings.Contains(strings.Join(*calls, "\n"), "restart ctunnel-engine@ir-24001.service") {
+	if !strings.Contains(strings.Join(*calls, "\n"), "restart karevan-engine@ir-24001.service") {
 		t.Fatalf("engine unit not started: %v", *calls)
 	}
 	res, _ = c.do("DELETE", "/api/tunnels/ir-24001", nil)

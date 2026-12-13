@@ -30,10 +30,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/dpi"
-	"ctunnel/pkg/eoip"
-	"ctunnel/pkg/speedtest"
+	"karevan/pkg/catalog"
+	"karevan/pkg/dpi"
+	"karevan/pkg/eoip"
+	"karevan/pkg/speedtest"
 )
 
 const (
@@ -1134,7 +1134,7 @@ func CheckOnly(only []string) error {
 	for _, n := range only {
 		m, ok := catalog.LookupMethod(n)
 		if !ok {
-			return fmt.Errorf("unknown method %q (see: ctunnel catalog)", n)
+			return fmt.Errorf("unknown method %q (see: karevan catalog)", n)
 		}
 		if m.Legacy {
 			return fmt.Errorf("method %q is deprecated and removed from connection test", m.Name)
@@ -1620,7 +1620,7 @@ func RunOnly(ctx context.Context, l Link, progress Progress, only []string) ([]R
 		switch {
 		case l.L4Port == 0:
 			set(ci, func(r *Result) {
-				r.Skipped, r.Phase = "the Iran server runs an older C-Tunnel; update it to test layer 4", ""
+				r.Skipped, r.Phase = "the Iran server runs an older Karevan; update it to test layer 4", ""
 			})
 		case !udpOpen:
 			set(ci, func(r *Result) { r.Skipped, r.Phase = "UDP "+strconv.Itoa(l.UDPPort)+" closed on the iran server", "" })

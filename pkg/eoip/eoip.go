@@ -23,8 +23,8 @@ const (
 )
 
 var (
-	ErrInvalidEoIP    = errors.New("ctunnel/eoip: invalid MikroTik EoIP frame")
-	ErrInvalidEtherIP = errors.New("ctunnel/eoip: invalid EtherIP frame")
+	ErrInvalidEoIP    = errors.New("karevan/eoip: invalid MikroTik EoIP frame")
+	ErrInvalidEtherIP = errors.New("karevan/eoip: invalid EtherIP frame")
 )
 
 // PutHeader writes the EoIP header for a frame of frameLen bytes into hdr[:HeaderLen].

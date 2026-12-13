@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 func TestAdaptiveFECTunnelOptions(t *testing.T) {

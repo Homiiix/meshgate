@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/netscore"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/netscore"
+	"karevan/pkg/tunnel"
 )
 
 // Fixed-size authenticated status query. Requests have no side effects. The
@@ -54,7 +54,7 @@ func identity(tc catalog.TunnelConfig) (p pathIdentity, ok bool) {
 		}
 	}
 	h := hmac.New(sha256.New, []byte(tc.Token))
-	fmt.Fprintf(h, "ctunnel/path-control/v1|%s|%d|%s|%d|", tc.Method, tc.Port, tc.BackupMethod, backupPort)
+	fmt.Fprintf(h, "karevan/path-control/v1|%s|%d|%s|%d|", tc.Method, tc.Port, tc.BackupMethod, backupPort)
 	for i := 0; i < tc.PathCount(); i++ {
 		l, r := tc.PathIPs(i)
 		a, ea := netip.ParseAddr(l)

@@ -1,4 +1,4 @@
-// Package cli is the interactive terminal menu of ctunnel.
+// Package cli is the interactive terminal menu of karevan.
 package cli
 
 import (
@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ctunnel/pkg/version"
+	"karevan/pkg/version"
 )
 
 const (
@@ -42,7 +42,7 @@ func Logo() {
 / /__/_____/ / / / /_/ / / / / / / /  __/ /  
 \____/      /_/  \__,_/_/ /_/_/ /_/\___/_/   `
 	fmt.Printf("%s%s%s%s\n", Bold, Red, logo, Reset)
-	fmt.Printf(" %sC-Tunnel v%s — kernel and encrypted UDP tunnels, one iran to many kharej%s\n", Gray, version.Version, Reset)
+	fmt.Printf(" %sKarevan v%s — kernel and encrypted UDP tunnels, one iran to many kharej%s\n", Gray, version.Version, Reset)
 	fmt.Printf(" %sTelegram: %s%s\n\n", Gray, version.Telegram, Reset)
 }
 

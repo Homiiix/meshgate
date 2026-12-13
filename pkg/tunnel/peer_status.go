@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 // VerifiedPeer checks connectivity for an operator-facing status snapshot.

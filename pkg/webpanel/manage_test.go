@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/health"
+	"karevan/pkg/catalog"
+	"karevan/pkg/health"
 )
 
 func createGRE(t *testing.T, c *client) {
@@ -48,14 +48,14 @@ func TestStopAndStartTunnel(t *testing.T) {
 	if res, out := c.do("POST", "/api/tunnels/ir-t1/stop", nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("stop: %d %v", res.StatusCode, out)
 	}
-	if !hasCall(*calls, "systemctl disable --now ctunnel@ir-t1.service") {
+	if !hasCall(*calls, "systemctl disable --now karevan@ir-t1.service") {
 		t.Fatalf("stop did not disable the unit: %v", *calls)
 	}
 	*calls = nil
 	if res, out := c.do("POST", "/api/tunnels/ir-t1/start", nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("start: %d %v", res.StatusCode, out)
 	}
-	if !hasCall(*calls, "systemctl restart ctunnel@ir-t1.service") {
+	if !hasCall(*calls, "systemctl restart karevan@ir-t1.service") {
 		t.Fatalf("start did not start the unit: %v", *calls)
 	}
 	if res, _ := c.do("POST", "/api/tunnels/nope/stop", nil); res.StatusCode != http.StatusNotFound {
@@ -84,7 +84,7 @@ func TestRestartTunnelNamedAllRestartsOnlyIt(t *testing.T) {
 	if res, out := c.do("POST", "/api/tunnels/all/restart", nil); res.StatusCode != http.StatusOK {
 		t.Fatalf("restart: %d %v", res.StatusCode, out)
 	}
-	if hasCall(*calls, "systemctl restart ctunnel@ir-t1.service") {
+	if hasCall(*calls, "systemctl restart karevan@ir-t1.service") {
 		t.Fatal("restarting the tunnel named all restarted t1 too")
 	}
 	*calls = nil
@@ -99,13 +99,13 @@ func TestLogsReturnsLinesAndBoundsCount(t *testing.T) {
 	createGRE(t, c)
 	*calls = nil
 	res, out := c.do("GET", "/api/tunnels/ir-t1/logs?lines=5000", nil)
-	if res.StatusCode != http.StatusOK || out["unit"] != "ctunnel@ir-t1.service" {
+	if res.StatusCode != http.StatusOK || out["unit"] != "karevan@ir-t1.service" {
 		t.Fatalf("logs: %d %v", res.StatusCode, out)
 	}
 	if _, ok := out["lines"].([]any); !ok {
 		t.Fatalf("lines is not a list: %v", out["lines"])
 	}
-	if !hasCall(*calls, "journalctl -u ctunnel@ir-t1.service -n 1000 --no-pager -o short-iso") {
+	if !hasCall(*calls, "journalctl -u karevan@ir-t1.service -n 1000 --no-pager -o short-iso") {
 		t.Fatalf("line count not capped: %v", *calls)
 	}
 	if res, _ := c.do("GET", "/api/tunnels/ir-t1/logs?lines=x", nil); res.StatusCode != http.StatusBadRequest {

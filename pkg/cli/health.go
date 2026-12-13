@@ -1,14 +1,14 @@
 // Health Check, ported from BackPack's Manage → Health Check
 // (internal/manage/health, internal/manage/healthmenu.go) by Amin Mohammadi
 // (AminMGMT), AGPL-3.0: https://github.com/AminMGMT/BackPack — see NOTICE.
-// The checks are C-Tunnel's own: its services, interfaces and tunnel methods.
+// The checks are Karevan's own: its services, interfaces and tunnel methods.
 
 package cli
 
 import (
 	"fmt"
 
-	"ctunnel/pkg/health"
+	"karevan/pkg/health"
 )
 
 // healthCheck runs every diagnostic and prints a grouped report with a ✓/!/✗

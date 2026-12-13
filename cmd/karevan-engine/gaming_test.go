@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"ctunnel/pkg/dpi"
+	"karevan/pkg/dpi"
 )
 
 func TestDupFilterSlidingWindow(t *testing.T) {

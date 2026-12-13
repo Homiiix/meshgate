@@ -1,6 +1,6 @@
-// ctunnel-engine carries the userspace tunnels: the UDP-Crypt transports and the
+// karevan-engine carries the userspace tunnels: the UDP-Crypt transports and the
 // raw-IP EoIP / EtherIP bridges. One process serves one tunnel; systemd starts it
-// as ctunnel-engine@<name>.service with the tunnel's env file.
+// as karevan-engine@<name>.service with the tunnel's env file.
 package main
 
 import (
@@ -13,13 +13,13 @@ import (
 	"strconv"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/dpi"
-	"ctunnel/pkg/hostip"
-	"ctunnel/pkg/l4"
-	"ctunnel/pkg/streamtls"
-	"ctunnel/pkg/tunnel"
-	"ctunnel/pkg/version"
+	"karevan/pkg/catalog"
+	"karevan/pkg/dpi"
+	"karevan/pkg/hostip"
+	"karevan/pkg/l4"
+	"karevan/pkg/streamtls"
+	"karevan/pkg/tunnel"
+	"karevan/pkg/version"
 )
 
 type config struct {
@@ -72,7 +72,7 @@ func (c config) isPassive() bool {
 }
 
 func main() {
-	cfgPath := flag.String("config", "", "tunnel env file, e.g. /etc/ctunnel/tunnels/t1.env")
+	cfgPath := flag.String("config", "", "tunnel env file, e.g. /etc/karevan/tunnels/t1.env")
 	selfTest := flag.Bool("selftest", false, "run the framing / crypto self-test and exit")
 	showVersion := flag.Bool("version", false, "print version and exit")
 	sendRealClientIP := flag.Bool("send-real-client-ip", false, "override SEND_REAL_CLIENT_IP (PROXY v2 for TCP forwards)")
@@ -83,7 +83,7 @@ func main() {
 
 	switch {
 	case *showVersion:
-		fmt.Println("ctunnel-engine", version.Version)
+		fmt.Println("karevan-engine", version.Version)
 		return
 	case *selfTest:
 		if err := runSelfTest(); err != nil {
@@ -92,7 +92,7 @@ func main() {
 		fmt.Println("self-test passed")
 		return
 	case *cfgPath == "":
-		log.Fatal("usage: ctunnel-engine -config /etc/ctunnel/tunnels/<name>.env")
+		log.Fatal("usage: karevan-engine -config /etc/karevan/tunnels/<name>.env")
 	}
 
 	overrides := make(map[string]string)
@@ -112,7 +112,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("ctunnel-engine %s: %s [%s] tunnel %s, role %s, peer %s", version.Version, cfg.kind, catalog.ProfileLabel(cfg.profile), cfg.dev, cfg.role, cfg.remoteIP)
+	log.Printf("karevan-engine %s: %s [%s] tunnel %s, role %s, peer %s", version.Version, cfg.kind, catalog.ProfileLabel(cfg.profile), cfg.dev, cfg.role, cfg.remoteIP)
 
 	switch {
 	case catalog.IsL4(cfg.kind) || cfg.noInterface:
@@ -348,7 +348,7 @@ func socketBufferFor(profile string) int {
 func openDevice(cfg config, vnet bool) (*os.File, error) {
 	f, err := openTun(cfg.dev, cfg.kind == "eoip" || cfg.kind == "etherip", vnet)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w (is the interface created by ctunnel-kernel?)", cfg.dev, err)
+		return nil, fmt.Errorf("open %s: %w (is the interface created by karevan-kernel?)", cfg.dev, err)
 	}
 	return f, nil
 }

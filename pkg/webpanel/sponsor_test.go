@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"ctunnel/pkg/sponsor"
+	"karevan/pkg/sponsor"
 )
 
 func TestSponsorEndpointsServeSameOriginImage(t *testing.T) {

@@ -1,4 +1,4 @@
-// Package notify sends C-Tunnel's alerts to Telegram and serves the interactive
+// Package notify sends Karevan's alerts to Telegram and serves the interactive
 // Telegram admin bot on both Kharej and Iran servers (Iran servers talk to
 // Telegram through their tunnels via pkg/tgrelay).
 package notify

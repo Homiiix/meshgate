@@ -22,11 +22,11 @@ import (
 
 	"github.com/gorilla/websocket"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/l4"
-	"ctunnel/pkg/streamtls"
-	"ctunnel/pkg/tcpmss"
+	"karevan/pkg/catalog"
+	"karevan/pkg/crypto"
+	"karevan/pkg/l4"
+	"karevan/pkg/streamtls"
+	"karevan/pkg/tcpmss"
 )
 
 const (
@@ -51,7 +51,7 @@ func carrierProfileTuning(profile string) (streams, bufSize, queueLen int, busyP
 }
 
 func stealthWSPath(secret string) string {
-	sum := sha256.Sum256([]byte("ctunnel-stealth-ws|" + secret))
+	sum := sha256.Sum256([]byte("karevan-stealth-ws|" + secret))
 	return "/" + hex.EncodeToString(sum[:8])
 }
 
@@ -261,7 +261,7 @@ func (r *revCarrier) handshakeCiphers(c net.Conn) (tx, rx *crypto.FastAEAD, err 
 	}
 	// The session binding keeps token proofs and nonce sequences independent
 	// of other streams, even across a peer restart or clock change.
-	binding, err := streamtls.ExportKeyingMaterial(c, "EXPORTER-ctunnel-tun-token-v1", []byte(r.cfg.kind), 32)
+	binding, err := streamtls.ExportKeyingMaterial(c, "EXPORTER-karevan-tun-token-v1", []byte(r.cfg.kind), 32)
 	if err != nil {
 		return nil, nil, err
 	}

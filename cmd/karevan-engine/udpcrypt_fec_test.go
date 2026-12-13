@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/dpi"
+	"karevan/pkg/crypto"
+	"karevan/pkg/dpi"
 )
 
 func TestAdaptiveFECUDPAuthenticatedRecovery(t *testing.T) {

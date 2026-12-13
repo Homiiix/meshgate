@@ -1,8 +1,8 @@
 package tunnel
 
 import (
-	"ctunnel/pkg/atomicfile"
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/atomicfile"
+	"karevan/pkg/catalog"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -62,7 +62,7 @@ func MeasureFailover(tc catalog.TunnelConfig) PingResult {
 // EngineReadyDir contains the systemd invocation that opened the sockets and
 // devices for each userspace tunnel. A marker left by a crashed process is
 // ignored as soon as its service starts a new invocation.
-var EngineReadyDir = "/run/ctunnel/ready"
+var EngineReadyDir = "/run/karevan/ready"
 
 func validInvocation(id string) bool {
 	if len(id) != 32 {
@@ -105,7 +105,7 @@ func FailoverReady(tc catalog.TunnelConfig) bool {
 		return false
 	}
 	unit := Unit(tc)
-	if !strings.HasPrefix(unit, "ctunnel-engine@") {
+	if !strings.HasPrefix(unit, "karevan-engine@") {
 		state, err := Run("systemctl", "is-active", unit)
 		return err == nil && strings.TrimSpace(state) == "active"
 	}

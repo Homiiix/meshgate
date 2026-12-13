@@ -1,5 +1,5 @@
 [Unit]
-Description=C-Tunnel built-in SOCKS5/HTTP proxy
+Description=Karevan built-in SOCKS5/HTTP proxy
 After=network-online.target
 Wants=network-online.target
 
@@ -7,7 +7,7 @@ Wants=network-online.target
 Type=notify
 NotifyAccess=main
 TimeoutStartSec=15s
-ExecStart=/usr/local/bin/ctunnel proxy-serve
+ExecStart=/usr/local/bin/karevan proxy-serve
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=1048576

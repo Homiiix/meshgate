@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/hostip"
+	"karevan/pkg/hostip"
 )
 
 // PanelHostFunc discovers this server's reachable IPv4 when panel.json has no
@@ -24,9 +24,9 @@ var PanelHostFunc = hostip.Bind4
 // Paths of the settings, the agent's memory between runs and the agent's
 // report to the panel; variables so tests can move them.
 var (
-	ConfigPath = "/etc/ctunnel/telegram.json"
-	StatePath  = "/etc/ctunnel/telegram-state.json"
-	StatusPath = "/run/ctunnel/telegram.json"
+	ConfigPath = "/etc/karevan/telegram.json"
+	StatePath  = "/etc/karevan/telegram-state.json"
+	StatusPath = "/run/karevan/telegram.json"
 )
 
 // Config is what the panel, CLI, and the bot's settings persist.

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/hostip"
+	"karevan/pkg/hostip"
 )
 
 func TestMultiIPCarrierSocketPair(t *testing.T) {

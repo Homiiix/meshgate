@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# ctunnel-kernel: brings tunnel interfaces up and down from the env files written by
-# `ctunnel` (/etc/ctunnel/tunnels/<name>.env). Called by the systemd units
-# ctunnel@<name>.service and ctunnel-engine@<name>.service; not meant to be run by hand
+# karevan-kernel: brings tunnel interfaces up and down from the env files written by
+# `karevan` (/etc/karevan/tunnels/<name>.env). Called by the systemd units
+# karevan@<name>.service and karevan-engine@<name>.service; not meant to be run by hand
 # except for `optimize` and `doctor`.
 set -euo pipefail
 
-CT_DIR="${CT_DIR:-/etc/ctunnel}"
+CT_DIR="${CT_DIR:-/etc/karevan}"
 CT_TUNNELS_DIR="${CT_DIR}/tunnels"
 CT_TRAFFIC_DIR="${CT_TRAFFIC_DIR:-${CT_DIR}/traffic}"
 CT_SYSFS="${CT_SYSFS:-/sys}"
-CT_L4_DIR="${CT_L4_DIR:-/run/ctunnel/l4}"
+CT_L4_DIR="${CT_L4_DIR:-/run/karevan/l4}"
 CT_BOOT_ID="${CT_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
-CT_SYSCTL="${CT_SYSCTL:-/etc/sysctl.d/99-ctunnel.conf}"
+CT_SYSCTL="${CT_SYSCTL:-/etc/sysctl.d/99-karevan.conf}"
 
-log() { echo "ctunnel-kernel: $*"; }
-die() { echo "ctunnel-kernel: error: $*" >&2; exit 1; }
+log() { echo "karevan-kernel: $*"; }
+die() { echo "karevan-kernel: error: $*" >&2; exit 1; }
 
 load_env() {
     local name="$1"
@@ -73,7 +73,7 @@ uses_fou() {
     return 1
 }
 
-# Layer-4 and zero-interface transports: ctunnel-engine listens and forwards by
+# Layer-4 and zero-interface transports: karevan-engine listens and forwards by
 # itself, with no network interface, routes or firewall rules here.
 is_l4() {
     [[ "${NO_INTERFACE:-0}" == "1" ]] && return 0
@@ -83,7 +83,7 @@ is_l4() {
     return 1
 }
 
-fw_comment() { echo "ctunnel:${NAME}"; }
+fw_comment() { echo "karevan:${NAME}"; }
 
 # Remove every iptables rule tagged with this tunnel's comment.
 fw_clear() {
@@ -279,7 +279,7 @@ cmd_up() {
     if is_l4; then
         links_down
         fw_clear
-        log "${NAME} (${KIND}) is served by ctunnel-engine on port ${PORT}"
+        log "${NAME} (${KIND}) is served by karevan-engine on port ${PORT}"
         return 0
     fi
     # Fail before deleting a working interface or its firewall rules.
@@ -528,11 +528,11 @@ cmd_doctor() {
 case "${1:-}" in
     up|down)
         [[ "${2:-}" =~ ^[a-z0-9][a-z0-9-]{0,9}$ ]] || die "invalid tunnel name"
-        exec 9>"/run/ctunnel-${2}.lock"
+        exec 9>"/run/karevan-${2}.lock"
         flock -w 30 9 || die "tunnel operation already running"
         ;;
     optimize)
-        exec 9>/run/ctunnel-optimize.lock
+        exec 9>/run/karevan-optimize.lock
         flock -w 30 9 || die "optimization already running"
         ;;
 esac
@@ -542,5 +542,5 @@ case "${1:-}" in
     down)     cmd_down "${2:?tunnel name required}" ;;
     optimize) cmd_optimize ;;
     doctor)   cmd_doctor ;;
-    *) echo "usage: ctunnel-kernel up|down <name> | optimize | doctor" >&2; exit 2 ;;
+    *) echo "usage: karevan-kernel up|down <name> | optimize | doctor" >&2; exit 2 ;;
 esac

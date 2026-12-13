@@ -11,11 +11,11 @@ import (
 )
 
 const (
-	unitName = "ctunnel-proxy.service"
+	unitName = "karevan-proxy.service"
 	unitPath = "/etc/systemd/system/" + unitName
 )
 
-//go:embed ctunnel-proxy.service
+//go:embed karevan-proxy.service
 var unitBody []byte
 
 var serviceMu sync.Mutex

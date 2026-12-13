@@ -8,13 +8,19 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/version"
+	"karevan/pkg/version"
 )
 
 const (
 	versionCacheTTL = 30 * time.Minute
-	releaseAPIURL   = "https://api.github.com/repos/CIAUB/C-Tunnel/releases/latest"
 )
+
+// releaseAPIURL is derived rather than hardcoded so a fork repoints its update
+// check by setting catalog.RepoSlug alone.
+func releaseAPIURL() string {
+	return "https://api.github.com/repos/" + version.RepoSlug + "/releases/latest"
+}
+
 
 type versionStatus struct {
 	Current         string    `json:"current"`
@@ -31,11 +37,11 @@ type releaseResponse struct {
 
 var fetchLatestRelease = func() (releaseResponse, error) {
 	client := &http.Client{Timeout: 4 * time.Second}
-	req, err := http.NewRequest(http.MethodGet, releaseAPIURL, nil)
+	req, err := http.NewRequest(http.MethodGet, releaseAPIURL(), nil)
 	if err != nil {
 		return releaseResponse{}, err
 	}
-	req.Header.Set("User-Agent", "ctunnel-webpanel")
+	req.Header.Set("User-Agent", "karevan-webpanel")
 	req.Header.Set("Accept", "application/vnd.github+json")
 	res, err := client.Do(req)
 	if err != nil {

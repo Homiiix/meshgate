@@ -98,14 +98,14 @@ var pckClientBases = map[string]uint16{}
 
 // pckTunnelID names a tunnel in its firewall rules without naming its token.
 func pckTunnelID(token string) string {
-	sum := sha256.Sum256([]byte("ctunnel-pck-v1:" + token))
+	sum := sha256.Sum256([]byte("karevan-pck-v1:" + token))
 	return hex.EncodeToString(sum[:4])
 }
 
 // legacyPckClientPortBase is the range v1.8.4 and earlier derived from the
 // token, still needed once: to clear the rules such a build left behind.
 func legacyPckClientPortBase(token string) uint16 {
-	sum := sha256.Sum256([]byte("ctunnel-pck-v1:" + token))
+	sum := sha256.Sum256([]byte("karevan-pck-v1:" + token))
 	return 32768 + binary.BigEndian.Uint16(sum[:2])%(28000-pckPortSpan)
 }
 
@@ -165,7 +165,7 @@ func portSpec(lo, hi uint16) string {
 // An empty id is the untagged spelling v1.8.4 and earlier wrote.
 func pckRules(id string, lo, hi uint16) [][]string {
 	p := portSpec(lo, hi)
-	comment := "ctunnel-pck-" + p
+	comment := "karevan-pck-" + p
 	if id != "" {
 		comment = pckRulePrefix(id) + p
 	}
@@ -215,19 +215,19 @@ func scopedPckRules(id string, lo, hi uint16, iface, local, peer string, peerPor
 }
 
 // pckRulePrefix is how every rule of one tunnel's comment begins.
-func pckRulePrefix(id string) string { return "ctunnel-pck-" + id + "-" }
+func pckRulePrefix(id string) string { return "karevan-pck-" + id + "-" }
 
 // pckRuleIDs finds only the tagged format; untagged legacy ranges have no
 // reliable tunnel owner and are handled separately during PCK initialization.
 func pckRuleIDs(listing string) []string {
 	seen := map[string]bool{}
 	var ids []string
-	for _, del := range tunnelRuleDeletions(listing, "ctunnel-pck-") {
+	for _, del := range tunnelRuleDeletions(listing, "karevan-pck-") {
 		for i := 0; i+1 < len(del); i++ {
 			if del[i] != "--comment" {
 				continue
 			}
-			tag := strings.TrimPrefix(del[i+1], "ctunnel-pck-")
+			tag := strings.TrimPrefix(del[i+1], "karevan-pck-")
 			parts := strings.SplitN(tag, "-", 2)
 			if len(parts) != 2 || len(parts[0]) != 8 {
 				continue

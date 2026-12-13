@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/dpi"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/crypto"
+	"karevan/pkg/dpi"
+	"karevan/pkg/tunnel"
 )
 
 func TestSelfTestPasses(t *testing.T) {

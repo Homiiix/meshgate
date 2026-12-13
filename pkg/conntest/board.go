@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/tunnel"
 )
 
 func dot(r Result) string {

@@ -36,11 +36,11 @@ type quicPacketConn struct {
 }
 
 func newQUICPacketConn(udp quicPacketSocket, token string, dialer bool) (*quicPacketConn, error) {
-	toListener, err := quicPacketAEAD(token, "ctunnel/quic-packet/v1/to-listener")
+	toListener, err := quicPacketAEAD(token, "karevan/quic-packet/v1/to-listener")
 	if err != nil {
 		return nil, err
 	}
-	toDialer, err := quicPacketAEAD(token, "ctunnel/quic-packet/v1/to-dialer")
+	toDialer, err := quicPacketAEAD(token, "karevan/quic-packet/v1/to-dialer")
 	if err != nil {
 		return nil, err
 	}

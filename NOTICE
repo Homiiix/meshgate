@@ -1,9 +1,17 @@
-C-Tunnel
-Copyright (C) 2026 CIAUB. All rights reserved.
-https://github.com/CIAUB/C-Tunnel
+Karevan
+Copyright (C) 2026 Karevan contributors.
+A fork of C-Tunnel, https://github.com/CIAUB/C-Tunnel
+Based on C-Tunnel by CIAUB
 
 Licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
 See the LICENSE file for the full text.
+
+This distribution is a modified version of C-Tunnel. Per the additional terms
+below it carries its own name and branding, and it keeps the two attribution
+lines the upstream NOTICE requires (reproduced again here for clarity):
+
+  Based on C-Tunnel by CIAUB
+  https://github.com/CIAUB/C-Tunnel
 
 --------------------------------------------------------------------------------
 Additional terms under Section 7 of the AGPL-3.0

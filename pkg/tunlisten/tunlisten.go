@@ -17,7 +17,7 @@ import (
 )
 
 // A forwarded port reaches this server DNATed to its tunnel IP
-// (ctunnel-kernel: --to-destination <tunnel IP>:<port>), not to 127.0.0.1, so
+// (karevan-kernel: --to-destination <tunnel IP>:<port>), not to 127.0.0.1, so
 // a proxy on loopback alone cannot be reached through any tunnel. The proxy
 // listens on loopback and on the local tunnel IP of every tunnel on this
 // server, and never on a public address.

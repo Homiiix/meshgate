@@ -5,7 +5,7 @@ import (
 	"net"
 	"strings"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 const (

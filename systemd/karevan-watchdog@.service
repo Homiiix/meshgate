@@ -1,17 +1,17 @@
 [Unit]
-Description=C-Tunnel end-to-end watchdog %i
+Description=Karevan end-to-end watchdog %i
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/lib/ctunnel/ctunnel-watchdog %i
+ExecStart=/usr/local/lib/karevan/karevan-watchdog %i
 TimeoutStartSec=75
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-RuntimeDirectory=ctunnel-watchdog
+RuntimeDirectory=karevan-watchdog
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
-ReadWritePaths=/run/ctunnel-watchdog
+ReadWritePaths=/run/karevan-watchdog

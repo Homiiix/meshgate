@@ -10,9 +10,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/dpi"
+	"karevan/pkg/catalog"
+	"karevan/pkg/crypto"
+	"karevan/pkg/dpi"
 )
 
 const (

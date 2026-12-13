@@ -50,7 +50,7 @@
 
 ### Path selection, client addresses and panel updates
 
-- **Send Real Client IP.** Like BackPack’s opt-in forwarding feature, C-Tunnel sends a binary PROXY protocol v2 header before the first application byte on public TCP forwards. Enable PROXY v2 on the destination service first. The CLI, panel, API (`send_real_client_ip`) and peer setup links carry the setting. Switching the active IP pair or compatible backup method preserves it. The IPv6 header-encoding benchmark measured 0 B/op and 0 allocs/op on Linux/amd64.
+- **Send Real Client IP.** Like BackPack’s opt-in forwarding feature, Karevan sends a binary PROXY protocol v2 header before the first application byte on public TCP forwards. Enable PROXY v2 on the destination service first. The CLI, panel, API (`send_real_client_ip`) and peer setup links carry the setting. Switching the active IP pair or compatible backup method preserves it. The IPv6 header-encoding benchmark measured 0 B/op and 0 allocs/op on Linux/amd64.
 - **Smart multi-IP.** Configure up to eight local/remote IP pairs, including the primary. The agents score reachable pairs by RTT, jitter and probe loss. A sustained improvement can move a healthy tunnel. On failure they can select another pair or the configured backup method. Authenticated peer coordination gives the listener time to become ready before the dialer switches. Without a control reply the peers retry independently. The score does not measure bandwidth.
 - **Panel.** The near-black, macOS-inspired dark theme spans all four views. Polling pauses in hidden tabs or after 75 seconds of inactivity and resumes when the view is active. Skeletons reserve space on the first load, and tab transitions animate only transform and opacity, respecting reduced motion. Hovering shows a timestamped tooltip with download and upload values and a marker on each available curve. The scrolling wave targets 60 fps. The navigation scrolls with the page. The sponsor occupies the desktop sidebar and sits directly below the navigation on mobile.
 - **Overview resource meters.** CPU, memory, disk, swap, server download and server upload appear above Tunnel traffic. Each meter shows up to 24 recent samples. The two network meters use the host interface rates and show the peak for each direction over that window.
@@ -62,19 +62,19 @@
 
 ### Upgrade
 
-- Upgrade both peers of **protected WS/WSS**, including their mux variants and protected WebSocket TUN carriers, to **v2.2.0** together. This release removes the previous nested TLS exchange. Preserve `/etc/ctunnel/transport-identity.pem` on the listener to keep its existing pin.
+- Upgrade both peers of **protected WS/WSS**, including their mux variants and protected WebSocket TUN carriers, to **v2.2.0** together. This release removes the previous nested TLS exchange. Preserve `/etc/karevan/transport-identity.pem` on the listener to keep its existing pin.
 - Set up a new protected tunnel on the listener first and import its link on the dialer. For an existing proxy, a missing `bind_scope` preserves loopback and local tunnel IP listeners. New proxy settings default to loopback.
 
 ## [2.1.1]
 
 ### Added — Zero-Interface Mode for Stealth, Gaming & UDP-Crypt Tunnels
-- **Zero-Interface Port-Forward Mode (`NoInterface`, `pkg/l4/stealth_transports.go`, `pkg/catalog`, `pkg/tunnel`, `cmd/ctunnel-engine`, `scripts/ctunnel-kernel.sh`):**
+- **Zero-Interface Port-Forward Mode (`NoInterface`, `pkg/l4/stealth_transports.go`, `pkg/catalog`, `pkg/tunnel`, `cmd/karevan-engine`, `scripts/karevan-kernel.sh`):**
   - New `stealth-tcp`, `stealth-ws`, `game-dtls`, `game-udp`, `game-fec`, `game-dup`, `wg-stealth`, and `rudp-fec` tunnels now default to **zero-interface mode** (`NoInterface: true`) in both CLI and Web Panel, forwarding TCP & UDP ports directly over their exact AES-256-GCM + DPI/TLS/WebSocket/FEC/Dual-Send wire framing with **0 TUN devices in `ip a`** and **0 `iptables` NAT rules**.
   - **100% Backward Compatible with Existing Tunnels & Backups:** Existing TUN tunnels and restored older backups omit `no_interface` (`false`) and keep running on their dedicated `ct-<name>` interfaces untouched; `RestoreBackup` also restores older backups containing legacy methods cleanly.
 
 ### Added — Universal & Lightweight Offline Installation
 - **Offline Release Bundles (`scripts/build-release.sh`, `install.sh`, `README.md`, `README_FA.md`, `README_RU.md`):**
-  - Every GitHub Release now ships lightweight per-arch offline bundles (`ctunnel-offline-amd64.zip` ~8.5 MB, `arm64` ~7.6 MB, `armv7` ~7.9 MB, `amd64.tar.gz` ~8.6 MB) plus universal all-arch `ctunnel-offline.zip` / `.tar.gz`.
+  - Every GitHub Release now ships lightweight per-arch offline bundles (`karevan-offline-amd64.zip` ~8.5 MB, `arm64` ~7.6 MB, `armv7` ~7.9 MB, `amd64.tar.gz` ~8.6 MB) plus universal all-arch `karevan-offline.zip` / `.tar.gz`.
   - `install.sh` auto-detects extracted offline bundles (and supports `--offline <path>`), verifies `SHA256SUMS` with zero GitHub/`apt-get` calls, applies SELinux `restorecon` on RHEL/Rocky/Alma/CentOS/Fedora, and drops the obsolete mandatory `wireguard-tools` apt requirement.
 
 ### Fixed & Improved — Precision MTU Selection & Faster, More Accurate Connection Test
@@ -92,9 +92,9 @@
 ## [2.1.0]
 
 ### Added — Adaptive & 3-Tier Performance Profiles (`AUTO` / `ECO` / `TURBO` / `HYPER`)
-- **Universal Per-Tunnel Performance Profiles (`pkg/catalog`, `pkg/tunnel`, `pkg/agent`, `pkg/l4`, `cmd/ctunnel-engine`, `scripts/ctunnel-kernel.sh`):**
-  - Replaced standalone `turbo+` protocol entries with a unified Performance Profile selectable on **every tunnel** at creation time (CLI wizard & Web Panel) and changeable anytime via `ctunnel set-profile <name> <auto|eco|turbo|hyper>`, CLI Edit menu, or Web Panel Edit modal.
-  - **`AUTO` (Adaptive — First in List / Recommended):** Runs in `ECO` during low-traffic periods (`< 5 Mbps`), automatically boosts both Iran & Kharej servers to `TURBO` under sustained load (`>= 15 Mbps` for 15s) or `HYPER` (`>= 120 Mbps` on 4+ CPU / 3.5+ GiB RAM hosts), and smoothly demotes back after 60s of quiet traffic with a 90s anti-flap cooldown. Live active tier (`AUTO → ECO` / `AUTO → TURBO` / `AUTO → HYPER`) is displayed in real time in CLI (`ctunnel status`), Web Panel cards, and Telegram Bot (`/status` and tunnel detail view).
+- **Universal Per-Tunnel Performance Profiles (`pkg/catalog`, `pkg/tunnel`, `pkg/agent`, `pkg/l4`, `cmd/karevan-engine`, `scripts/karevan-kernel.sh`):**
+  - Replaced standalone `turbo+` protocol entries with a unified Performance Profile selectable on **every tunnel** at creation time (CLI wizard & Web Panel) and changeable anytime via `karevan set-profile <name> <auto|eco|turbo|hyper>`, CLI Edit menu, or Web Panel Edit modal.
+  - **`AUTO` (Adaptive — First in List / Recommended):** Runs in `ECO` during low-traffic periods (`< 5 Mbps`), automatically boosts both Iran & Kharej servers to `TURBO` under sustained load (`>= 15 Mbps` for 15s) or `HYPER` (`>= 120 Mbps` on 4+ CPU / 3.5+ GiB RAM hosts), and smoothly demotes back after 60s of quiet traffic with a 90s anti-flap cooldown. Live active tier (`AUTO → ECO` / `AUTO → TURBO` / `AUTO → HYPER`) is displayed in real time in CLI (`karevan status`), Web Panel cards, and Telegram Bot (`/status` and tunnel detail view).
   - **`ECO` (Standard):** Lowest CPU/RAM footprint (`L4 Pool: 8`, `Conns: 2/1`, `smux: 16 MiB / 4 MiB`, `KCP window: 2048`, `revCarrier: 4 streams / 128 KiB bufio / 1024 queue`, `UDP buf: 4 MiB`, `txqueuelen: 4000`; Direct core L3 runs raw kernel encapsulation).
   - **`TURBO` (High Speed):** Balanced resource usage & higher throughput (`L4 Pool: 16`, `Conns: 4/2`, `smux: 64 MiB / 16 MiB`, `KCP window: 4096`, `revCarrier: 8 streams / 256 KiB bufio / 2048 queue`, `UDP buf: 16 MiB`, `txqueuelen: 10000`; Direct core L3 auto-enables 8-stream BBR TCP carrier).
   - **`HYPER` (Ultra Speed):** Maximum resources & peak throughput (`L4 Pool: 32`, `Conns: 8/4`, `smux: 128 MiB / 32 MiB`, `KCP window: 8192`, `revCarrier: 16 streams / 512 KiB bufio / 4096 queue`, `UDP buf: 32 MiB`, `txqueuelen: 20000`, Linux `SO_BUSY_POLL=50` on TCP/KCP/carrier sockets; Direct core L3 auto-enables 16-stream BBR TCP carrier).
@@ -104,17 +104,17 @@
 - **`stealth-tcp` & `stealth-ws` (`FamilyStealth`, Direct & Reverse):**
   - `stealth-tcp`: Multi-stream AES-256-GCM encrypted Layer-3 TUN tunnel framed in TLS 1.3-shaped application-data records (`0x17 0x03 0x03`), with flow-pinned 5-tuple hashing, BBR pacing, and profile-scaled stream pools.
   - `stealth-ws`: Multi-stream AES-256-GCM encrypted Layer-3 TUN tunnel over WebSocket with secret-derived URL path (`SHA-256`, constant-time verification, `404 Not Found` on unauthorized probes), optional custom `Host` / SNI, `1 MiB` WebSocket read-limit & `8 KiB` header-cap hardening, and clean `sync.Once` shutdown.
-- **One-Line GitHub Install & Auto-Connect (`install.sh`, `pkg/catalog`, `pkg/cli`, `cmd/ctunnel`, `pkg/webpanel`):**
-  - Added `--apply-link 'ctunnel://...'` (and `CTUNNEL_APPLY_LINK`) to `install.sh` with strict regex & length validation (`^ctunnel://[A-Za-z0-9_-]{1,8192}$`), automatically running `ctunnel apply-link` right after installation and skipping the interactive menu.
-  - Added `catalog.OneLineInstallCommand()` and displayed the copy-pasteable one-liner alongside the raw `ctunnel://` link in CLI (`showLink`, `ctunnel link <name>`) and Web Panel (`#dlg-link` with dedicated **Copy install command** button).
-  - Improved `ctunnel apply-link` output to print accurate port/peer details and performance profile for both Layer-4 and Layer-3 tunnels.
+- **One-Line GitHub Install & Auto-Connect (`install.sh`, `pkg/catalog`, `pkg/cli`, `cmd/karevan`, `pkg/webpanel`):**
+  - Added `--apply-link 'ctunnel://...'` (and `KAREVAN_APPLY_LINK`) to `install.sh` with strict regex & length validation (`^ctunnel://[A-Za-z0-9_-]{1,8192}$`), automatically running `karevan apply-link` right after installation and skipping the interactive menu.
+  - Added `catalog.OneLineInstallCommand()` and displayed the copy-pasteable one-liner alongside the raw `ctunnel://` link in CLI (`showLink`, `karevan link <name>`) and Web Panel (`#dlg-link` with dedicated **Copy install command** button).
+  - Improved `karevan apply-link` output to print accurate port/peer details and performance profile for both Layer-4 and Layer-3 tunnels.
 
 ### Changed & Optimized — Gaming Engine, Protocol Lineup & Legacy Gating
-- **DTLS 1.3 Promoted to Gaming as `game-dtls` (`pkg/catalog`, `pkg/dpi`, `cmd/ctunnel-engine`):**
+- **DTLS 1.3 Promoted to Gaming as `game-dtls` (`pkg/catalog`, `pkg/dpi`, `cmd/karevan-engine`):**
   - Renamed `dtls-1.3` to `game-dtls` and moved it into `FamilyGaming` alongside `game-udp`, `game-fec`, `game-dup`, and `game-kcp`.
   - Automatic migration (`LoadStore` & `DecodeSetupLink`) upgrades existing `dtls-1.3` tunnels and backup methods transparently while keeping 100% identical wire framing and key derivation (`"udp-crypt-framer|dtls-1.3"`).
   - Enabled full Gaming QoS (`DSCP EF`, `SO_PRIORITY=6`, `IP_PMTUDISC_DO`, `SO_BUSY_POLL=50`) on `game-dtls` and zero-allocation `WriteToUDPAddrPort` writes in `udpcrypt.go`.
-- **Gaming Engine Optimizations (`cmd/ctunnel-engine`, `pkg/l4`):**
+- **Gaming Engine Optimizations (`cmd/karevan-engine`, `pkg/l4`):**
   - Fixed `game-fec` multi-worker XOR group collision by pinning `game-fec` to `worker=1` (matching `rudp-fec`) so 0-RTT parity reconstruction stays lossless under load.
   - Enabled `IP_PMTUDISC_DO` and `SO_BUSY_POLL=50` (on `HYPER`) for `game-kcp` sockets.
 - **Scoped `frp+` & Curated Active Protocol Lineup (`pkg/catalog`, `pkg/tunnel`, `pkg/conntest`, `pkg/cli`, `pkg/webpanel`):**
@@ -134,7 +134,7 @@
 ## [2.0.1]
 
 ### Fixed — Layer-4 TCP & Direct/Reverse TCP Tunnel Reliability
-- **Silent / Blackholed Pooled TCP Connections (`pkg/l4/tcp_linux.go`, `pkg/l4/peek_linux.go`, `cmd/ctunnel-engine/revcarrier.go`):**
+- **Silent / Blackholed Pooled TCP Connections (`pkg/l4/tcp_linux.go`, `pkg/l4/peek_linux.go`, `cmd/karevan-engine/revcarrier.go`):**
   - Enabled Linux `TCP_USER_TIMEOUT` (`20s`) and tighter TCP keepalive (`Idle: 10s, Interval: 3s, Count: 3`) on all Layer-4 TCP carrier sockets and 8-stream TCP carrier streams (`frp+*` / `turbo+*`), eliminating ~15-minute blackholed TCP zombies when intermediate firewalls/NATs drop idle flows silently without FIN/RST.
   - Enhanced `socketClosed()` on Linux with `TCP_INFO` state and unacked-retransmit detection so half-open or stalled pooled sockets are evicted immediately before ever being handed to a user connection.
 - **Keepalive Pool Starvation (`pkg/l4/server.go`):**
@@ -145,7 +145,7 @@
   - Idle and busy stream counts are now tracked separately; temporary burst workers spawn only when active traffic drains the idle pool and exit automatically once the pool recovers.
 - **Direct L4 (`direct+tcp`) Connection Runaway, Socket Leak & Silent Dial Errors (`pkg/l4/server.go`, `pkg/l4/client.go`):**
   - Replaced polling refill in `dialDirect` with slot-bounded event-driven refill so idle Direct pools stay steady at `Pool` (16) without doubling on startup or growing every 20s ping cycle, closed rejected sockets when the pool is full, and added rate-limited error logging for dial, handshake, and forwarding failures.
-- **Kharej Backend Local Address Fallback (`pkg/l4/client.go`, `cmd/ctunnel-engine/l4.go`):**
+- **Kharej Backend Local Address Fallback (`pkg/l4/client.go`, `cmd/karevan-engine/l4.go`):**
   - Services listening on `[::1]` (IPv6 loopback) or the Kharej server's local interface IP (instead of `127.0.0.1`) previously failed silently with `ECONNREFUSED` and zero traffic. Kharej now falls back across `127.0.0.1`, `[::1]`, and verified local-interface addresses on this host (never external IPs), with rate-limited error logs when a backend port is unreachable.
 - **Live TCP Traffic Counters, Slow-Stream Idle Timeout & Half-Close Deadlines (`pkg/l4/l4.go`):**
   - Fixed swapped `SetReadDeadline(halfCloseIdle)` targets in `pipe()` so half-closed streams time out the still-reading peer in 30s instead of lingering for 10 minutes.
@@ -251,7 +251,7 @@
   - Tunnel status cards in the Web Panel measure and display genuine ICMP echo RTT, jitter, and packet loss.
 - **Connection Test v2 (`pkg/conntest`):**
   - Benchmarks real Layer-4 tunnels (`pkg/conntest/layer4.go`), `icmp` tunnel-sized echoes (`pkg/conntest/icmp.go`), `faketcp`, `rev+`, and `frp+` carriers alongside all L3/L2/UDP-Crypt methods.
-  - Supports selective fast runs: `ctunnel conntest -new` (only methods new in v2.0), `-only udp,udpmux,icmp,game-udp` (any comma-separated list), and binary-search `DF=1` Path MTU discovery (`pkg/conntest/pmtu_search.go`).
+  - Supports selective fast runs: `karevan conntest -new` (only methods new in v2.0), `-only udp,udpmux,icmp,game-udp` (any comma-separated list), and binary-search `DF=1` Path MTU discovery (`pkg/conntest/pmtu_search.go`).
   - Web Panel Connection Test features an Ookla-style animated sweep arc dial gauge with unified `Ping → Upload → Download` telemetry.
 - **Web Panel UX, Live SSE Telemetry & Self-Update (`pkg/webpanel`):**
   - Light, Dark, and Auto themes; live Server-Sent Events (SSE) bandwidth and latency console; CSS-only skeleton shimmer loading states for cards, tables, and sponsor media; crisp button action spinners; and runtime HTML/CSS/JS minification (`pkg/webpanel/minify.go`).
@@ -267,7 +267,7 @@
 - **Zero-Copy Kernel TCP `splice`:** Layer-4 `tcp` transport splices payload bytes directly between sockets in the Linux kernel instead of copying through userspace buffers.
 - **Batched 10 ms KCP ACKs & 4096 Flight Window:** KCP flushes ACKs once per `10 ms` tick instead of one packet per segment, and `pck` scales its in-flight window from `1024 → 4096` segments — accelerating `udp`, `udpmux`, and `pck` by **1.6× to 2.5×** between namespaces, **~25%** at `50 ms` RTT, and **10–20%** at `150 ms` RTT with identical latency.
 - **16 MiB `smux` v2 Stream Window & 64 KiB Frames:** Per-stream mux flow window quadrupled (`4 MiB → 16 MiB`) with `64 KiB` frames for high-bandwidth long-RTT paths.
-- **Vectorized Batch Socket I/O (`sendmmsg` / `recvmmsg`):** Batched packet transmission and reception in `pkg/pck/pckbatch_linux.go`, `pkg/l4/udpbatch.go`, and `cmd/ctunnel-engine/carrier_linux.go`.
+- **Vectorized Batch Socket I/O (`sendmmsg` / `recvmmsg`):** Batched packet transmission and reception in `pkg/pck/pckbatch_linux.go`, `pkg/l4/udpbatch.go`, and `cmd/karevan-engine/carrier_linux.go`.
 - **UDP GSO/GRO, TUN Segmentation Offload & Multi-CPU Decapsulation:** Kernel helper and engine enable UDP Generic Segmentation/Receive Offload, TUN GSO/GRO, RPS multi-CPU tunnel decapsulation steering, and expanded `netdev_budget` / socket buffers.
 - **Adaptive Path Controller (`pkg/pathctl`) & Userspace TCP MSS Clamping (`pkg/tcpmss`):** Real-time RTT/loss tracking dynamically adjusts FEC parity ratios, while userspace SYN MSS clamping prevents inner TCP fragmentation.
 - **Kernel-Verified `TCP_INFO` Speedtest (`pkg/speedtest/acked_linux.go`):** Measures live throughput via Linux `TCP_INFO` `Bytes_acked` over a 1-second rolling window with peer-confirmed upload accounting.
@@ -307,8 +307,8 @@
 ## [1.0.0]
 
 ### Added
-- Automatic failover. A tunnel can have a backup method; the new `ctunnel-agent` service on both servers switches both ends to it when the tunnel stops answering for 45 seconds, and tries the primary again every hour. The two ends agree through the clock, without talking to each other. Needs roughly correct time on both servers (NTP), as UDP-Crypt already does.
-- Tunnel benchmark (Manage): download, upload, ping, jitter and loss of every running tunnel, measured through the tunnel, fastest marked. The other server answers on TCP 7719 of its tunnel IP (`ctunnel-agent`).
+- Automatic failover. A tunnel can have a backup method; the new `karevan-agent` service on both servers switches both ends to it when the tunnel stops answering for 45 seconds, and tries the primary again every hour. The two ends agree through the clock, without talking to each other. Needs roughly correct time on both servers (NTP), as UDP-Crypt already does.
+- Tunnel benchmark (Manage): download, upload, ping, jitter and loss of every running tunnel, measured through the tunnel, fastest marked. The other server answers on TCP 7719 of its tunnel IP (`karevan-agent`).
 - Auto restart in the panel, with a 24-hour dial and a countdown, as in BackPack. Same schedule as the terminal menu's Auto Refresh.
 - Built-in proxy card in the panel: turn the SOCKS5/HTTP proxy on or off, set the port and login, and see the forward to make on the Iran server.
 - Colour themes: Ocean, Emerald, Violet, Amber, Rose and Red next to Mono, each light and dark.
@@ -347,11 +347,11 @@
 - Backup and restore (`GET /api/backup`, `POST /api/backup/restore`): every tunnel in one JSON file; restore creates and starts the tunnels a server does not have and leaves the others alone.
 - Restart all (`POST /api/restart-all`), update check from Manage, random padding field for UDP-Crypt methods in the tunnel form.
 - `GET /api/session`, so the page finds out it is signed out without an error in the browser console.
-- Traffic totals survive restarts, edits and reboots. `ctunnel-kernel down` folds the interface counters into `/etc/ctunnel/traffic/<name>` before the interface is deleted, and the panel checkpoints them every minute, so a power cut loses at most a minute. Deleting a tunnel deletes its total.
+- Traffic totals survive restarts, edits and reboots. `karevan-kernel down` folds the interface counters into `/etc/karevan/traffic/<name>` before the interface is deleted, and the panel checkpoints them every minute, so a power cut loses at most a minute. Deleting a tunnel deletes its total.
 - New tunnels are named after their end and port: `ir-24001` on Iran, `kh-24001` on Kharej (the tunnel's port, or the first forwarded port for a portless kernel tunnel; `ir-t3` when there is none or the name is taken). A setup link from `ir-24001` builds `kh-24001` on the other server. Names may be up to 10 characters. Existing tunnels keep their names.
 - Chart history is sampled by the panel service in the background every 4 seconds, so the charts are already filled when the panel is opened.
 - The panel reads every tunnel's state with one `systemctl` call per refresh instead of one per tunnel, and the health check tests tunnels side by side.
-- `cmd/ctunnel-local`: runs the panel on a desktop with simulated tunnels, for trying the UI (`go run ./cmd/ctunnel-local`).
+- `cmd/karevan-local`: runs the panel on a desktop with simulated tunnels, for trying the UI (`go run ./cmd/karevan-local`).
 
 ### Fixed
 - Restarting a tunnel named `all` restarted every tunnel on the server.
@@ -413,7 +413,7 @@
 ### Fixed
 - Stop an existing tunnel before replacing its env file, so old xfrm, L2TP, FOU and route state is torn down with the old config.
 - Keep tunnel state and env when teardown fails; deletion no longer loses the only record of leftover interfaces and iptables rules.
-- Fail `ctunnel-kernel down` when an iptables rule cannot be removed, and delete FOU/GUE receive ports during teardown.
+- Fail `karevan-kernel down` when an iptables rule cannot be removed, and delete FOU/GUE receive ports during teardown.
 - Fail tunnel startup when port forwards are configured but iptables is unavailable.
 - Verify old systemd units are inactive before starting, restarting or deleting a tunnel.
 
@@ -439,12 +439,12 @@
 ### Hotfix - 2026-10-29
 - Isolate panel session cookies by HTTP/HTTPS, host, port and base path so legacy Secure cookies cannot block HTTP login.
 - Wait for any pre-login overview request before loading the authenticated dashboard; show dashboard-loading failures instead of silently returning to login.
-- Open the menu automatically after installation in a terminal, releasing the install lock and cleaning temporary files first. Set `CTUNNEL_NO_MENU=1` for automation.
+- Open the menu automatically after installation in a terminal, releasing the install lock and cleaning temporary files first. Set `KAREVAN_NO_MENU=1` for automation.
 - Rebuild the existing v0.2.3 release assets and tag after validation; no new version is introduced.
 
 ### Fixed
 - A version appended to the documented `sudo bash -c "$(curl ...)" v0.2.1` command is now recognized, including Bash's special `$0` handling. Script arguments also work, with or without the leading `v`.
-- Explicit version arguments take precedence over `CTUNNEL_VERSION`; invalid tags or extra arguments fail before installation.
+- Explicit version arguments take precedence over `KAREVAN_VERSION`; invalid tags or extra arguments fail before installation.
 
 ### Changed
 - No version selects GitHub's latest stable release, excluding draft and pre-release entries. All assets remain pinned to one resolved tag and verified against SHA256SUMS.

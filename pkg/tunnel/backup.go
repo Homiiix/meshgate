@@ -2,7 +2,7 @@ package tunnel
 
 import (
 	"bytes"
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/streamtls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/version"
+	"karevan/pkg/catalog"
+	"karevan/pkg/version"
 )
 
 const (
@@ -102,7 +102,7 @@ func ParseBackup(data []byte) (BackupFile, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&bf); err != nil {
-		return BackupFile{}, errors.New("not a valid C-Tunnel backup file")
+		return BackupFile{}, errors.New("not a valid Karevan backup file")
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
 		return BackupFile{}, errors.New("backup file contains trailing data")

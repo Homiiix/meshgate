@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/tunnel"
 )
 
 // IranRoutes returns all candidate routes through which an Iran server can

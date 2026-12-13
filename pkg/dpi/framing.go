@@ -9,7 +9,7 @@ import (
 	"errors"
 	"sync/atomic"
 
-	"ctunnel/pkg/crypto"
+	"karevan/pkg/crypto"
 )
 
 type Profile string
@@ -39,7 +39,7 @@ var AllProfiles = []Profile{
 	ProfileGameUDP, ProfileGameFEC, ProfileGameDUP, ProfileGameDTLS,
 }
 
-var ErrInvalidFrame = errors.New("ctunnel/dpi: invalid or unrecognized protocol frame")
+var ErrInvalidFrame = errors.New("karevan/dpi: invalid or unrecognized protocol frame")
 
 // RUDP shard types.
 const (
@@ -72,7 +72,7 @@ func IsProfile(name string) bool {
 
 func NewFramer(profile Profile, secretHex string) (*Framer, error) {
 	if !IsProfile(string(profile)) {
-		return nil, errors.New("ctunnel/dpi: unknown profile " + string(profile))
+		return nil, errors.New("karevan/dpi: unknown profile " + string(profile))
 	}
 	// game-dtls is wire-identical to legacy dtls-1.3 so upgraded peers keep
 	// talking seamlessly with existing dtls-1.3 endpoints.

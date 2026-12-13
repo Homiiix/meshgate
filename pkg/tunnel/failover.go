@@ -2,7 +2,7 @@ package tunnel
 
 import (
 	"bytes"
-	"ctunnel/pkg/atomicfile"
+	"karevan/pkg/atomicfile"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 // FailoverDir holds the selected runtime path independently of the configuration.
-var FailoverDir = "/etc/ctunnel/failover"
+var FailoverDir = "/etc/karevan/failover"
 
 // Selection identifies a configured endpoint pair and transport on both peers.
 type Selection struct {

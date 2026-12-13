@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%20color%3D%22%23183C39%22%20fill%3D%22currentColor%22%20role%3D%22img%22%20aria-labelledby%3D%22name%22%3E%0A%20%20%3Ctitle%20id%3D%22name%22%3EC-Tunnel%20%C2%B7%20%D8%AA%D8%A7%D8%AE%D9%88%D8%B1%D8%AF%DA%AF%DB%8C%3C%2Ftitle%3E%0A%20%20%3Cstyle%3E%40media%20%28prefers-color-scheme%3A%20dark%29%20%7B%20svg%20%7B%20color%3A%20%23B4EEE0%3B%20%7D%20%7D%3C%2Fstyle%3E%0A%20%20%3Cpath%20d%3D%22M5%2018%2032%203%2058%2017%2043%2025%2032%2019%2019%2026Z%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M5%2023%2019%2031%2019%2038%2032%2045%2047%2037%2060%2045%2032%2061%205%2046Z%22%2F%3E%0A%3C%2Fsvg%3E">
-<title>C-Tunnel</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%20viewBox%3D%220%200%2064%2064%22%20color%3D%22%23183C39%22%20fill%3D%22currentColor%22%20role%3D%22img%22%20aria-labelledby%3D%22name%22%3E%0A%20%20%3Ctitle%20id%3D%22name%22%3EKarevan%20%C2%B7%20%D8%AA%D8%A7%D8%AE%D9%88%D8%B1%D8%AF%DA%AF%DB%8C%3C%2Ftitle%3E%0A%20%20%3Cstyle%3E%40media%20%28prefers-color-scheme%3A%20dark%29%20%7B%20svg%20%7B%20color%3A%20%23B4EEE0%3B%20%7D%20%7D%3C%2Fstyle%3E%0A%20%20%3Cpath%20d%3D%22M5%2018%2032%203%2058%2017%2043%2025%2032%2019%2019%2026Z%22%2F%3E%0A%20%20%3Cpath%20d%3D%22M5%2023%2019%2031%2019%2038%2032%2045%2047%2037%2060%2045%2032%2061%205%2046Z%22%2F%3E%0A%3C%2Fsvg%3E">
+<title>Karevan</title>
 <style>
 /* Layout, meters, dock and tunnel cards follow BackPack's web panel
    (internal/webui/panel) by Amin Mohammadi (AminMGMT), AGPL-3.0 — see NOTICE. */
@@ -996,7 +996,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
 
 <main id="gate" class="gate" hidden>
   <form id="login-form" class="card" aria-labelledby="login-heading">
-    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><strong>C-Tunnel</strong><span id="login-version" class="version">v{{PANEL_VERSION}}</span></div>
+    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><strong>Karevan</strong><span id="login-version" class="version">v{{PANEL_VERSION}}</span></div>
     <div><h1 id="login-heading">Sign in to your panel</h1><p>Enter the login code shown in the CLI under Web Panel.</p></div>
     <div><label for="login-code">Login code</label><input id="login-code" type="password" autocomplete="current-password" required></div>
     <div id="login-totp-wrap" hidden><label for="login-totp">2FA Authenticator code (6 digits)</label><input id="login-totp" dir="ltr" class="mono" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000"></div>
@@ -1009,7 +1009,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
 <div id="app" class="shell" aria-busy="true" inert>
   <button class="skip-link" id="skip-main" type="button">Skip to section content</button>
   <header class="top">
-    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><div><h1>C-Tunnel</h1><span class="host-meta"><span id="h-host">Server</span> · <span id="h-ver" class="num">—</span></span></div></div>
+    <div class="brand"><div class="logo"><svg aria-hidden="true"><use href="#i-logo"/></svg></div><div><h1>Karevan</h1><span class="host-meta"><span id="h-host">Server</span> · <span id="h-ver" class="num">—</span></span></div></div>
     <button id="update-pill" class="update-pill" type="button" hidden>Update <b id="update-version"></b></button>
     <button id="cmd-open" class="btn cmd-trigger" type="button" aria-label="Open command palette" aria-controls="cmd-palette" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K"><svg aria-hidden="true"><use href="#i-search"/></svg><span>Search</span><kbd aria-hidden="true" dir="ltr">Ctrl K</kbd></button>
     <button id="theme-btn" class="btn" type="button" aria-label="Appearance: follow the system"><svg aria-hidden="true"><use href="#i-contrast"/></svg><span class="lbl">Auto</span></button>
@@ -1339,7 +1339,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
         <div class="mcard-head"><div class="ic"><svg aria-hidden="true"><use href="#i-gauge"/></svg></div><div><b>Tunnel benchmark</b><span>Measure speed, latency and loss through running tunnels.</span></div></div>
         <div class="acts"><button id="btn-bench" class="btn" type="button">Run benchmark</button><span id="bench-status" class="hint" aria-live="polite"></span></div>
         <div id="bench-wrap" class="table-wrap bench-wrap" hidden><table><thead><tr><th>Tunnel</th><th>Method</th><th data-traffic="download">↓ Download</th><th data-traffic="upload">↑ Upload</th><th>Ping</th><th>Jitter</th><th>Loss</th></tr></thead><tbody id="bench-body"></tbody></table></div>
-        <p class="hint">Uses the line for about 5 seconds per tunnel. The other server needs C-Tunnel 1.0 or newer.</p>
+        <p class="hint">Uses the line for about 5 seconds per tunnel. The other server needs Karevan 1.0 or newer.</p>
       </article>
       <article class="card mcard">
         <div class="mcard-head"><div class="ic"><svg aria-hidden="true"><use href="#i-refresh"/></svg></div><div><b>Auto restart</b><span>Schedule restarts on the server clock.</span></div></div>
@@ -1577,7 +1577,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
   <div class="dbody">
     <div class="dhead"><div><h3 id="d-title"></h3><p id="d-link-help"></p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div id="d-cmd-wrap" class="stack"><div class="hint">One-line install &amp; connect (fresh or existing peer server)</div><pre id="d-cmd" class="out"></pre></div>
-    <div class="stack"><div class="hint">Raw setup link (panel → Add from link or <code>sudo ctunnel</code> → Setup Kharej)</div><button id="d-link" class="out copy-block" type="button"></button></div>
+    <div class="stack"><div class="hint">Raw setup link (panel → Add from link or <code>sudo karevan</code> → Setup Kharej)</div><button id="d-link" class="out copy-block" type="button"></button></div>
     <div class="stack"><div class="hint">Secret token — a server without it cannot join</div><pre id="d-token" class="out"></pre></div>
     <div id="d-mt-wrap" class="stack"><div class="hint">MikroTik peer (RouterOS 7)</div><pre id="d-mt" class="out"></pre></div>
     <div class="dfoot"><button class="btn ghost" type="button" data-close>Close</button><button id="d-copy" class="btn ghost" type="button">Copy link</button><button id="d-copy-cmd" class="btn primary" type="button">Copy install command</button></div>
@@ -1708,7 +1708,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
 <dialog id="dlg-telegram" aria-labelledby="tg-title">
   <form id="tg-form" class="dbody" novalidate>
     <div class="dhead"><div><h3 id="tg-title">Telegram alerts</h3><p>Sent by this server's agent. Create a bot with @BotFather, then send it /start to see your chat ID.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
-    <p id="tg-iran" class="hint" role="note" hidden>This is an Iran server, where Telegram is filtered: its alerts go out through one of its tunnels and the Kharej server at the other end, which needs C-Tunnel 2.0.0 or later.</p>
+    <p id="tg-iran" class="hint" role="note" hidden>This is an Iran server, where Telegram is filtered: its alerts go out through one of its tunnels and the Kharej server at the other end, which needs Karevan 2.0.0 or later.</p>
     <div id="tg-error" class="form-error" role="alert" tabindex="-1" hidden></div>
     <div class="grid2"><div><label for="tg-token">Bot token</label><input id="tg-token" class="mono" type="password" autocomplete="off" placeholder="123456789:AA…"></div><div><label for="tg-chat">Primary Chat ID</label><input id="tg-chat" class="mono" autocomplete="off" placeholder="the number /start shows, or @channel"></div></div>
     <div class="grid2">
@@ -1761,7 +1761,7 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
   <div class="dbody">
     <div class="dhead"><div><h3 id="u-title">Update available</h3><p>This panel runs <code id="u-current">—</code>. The latest stable release is <code id="u-latest">—</code>.</p></div><button class="btn icon sm" type="button" data-close aria-label="Close"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>
     <div><label for="u-command">Run on the server</label>
-      <div class="copy-row"><input id="u-command" class="mono" readonly value="sudo bash -c &quot;$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)&quot;"><button id="u-copy" class="btn" type="button">Copy</button></div></div>
+      <div class="copy-row"><input id="u-command" class="mono" readonly value="sudo bash -c &quot;$(curl -sL https://raw.githubusercontent.com/CIAUB/Karevan/main/install.sh)&quot;"><button id="u-copy" class="btn" type="button">Copy</button></div></div>
     <p class="hint">The installer verifies the release checksum and restarts the panel. Update the Iran server before the Kharej servers.</p>
     <pre id="u-log" class="out" hidden></pre>
     <p id="u-state" class="hint" role="status"></p>
@@ -3137,7 +3137,7 @@ async function refresh({ force = false, reportErrors = false, generation = liveE
     buildLabel = data.version ? "v" + String(data.version).replace(/^v/, "") : $("login-version").textContent;
     recordSystem(latestSystem);
     renderedViews.clear();
-    setText($("h-host"), latestSystem.hostname || "C-Tunnel");
+    setText($("h-host"), latestSystem.hostname || "Karevan");
     setText($("h-ver"), buildLabel);
     if (loaded) renderVisibleView();
     lastSync = new Date();
@@ -4022,8 +4022,8 @@ $("peer-form").addEventListener("submit", async e => {
 });
 function buildInstallCmd(link, setupCmd) {
   if (setupCmd) return setupCmd;
-  if (typeof link === "string" && /^ctunnel:\/\/[A-Za-z0-9_-]{1,8192}$/.test(link)) {
-    return 'sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh)" -- --apply-link \'' + link + "'";
+  if (typeof link === "string" && /^karevan:\/\/[A-Za-z0-9_-]{1,8192}$/.test(link)) {
+    return 'sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/Karevan/main/install.sh)" -- --apply-link \'' + link + "'";
   }
   return "";
 }
@@ -4036,7 +4036,7 @@ function showLink(t, routed = false) {
     ? "Import this setup link on the listener. Then import the setup link it gives you back here to verify its fingerprint and start " + t.name + "."
     : listener
       ? "Import this setup link on the dialing server. It carries this listener’s certificate fingerprint."
-      : "Run the one-line command on the peer server to install C-Tunnel from GitHub and connect automatically, or paste the raw link into an existing setup.";
+      : "Run the one-line command on the peer server to install Karevan from GitHub and connect automatically, or paste the raw link into an existing setup.";
   $("d-cmd").textContent = cmd;
   $("d-cmd-wrap").hidden = !cmd;
   $("d-copy-cmd").hidden = !cmd;
@@ -4279,9 +4279,9 @@ $("restore-file").onchange = async () => {
   if (!file) return;
   let backup;
   try {
-    if (file.size > 60000) throw new Error("This file is too large to be a C-Tunnel backup.");
+    if (file.size > 60000) throw new Error("This file is too large to be a Karevan backup.");
     backup = JSON.parse(await file.text());
-    if ((backup.format !== "ctunnel-backup/1" && backup.format !== "ctunnel-backup/2") || !Array.isArray(backup.tunnels)) throw new Error("This is not a C-Tunnel backup file.");
+    if ((backup.format !== "ctunnel-backup/1" && backup.format !== "ctunnel-backup/2") || !Array.isArray(backup.tunnels)) throw new Error("This is not a Karevan backup file.");
   } catch (err) { toast(err.message); return; }
   const overwrite = !!($("restore-overwrite") && $("restore-overwrite").checked);
   const desc = overwrite
@@ -4701,7 +4701,7 @@ async function pollUpdate() {
   $("u-state").textContent = st ? "Updating… " + Math.round((Date.now() - startedAt) / 1000) + " s" : "Waiting for the panel to restart…";
   if (Date.now() - startedAt > 16 * 60 * 1000) {
     updateStartedAt = null;
-    $("u-state").textContent = "No result after 16 minutes; see /var/log/ctunnel-update.log";
+    $("u-state").textContent = "No result after 16 minutes; see /var/log/karevan-update.log";
     $("u-run").disabled = false; $("u-run").removeAttribute("aria-busy");
   } else {
     updatePoll = setTimeout(() => { updatePoll = null; pollUpdate(); }, 1500);
@@ -5189,7 +5189,7 @@ function deployFromRow(r) {
   $("f-method").value = base;
   setProfile((!rev && !l4 && (r.method || "").startsWith("turbo+")) ? "turbo" : "eco");
   const linkVal = $("t-link").value.trim();
-  const hostMatch = /^ctunnel-test:\/\/([^:/?#]+)/i.exec(linkVal);
+  const hostMatch = /^karevan-test:\/\/([^:/?#]+)/i.exec(linkVal);
   if (hostMatch && hostMatch[1]) $("f-remote").value = hostMatch[1];
   $("f-local").value = $("t-local").value.trim();
   $("f-token").value = $("t-secret").value.trim();

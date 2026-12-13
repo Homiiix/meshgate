@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"fmt"
 
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/dpi"
-	"ctunnel/pkg/eoip"
+	"karevan/pkg/crypto"
+	"karevan/pkg/dpi"
+	"karevan/pkg/eoip"
 )
 
 func runSelfTest() error {

@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/crypto"
-	"ctunnel/pkg/l4"
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/catalog"
+	"karevan/pkg/crypto"
+	"karevan/pkg/l4"
+	"karevan/pkg/streamtls"
 )
 
 const (

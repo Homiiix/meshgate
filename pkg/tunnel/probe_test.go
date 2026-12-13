@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/catalog"
+	"karevan/pkg/catalog"
 )
 
 func TestMeasurePingPrefersICMPForL3AndL4(t *testing.T) {

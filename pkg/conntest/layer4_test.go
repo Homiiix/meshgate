@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/l4"
+	"karevan/pkg/l4"
 )
 
 func TestPackL4RoundTrip(t *testing.T) {

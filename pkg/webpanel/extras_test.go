@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"testing"
 
-	"ctunnel/pkg/localproxy"
+	"karevan/pkg/localproxy"
 )
 
 func fakeExtras(t *testing.T) (*int, *localproxy.Config) {

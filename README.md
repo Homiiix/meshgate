@@ -1,17 +1,25 @@
-<p align="center"><img src="assets/ctunnel-hero.svg" alt="C-Tunnel" width="960"></p>
+<p align="center"><img src="assets/karevan-hero.svg" alt="Karevan" width="960"></p>
 
 <p align="center"><b>English</b> · <a href="README_FA.md">فارسی</a> · <a href="README_RU.md">Русский</a></p>
 
 <p align="center">
-  <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/C-Tunnel?color=b91c1c&label=release" alt="Release"></a>
-  <a href="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml"><img src="https://github.com/CIAUB/C-Tunnel/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/OWNER/karevan/releases/latest"><img src="https://img.shields.io/github/v/release/OWNER/karevan?color=b91c1c&label=release" alt="Release"></a>
+  <a href="https://github.com/OWNER/karevan/actions/workflows/ci.yml"><img src="https://github.com/OWNER/karevan/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white" alt="Go 1.26">
   <img src="https://img.shields.io/badge/Linux-amd64%20%7C%20arm64%20%7C%20armv7-333?logo=linux&logoColor=white" alt="Linux amd64 | arm64 | armv7">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-525252" alt="AGPL-3.0"></a>
-  <a href="https://t.me/CiAUB_CH"><img src="https://img.shields.io/badge/Telegram-@CiAUB__CH-26A5E4?logo=telegram&logoColor=white" alt="Telegram"></a>
+  <a href="https://github.com/OWNER/karevan/discussions"><img src="https://img.shields.io/badge/discussions-open-26A5E4?logo=github&logoColor=white" alt="Discussions"></a>
 </p>
 
-# C-Tunnel
+> **Karevan is a fork of [C-Tunnel](https://github.com/CIAUB/C-Tunnel) by CIAUB.**
+> Based on C-Tunnel by CIAUB — https://github.com/CIAUB/C-Tunnel
+>
+> It keeps C-Tunnel's wire format and `ctunnel://` setup links, so a Karevan
+> peer can pair with an upstream C-Tunnel peer. The name, binaries, config
+> paths and systemd units are its own, so it installs alongside an upstream
+> install without collisions.
+
+# Karevan
 
 Forward ports from one Iran server to one or more Kharej servers. Each peer has its own tunnel, routes and service. Set up both ends from the terminal, then use the web panel to check connectivity and traffic.
 
@@ -20,18 +28,18 @@ Forward ports from one Iran server to one or more Kharej servers. Each peer has 
 Run on **both servers**. Use Linux with systemd and root access. Allow the port or IP protocol required by your chosen transport at both ends.
 
 ```bash
-curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/C-Tunnel/main/install.sh &&
+curl -fsSLo install.sh https://raw.githubusercontent.com/OWNER/karevan/main/install.sh &&
   sudo bash install.sh &&
-  sudo ctunnel
+  sudo karevan
 ```
 
 The installer selects the latest stable release and checks downloads against its SHA256SUMS. To select this release explicitly, run `sudo bash install.sh v2.2.0`.
 
 ## Connect the two servers
 
-1. Open `sudo ctunnel` and select **Setup Iran**. Choose a method, enter the peer IP and set the ports to forward.
+1. Open `sudo karevan` and select **Setup Iran**. Choose a method, enter the peer IP and set the ports to forward.
 2. Transfer the setup link privately. On the second server, select **Setup Kharej** and paste the link.
-3. Run `sudo ctunnel status` to inspect the service and traffic. Send traffic through a forwarded port to check the full path.
+3. Run `sudo karevan status` to inspect the service and traffic. Send traffic through a forwarded port to check the full path.
 
 ### Alternate IPs and failover
 
@@ -51,7 +59,7 @@ Run the agent on both servers. Allow **UDP 7719** between the configured peer ad
 
 Enable **Stream encryption** on both peers. TCP and its mux variant use pinned TLS 1.3. Protected WS/WSS use X25519 and ChaCha20-Poly1305 after HTTP Upgrade. WSS also retains outer TLS. Start with the listener (Iran in reverse mode, Kharej in direct mode) and import its setup link on the dialer. The link contains the tunnel token.
 
-Upgrade both ends of protected WS/WSS to 2.2.0 together. When moving a listener, restore its private `/etc/ctunnel/transport-identity.pem` with owner-only permissions before importing its JSON backup.
+Upgrade both ends of protected WS/WSS to 2.2.0 together. When moving a listener, restore its private `/etc/karevan/transport-identity.pem` with owner-only permissions before importing its JSON backup.
 
 ### Built-in proxy
 
@@ -59,7 +67,7 @@ On Kharej, open **Manage → Built-in Proxy** for SOCKS5 (TCP/UDP) or HTTP/CONNE
 
 ## Web panel
 
-In `sudo ctunnel`, open **Web Panel → Start**. Use the URL and login code printed by the menu. The initial panel serves HTTP. Use a trusted connection or configure HTTPS before entering the code over a public network.
+In `sudo karevan`, open **Web Panel → Start**. Use the URL and login code printed by the menu. The initial panel serves HTTP. Use a trusted connection or configure HTTPS before entering the code over a public network.
 
 ### Overview
 
@@ -73,11 +81,11 @@ In `sudo ctunnel`, open **Web Panel → Start**. Use the URL and login code prin
 
 On a connected device, download the bundle for the target server and transfer it there. Run the following in a new directory containing the archive. The example uses amd64. Replace the filename for ARM.
 
-[amd64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-amd64.zip) · [arm64](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-arm64.zip) · [armv7](https://github.com/CIAUB/C-Tunnel/releases/latest/download/ctunnel-offline-armv7.zip)
+[amd64](https://github.com/OWNER/karevan/releases/latest/download/karevan-offline-amd64.zip) · [arm64](https://github.com/OWNER/karevan/releases/latest/download/karevan-offline-arm64.zip) · [armv7](https://github.com/OWNER/karevan/releases/latest/download/karevan-offline-armv7.zip)
 
 ```bash
-unzip -q ctunnel-offline-amd64.zip &&
-  sudo bash ctunnel-offline/install.sh
+unzip -q karevan-offline-amd64.zip &&
+  sudo bash karevan-offline/install.sh
 ```
 
 The bundled installer verifies SHA256SUMS locally. If unzip is unavailable, extract the matching tar.gz release asset with tar. Install required system utilities before disconnecting the host.
@@ -197,13 +205,13 @@ Both servers prove they know the tunnel secret when each connection opens. With 
 
 Enable **Stream encryption** in the CLI or panel for TCP, WS, WSS, their mux variants, or a TCP/WS TUN carrier. It is off by default. Enable it on both peers. Start on the listener when possible (Iran in reverse mode, Kharej in direct mode) and import its setup link on the dialer. If you create the dialer first, it waits for the listener’s return link. Exchange setup links over a trusted channel. They contain the tunnel token and the public listener fingerprint.
 
-C-Tunnel stores the listener’s private identity in `/etc/ctunnel/transport-identity.pem`. Back up that file privately to keep the same fingerprint when moving the listener. If the identity changes, import the new listener link on the dialer.
+Karevan stores the listener’s private identity in `/etc/karevan/transport-identity.pem`. Back up that file privately to keep the same fingerprint when moving the listener. If the identity changes, import the new listener link on the dialer.
 
 Protected TCP uses TLS 1.3 and can split a bounded set of early writes into smaller chunks. **Early TCP chunk variation** uses the existing `stream_padding` setting to vary chunk sizes without adding padding bytes. A value of `0` disables early chunking. The TLS protocol and protected framing stay compatible with earlier TLS-enabled builds.
 
-Protected WS and WSS complete the usual HTTP Upgrade, then exchange ephemeral X25519 public keys. The C-Tunnel listener proves its pinned identity before the dialer proves knowledge of the tunnel token. Application records use ChaCha20-Poly1305. **Encrypted padding** optionally adds up to the configured number of padding bytes inside these frames. Upgrade both peers to `v2.2.0` together for protected WS/WSS. Connections with stream encryption disabled continue to use the previous wire format.
+Protected WS and WSS complete the usual HTTP Upgrade, then exchange ephemeral X25519 public keys. The Karevan listener proves its pinned identity before the dialer proves knowledge of the tunnel token. Application records use ChaCha20-Poly1305. **Encrypted padding** optionally adds up to the configured number of padding bytes inside these frames. Upgrade both peers to `v2.2.0` together for protected WS/WSS. Connections with stream encryption disabled continue to use the previous wire format.
 
-For WSS through a terminating reverse proxy, set **WSS reverse proxy** to its DNS name and optional TCP port (default `443`). Configure the proxy to serve WSS with a trusted certificate and forward the WebSocket Upgrade at `/stream` to the listener over WS. The WebSocket protection authenticates the C-Tunnel listener through its public fingerprint, even when the proxy terminates outer TLS. Direct WSS also verifies the listener’s TLS certificate against the fingerprint.
+For WSS through a terminating reverse proxy, set **WSS reverse proxy** to its DNS name and optional TCP port (default `443`). Configure the proxy to serve WSS with a trusted certificate and forward the WebSocket Upgrade at `/stream` to the listener over WS. The WebSocket protection authenticates the Karevan listener through its public fingerprint, even when the proxy terminates outer TLS. Direct WSS also verifies the listener’s TLS certificate against the fingerprint.
 
 **Optional handshake jitter** defaults to `0` ms and can add latency when enabled. Packet timing, volume, and outer protocol metadata can still be observed.
 
@@ -328,25 +336,25 @@ Choose **QUIC** in the CLI or panel, use the listener setup link, and allow UDP 
 
 | Command | Description |
 |---|---|
-| `ctunnel` | Interactive menu |
-| `ctunnel status` | Tunnels with state and traffic |
-| `ctunnel up\|restart\|down NAME` | Control one tunnel |
-| `ctunnel set-peer NAME NEW_IP` | Change peer IP in place (`-all OLD NEW` updates all matching tunnels) |
-| `ctunnel set-profile NAME auto\|eco\|turbo\|hyper` | Switch performance profile and restart |
-| `ctunnel link NAME` | Setup link, one-line install command, and MikroTik commands for the other side |
-| `ctunnel apply-link 'ctunnel://…'` | Create and start a tunnel from a link |
-| `ctunnel conntest-server` | Iran side of the connection test, prints a link |
-| `ctunnel conntest 'ctunnel-test://…'` | Kharej side: which methods pass, speed, recommendation |
-| `ctunnel conntest -new 'ctunnel-test://…'` | Only the methods new in 2.0; `-only udp,udpmux` for any list |
-| `ctunnel linktest HOST` | Latency, loss and throughput to HOST, e.g. a tunnel IP |
-| `ctunnel speedtest-server` | Responder for `linktest` (TCP 7711) |
-| `ctunnel optimize` | BBR + fq, 64 MB socket buffers, IP forwarding |
-| `ctunnel restart-all` | Restart every tunnel (Manage → Auto Refresh runs this from cron) |
-| `ctunnel proxy-serve` | The built-in SOCKS5/HTTP proxy (Manage → Built-in Proxy sets it up) |
-| `ctunnel agent` | Failover and the tunnel benchmark responder (`ctunnel-agent.service` runs it) |
-| `ctunnel panel` | Run the web panel in the foreground |
-| `ctunnel catalog` | List all methods |
-| `ctunnel --version` | Show the version |
+| `karevan` | Interactive menu |
+| `karevan status` | Tunnels with state and traffic |
+| `karevan up\|restart\|down NAME` | Control one tunnel |
+| `karevan set-peer NAME NEW_IP` | Change peer IP in place (`-all OLD NEW` updates all matching tunnels) |
+| `karevan set-profile NAME auto\|eco\|turbo\|hyper` | Switch performance profile and restart |
+| `karevan link NAME` | Setup link, one-line install command, and MikroTik commands for the other side |
+| `karevan apply-link 'ctunnel://…'` | Create and start a tunnel from a link |
+| `karevan conntest-server` | Iran side of the connection test, prints a link |
+| `karevan conntest 'ctunnel-test://…'` | Kharej side: which methods pass, speed, recommendation |
+| `karevan conntest -new 'ctunnel-test://…'` | Only the methods new in 2.0; `-only udp,udpmux` for any list |
+| `karevan linktest HOST` | Latency, loss and throughput to HOST, e.g. a tunnel IP |
+| `karevan speedtest-server` | Responder for `linktest` (TCP 7711) |
+| `karevan optimize` | BBR + fq, 64 MB socket buffers, IP forwarding |
+| `karevan restart-all` | Restart every tunnel (Manage → Auto Refresh runs this from cron) |
+| `karevan proxy-serve` | The built-in SOCKS5/HTTP proxy (Manage → Built-in Proxy sets it up) |
+| `karevan agent` | Failover and the tunnel benchmark responder (`karevan-agent.service` runs it) |
+| `karevan panel` | Run the web panel in the foreground |
+| `karevan catalog` | List all methods |
+| `karevan --version` | Show the version |
 
 </details>
 
@@ -355,25 +363,25 @@ Choose **QUIC** in the CLI or panel, use the listener setup link, and allow UDP 
 
 | Path | Purpose |
 |---|---|
-| `/etc/ctunnel/state.json` | Tunnels, panel port and login code |
-| `/etc/ctunnel/panel.json` | Persisted panel base path, domain and certificate paths |
-| `/etc/ctunnel/proxy.json` | Settings and credentials for the built-in proxy |
-| `/etc/ctunnel/transport-identity.pem` | Persistent listener identity for protected transports |
-| `/etc/ctunnel/tunnels/NAME.env` | Settings of one tunnel |
-| `/usr/local/lib/ctunnel/ctunnel-kernel` | Builds interfaces, port forwards and IPsec |
-| `ctunnel@NAME.service` | Kernel tunnels |
-| `ctunnel-engine@NAME.service` | UDP-Crypt, EoIP and EtherIP |
-| `ctunnel-panel.service` | Web panel |
-| `ctunnel-proxy.service` | Built-in SOCKS5 and HTTP proxy |
-| `ctunnel-agent.service` | Failover and the tunnel benchmark responder (TCP 7719 on the tunnel IPs) |
-| `/etc/ctunnel/failover/NAME` | Selected alternate path or backup method |
-| `/etc/ctunnel/telegram.json` | Telegram alert settings (bot token, chat ID, alerts) |
-| `/var/log/ctunnel-update.log` | Log of the last update started from the panel |
+| `/etc/karevan/state.json` | Tunnels, panel port and login code |
+| `/etc/karevan/panel.json` | Persisted panel base path, domain and certificate paths |
+| `/etc/karevan/proxy.json` | Settings and credentials for the built-in proxy |
+| `/etc/karevan/transport-identity.pem` | Persistent listener identity for protected transports |
+| `/etc/karevan/tunnels/NAME.env` | Settings of one tunnel |
+| `/usr/local/lib/karevan/karevan-kernel` | Builds interfaces, port forwards and IPsec |
+| `karevan@NAME.service` | Kernel tunnels |
+| `karevan-engine@NAME.service` | UDP-Crypt, EoIP and EtherIP |
+| `karevan-panel.service` | Web panel |
+| `karevan-proxy.service` | Built-in SOCKS5 and HTTP proxy |
+| `karevan-agent.service` | Failover and the tunnel benchmark responder (TCP 7719 on the tunnel IPs) |
+| `/etc/karevan/failover/NAME` | Selected alternate path or backup method |
+| `/etc/karevan/telegram.json` | Telegram alert settings (bot token, chat ID, alerts) |
+| `/var/log/karevan-update.log` | Log of the last update started from the panel |
 
 Logs:
 
 ```bash
-journalctl -u ctunnel@t1 -u ctunnel-engine@t1 -n 50
+journalctl -u karevan@t1 -u karevan-engine@t1 -n 50
 ```
 
 </details>
@@ -395,8 +403,8 @@ journalctl -u ctunnel@t1 -u ctunnel-engine@t1 -n 50
 <summary>Building from source</summary>
 
 ```bash
-git clone https://github.com/CIAUB/C-Tunnel.git
-cd C-Tunnel
+git clone https://github.com/OWNER/karevan.git
+cd Karevan
 go test ./...
 sudo bash install.sh                  # build and install from this checkout
 bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
@@ -413,7 +421,7 @@ bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
 
 ## License
 
-C-Tunnel is free software under [AGPL-3.0](LICENSE). See [NOTICE](NOTICE) for the attribution and trademark terms.
+Karevan is free software under [AGPL-3.0](LICENSE). See [NOTICE](NOTICE) for the attribution and trademark terms.
 
 The Manage menu (tunnels, status, health check, exit health, metrics, auto refresh, built-in proxy, file locations) is taken from BackPack:
 **Based on BackPack by Amin Mohammadi (AminMGMT)** — https://github.com/AminMGMT/BackPack

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"ctunnel/pkg/localproxy"
-	"ctunnel/pkg/socks"
+	"karevan/pkg/localproxy"
+	"karevan/pkg/socks"
 )
 
 func TestEncryptedTunnelBuiltInProxy(t *testing.T) {

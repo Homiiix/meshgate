@@ -25,12 +25,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/conntest"
-	"ctunnel/pkg/notify"
-	"ctunnel/pkg/sysinfo"
-	"ctunnel/pkg/tunnel"
-	"ctunnel/pkg/version"
+	"karevan/pkg/catalog"
+	"karevan/pkg/conntest"
+	"karevan/pkg/notify"
+	"karevan/pkg/sysinfo"
+	"karevan/pkg/tunnel"
+	"karevan/pkg/version"
 )
 
 //go:embed index.html
@@ -305,7 +305,7 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 
 func (s *Server) sign(code string) string {
 	mac := hmac.New(sha256.New, s.sessionKey[:])
-	mac.Write([]byte("ctunnel-session|" + strconv.FormatUint(s.authGeneration.Load(), 10) + "|" + code))
+	mac.Write([]byte("karevan-session|" + strconv.FormatUint(s.authGeneration.Load(), 10) + "|" + code))
 	return hex.EncodeToString(mac.Sum(nil))
 }
 

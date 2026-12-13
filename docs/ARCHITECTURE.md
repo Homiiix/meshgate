@@ -2,22 +2,22 @@
 
 ```mermaid
 flowchart LR
-  subgraph ctunnel["ctunnel (Go CLI + panel)"]
+  subgraph karevan["karevan (Go CLI + panel)"]
     CLI[pkg/cli menu] --> T[pkg/tunnel]
     WEB[pkg/webpanel HTTPS] --> T
     CLI --> PX[pkg/localproxy]
     WEB --> PX
     T --> CAT[pkg/catalog: methods, state.json, links]
   end
-  PX -- "reads and writes" --> PXCFG[/etc/ctunnel/proxy.json/]
-  PX -- "systemctl" --> U3[ctunnel-proxy]
+  PX -- "reads and writes" --> PXCFG[/etc/karevan/proxy.json/]
+  PX -- "systemctl" --> U3[karevan-proxy]
   U3 --> BACKEND[SOCKS5 or HTTP backend]
-  T -- "writes" --> ENV[/etc/ctunnel/tunnels/NAME.env/]
-  T -- "systemctl" --> U1[ctunnel@NAME]
-  T -- "systemctl" --> U2[ctunnel-engine@NAME]
-  U1 --> K[ctunnel-kernel up/down]
+  T -- "writes" --> ENV[/etc/karevan/tunnels/NAME.env/]
+  T -- "systemctl" --> U1[karevan@NAME]
+  T -- "systemctl" --> U2[karevan-engine@NAME]
+  U1 --> K[karevan-kernel up/down]
   U2 --> K
-  U2 --> ENG[ctunnel-engine]
+  U2 --> ENG[karevan-engine]
   K -- "reads" --> ENV
   ENG -- "reads" --> ENV
   K --> NL[ip link / ip xfrm / iptables / tc]
@@ -37,14 +37,14 @@ flowchart LR
 | `pkg/sysinfo` | CPU, memory, disk, network numbers for the panel |
 | `pkg/webpanel` | HTTPS panel, session cookie + CSRF, login rate limit, tunnel start/stop/logs, backup/restore |
 | `pkg/health` | health check shared by the CLI and the panel |
-| `pkg/agent` | `ctunnel agent`: failover between a tunnel's two methods, benchmark responder on the tunnel IPs |
+| `pkg/agent` | `karevan agent`: failover between a tunnel's two methods, benchmark responder on the tunnel IPs |
 | `pkg/tunlisten` | listener lifecycle on loopback and local tunnel IPs |
 | `pkg/localproxy` | node-local SOCKS5 (TCP and UDP) and HTTP/CONNECT. New configurations default to loopback. Older configurations without a scope retain loopback and local tunnel IP listeners |
 | `pkg/l4` | direct and reverse Layer-4 handshake, connection pools, TCP, WS, WSS, KCP, and QUIC DATAGRAM |
 | `pkg/streamtls` | persistent listener identity, pinned TLS 1.3, X25519 and ChaCha20-Poly1305 for protected WebSocket records |
 | `pkg/pck` | hand-built TCP segments through a packet socket (BackPack's pck), for `pck` and `faketcp` |
-| `cmd/ctunnel-engine` | userspace data plane: TUN ⇄ UDP (UDP-Crypt), TUN ⇄ pck (faketcp), TUN ⇄ ICMP echo (icmp), TAP ⇄ raw IP (EoIP, EtherIP), and the layer-4 tunnels |
-| `scripts/ctunnel-kernel.sh` | builds and removes interfaces, MSS clamp, port forwards, IPsec |
+| `cmd/karevan-engine` | userspace data plane: TUN ⇄ UDP (UDP-Crypt), TUN ⇄ pck (faketcp), TUN ⇄ ICMP echo (icmp), TAP ⇄ raw IP (EoIP, EtherIP), and the layer-4 tunnels |
+| `scripts/karevan-kernel.sh` | builds and removes interfaces, MSS clamp, port forwards, IPsec |
 
 ## One iran, many kharej
 
@@ -54,7 +54,7 @@ flowchart LR
 reuse a subnet, an exclusive UDP port or a forwarded port. The setup link carries the same
 values to the kharej side, mirrored.
 
-Port forwards are iptables rules tagged `ctunnel:NAME`; `ctunnel-kernel down NAME`
+Port forwards are iptables rules tagged `karevan:NAME`; `karevan-kernel down NAME`
 removes exactly those, so stopping one tunnel never touches another.
 
 ## UDP-Crypt packet
@@ -68,7 +68,7 @@ peer's address after any authenticated packet and sends an empty keepalive every
 so either side may be behind NAT.
 
 The Stealth methods seal packets the same way and differ in the carrier
-(`cmd/ctunnel-engine/carrier*.go`): `faketcp` puts a TLS record header in front and sends
+(`cmd/karevan-engine/carrier*.go`): `faketcp` puts a TLS record header in front and sends
 through `pkg/pck`; `icmp` fills an 8-byte echo header, the listener replying with the
 peer's identifier and latest sequence while an iptables rule (mark + `u32` on the
 identifier) drops the kernel's own replies. The side that sends first is Iran in
@@ -78,4 +78,4 @@ DIRECT mode and Kharej in REVERSE mode; the other learns it from what arrives.
 
 The CLI and panel set up transport identities and settings through `pkg/tunnel`. A protected L4 tunnel requires an authenticated carrier before it handles forwarded connections. On the Kharej server, a forwarded port can lead to the loopback proxy. TUN port forwarding can lead to the same proxy on a local tunnel IP when that listening scope is selected.
 
-The proxy service reads `/etc/ctunnel/proxy.json`. Its optional user credentials control access separately from the token that authenticates tunnel peers. The panel view returns the bind scope and whether credentials are configured.
+The proxy service reads `/etc/karevan/proxy.json`. Its optional user credentials control access separately from the token that authenticates tunnel peers. The panel view returns the bind scope and whether credentials are configured.

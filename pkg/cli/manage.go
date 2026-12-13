@@ -1,7 +1,7 @@
 // The Manage screen, ported from BackPack's Manage menu (internal/menu/manage.go
 // and internal/manage) by Amin Mohammadi (AminMGMT), AGPL-3.0:
 // https://github.com/AminMGMT/BackPack — see NOTICE. The IP Spoofing Tester is
-// left out; everything else follows BackPack's menu, adapted to C-Tunnel.
+// left out; everything else follows BackPack's menu, adapted to Karevan.
 
 package cli
 
@@ -16,12 +16,12 @@ import (
 	"strings"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/localproxy"
-	"ctunnel/pkg/netscore"
-	"ctunnel/pkg/notify"
-	"ctunnel/pkg/schedule"
-	"ctunnel/pkg/tunnel"
+	"karevan/pkg/catalog"
+	"karevan/pkg/localproxy"
+	"karevan/pkg/netscore"
+	"karevan/pkg/notify"
+	"karevan/pkg/schedule"
+	"karevan/pkg/tunnel"
 )
 
 // manageMenu is main-menu item 3.
@@ -238,7 +238,7 @@ func bulkChangePeerIP(st *catalog.Store, groups []peerIPGroup) {
 	Pause()
 }
 
-// RestartAll restarts every tunnel; used by the menu and by `ctunnel restart-all`
+// RestartAll restarts every tunnel; used by the menu and by `karevan restart-all`
 // (which Auto Refresh runs from cron).
 func RestartAll() (ok, failed int) {
 	st, err := catalog.LoadStore(StoreDir)
@@ -1136,26 +1136,26 @@ type location struct {
 	label, path string
 }
 
-// fileLocations prints every path C-Tunnel uses with a ✓/✗.
+// fileLocations prints every path Karevan uses with a ✓/✗.
 func fileLocations() {
 	Header()
 	Title("File Locations")
 	fmt.Println()
 	locs := []location{
-		{"CLI", "/usr/local/bin/ctunnel"},
-		{"Engine", "/usr/local/bin/ctunnel-engine"},
-		{"Kernel helper", "/usr/local/lib/ctunnel/ctunnel-kernel"},
+		{"CLI", "/usr/local/bin/karevan"},
+		{"Engine", "/usr/local/bin/karevan-engine"},
+		{"Kernel helper", "/usr/local/lib/karevan/karevan-kernel"},
 		{"State (all tunnels)", filepath.Join(StoreDir, "state.json")},
 		{"Tunnel env files", filepath.Join(StoreDir, "tunnels")},
 		{"Panel certificate", filepath.Join(StoreDir, "panel.crt")},
 		{"Built-in proxy config", filepath.Join(StoreDir, "proxy.json")},
 		{"Telegram config", notify.ConfigPath},
-		{"Kernel tunnel unit", "/etc/systemd/system/ctunnel@.service"},
-		{"Engine unit", "/etc/systemd/system/ctunnel-engine@.service"},
-		{"Panel unit", "/etc/systemd/system/ctunnel-panel.service"},
-		{"Agent unit", "/etc/systemd/system/ctunnel-agent.service"},
-		{"Proxy unit", "/etc/systemd/system/ctunnel-proxy.service"},
-		{"Sysctl tuning", "/etc/sysctl.d/99-ctunnel.conf"},
+		{"Kernel tunnel unit", "/etc/systemd/system/karevan@.service"},
+		{"Engine unit", "/etc/systemd/system/karevan-engine@.service"},
+		{"Panel unit", "/etc/systemd/system/karevan-panel.service"},
+		{"Agent unit", "/etc/systemd/system/karevan-agent.service"},
+		{"Proxy unit", "/etc/systemd/system/karevan-proxy.service"},
+		{"Sysctl tuning", "/etc/sysctl.d/99-karevan.conf"},
 	}
 	width := 0
 	for _, l := range locs {

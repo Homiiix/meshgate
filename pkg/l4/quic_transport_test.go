@@ -13,7 +13,7 @@ import (
 
 	"github.com/nfltr/quic-go"
 
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/streamtls"
 )
 
 func TestQUICCarrierHandshakeAndHalfClose(t *testing.T) {

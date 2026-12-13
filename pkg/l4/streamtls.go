@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"ctunnel/pkg/streamtls"
+	"karevan/pkg/streamtls"
 )
 
 const secureWSPath = "/stream"

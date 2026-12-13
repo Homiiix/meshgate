@@ -1,7 +1,7 @@
 // Package health runs the installation diagnostics shown by the CLI's Health
 // Check and the web panel. Ported from BackPack's Manage → Health Check
 // (internal/manage/health) by Amin Mohammadi (AminMGMT), AGPL-3.0:
-// https://github.com/AminMGMT/BackPack — see NOTICE. The checks are C-Tunnel's
+// https://github.com/AminMGMT/BackPack — see NOTICE. The checks are Karevan's
 // own: its services, interfaces and tunnel methods.
 package health
 
@@ -18,10 +18,10 @@ import (
 	"syscall"
 	"time"
 
-	"ctunnel/pkg/catalog"
-	"ctunnel/pkg/localproxy"
-	"ctunnel/pkg/tunnel"
-	"ctunnel/pkg/version"
+	"karevan/pkg/catalog"
+	"karevan/pkg/localproxy"
+	"karevan/pkg/tunnel"
+	"karevan/pkg/version"
 )
 
 // Level is how a diagnostic turned out.
@@ -100,9 +100,9 @@ func sysctlValue(key string) string {
 
 func systemChecks() []Check {
 	const g = "System"
-	out := []Check{{Group: g, Name: "C-Tunnel version", Level: Info, Detail: version.Version}}
+	out := []Check{{Group: g, Name: "Karevan version", Level: Info, Detail: version.Version}}
 
-	for _, bin := range []string{"/usr/local/bin/ctunnel", "/usr/local/bin/ctunnel-engine", "/usr/local/lib/ctunnel/ctunnel-kernel"} {
+	for _, bin := range []string{"/usr/local/bin/karevan", "/usr/local/bin/karevan-engine", "/usr/local/lib/karevan/karevan-kernel"} {
 		if fi, err := os.Stat(bin); err != nil {
 			out = append(out, Check{Group: g, Name: "Binary", Level: Fail, Detail: "missing: " + bin, Fix: "run the installer again"})
 		} else if fi.Mode().Perm()&0o111 == 0 {
@@ -112,12 +112,12 @@ func systemChecks() []Check {
 	if os.Geteuid() == 0 {
 		out = append(out, Check{Group: g, Name: "Root privileges", Level: OK, Detail: "running as root"})
 	} else {
-		out = append(out, Check{Group: g, Name: "Root privileges", Level: Fail, Detail: "not root", Fix: "run: sudo ctunnel"})
+		out = append(out, Check{Group: g, Name: "Root privileges", Level: Fail, Detail: "not root", Fix: "run: sudo karevan"})
 	}
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		out = append(out, Check{Group: g, Name: "systemd", Level: OK, Detail: "available"})
 	} else {
-		out = append(out, Check{Group: g, Name: "systemd", Level: Fail, Detail: "systemctl not found", Fix: "C-Tunnel needs systemd"})
+		out = append(out, Check{Group: g, Name: "systemd", Level: Fail, Detail: "systemctl not found", Fix: "Karevan needs systemd"})
 	}
 
 	if v := sysctlValue("net.ipv4.tcp_congestion_control"); v == "bbr" {
@@ -184,9 +184,9 @@ func serviceChecks(storeDir string) []Check {
 	const g = "Web Panel"
 	st, err := catalog.LoadStore(storeDir)
 	switch {
-	case !unitEnabled("ctunnel-panel.service"):
+	case !unitEnabled("karevan-panel.service"):
 		out = append(out, Check{Group: g, Name: "Service", Level: Info, Detail: "off"})
-	case unitActive("ctunnel-panel.service"):
+	case unitActive("karevan-panel.service"):
 		out = append(out, Check{Group: g, Name: "Service", Level: OK, Detail: "running"})
 		if err == nil {
 			if listening(st.PanelPort, "tcp") {
@@ -196,16 +196,16 @@ func serviceChecks(storeDir string) []Check {
 			}
 		}
 	default:
-		out = append(out, Check{Group: g, Name: "Service", Level: Fail, Detail: "enabled but not running", Fix: "journalctl -u ctunnel-panel -n 30"})
+		out = append(out, Check{Group: g, Name: "Service", Level: Fail, Detail: "enabled but not running", Fix: "journalctl -u karevan-panel -n 30"})
 	}
 
 	const a = "Agent"
 	switch {
-	case unitActive("ctunnel-agent.service"):
+	case unitActive("karevan-agent.service"):
 		out = append(out, Check{Group: a, Name: "Service", Level: OK, Detail: "running (failover, tunnel benchmark)"})
 	default:
 		out = append(out, Check{Group: a, Name: "Service", Level: Warn, Detail: "not running: no failover, and the other server cannot benchmark through the tunnels",
-			Fix: "systemctl enable --now ctunnel-agent"})
+			Fix: "systemctl enable --now karevan-agent"})
 	}
 
 	const p = "Built-in Proxy"
@@ -330,7 +330,7 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 	if t.BackupMethod != "" {
 		if tunnel.OnBackup(t.Name) {
 			out = append(out, Check{Group: g, Name: "Failover", Level: Warn, Detail: "running on the backup " + t.BackupMethod + ": " + t.Method + " did not carry traffic",
-				Fix: "the agent tries " + t.Method + " again every hour; journalctl -u ctunnel-agent shows why it switched"})
+				Fix: "the agent tries " + t.Method + " again every hour; journalctl -u karevan-agent shows why it switched"})
 		} else {
 			out = append(out, Check{Group: g, Name: "Failover", Level: OK, Detail: "on " + t.Method + ", backup " + t.BackupMethod})
 		}

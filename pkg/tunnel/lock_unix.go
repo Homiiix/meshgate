@@ -7,13 +7,13 @@ import (
 	"syscall"
 )
 
-// LockDir holds the per-tunnel lock files shared with ctunnel-kernel.
+// LockDir holds the per-tunnel lock files shared with karevan-kernel.
 var LockDir = "/run"
 
-// lockTunnel takes /run/ctunnel-<name>.lock, the lock ctunnel-kernel holds
+// lockTunnel takes /run/karevan-<name>.lock, the lock karevan-kernel holds
 // while it brings the tunnel up or down.
 func lockTunnel(name string) (func(), error) {
-	return lockFile(LockDir + "/ctunnel-" + name + ".lock")
+	return lockFile(LockDir + "/karevan-" + name + ".lock")
 }
 
 func lockFile(path string) (func(), error) {

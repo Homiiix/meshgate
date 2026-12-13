@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"ctunnel/pkg/tgrelay"
+	"karevan/pkg/tgrelay"
 )
 
 func TestDefaultFallbackPresentOffline(t *testing.T) {
@@ -135,7 +135,7 @@ func TestRefreshCachesRevalidatesAndValidates(t *testing.T) {
 }
 
 func TestRefreshSpontextAndSponlink(t *testing.T) {
-	caption := "<b>تبلیغ ویژه</b>\n<u>تخفیف ۵۰٪</u> برای کاربران C-Tunnel"
+	caption := "<b>تبلیغ ویژه</b>\n<u>تخفیف ۵۰٪</u> برای کاربران Karevan"
 	linkFile := "https://example.com/sponsor-promo\nمشاهده پیشنهاد ویژه\n"
 	etag := `"img-v1"`
 
