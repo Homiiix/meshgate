@@ -56,6 +56,10 @@ type Member struct {
 	Weight int    `json:"weight"` // relative share under PolicyBalance, 1 if unset
 }
 
+// maxPins bounds the sticky affinity map, which otherwise grows with every
+// client address that ever connects.
+const maxPins = 65536
+
 // ErrNoHealthyMember reports that every member is currently demoted.
 var ErrNoHealthyMember = errors.New("group: no healthy member")
 
@@ -65,8 +69,9 @@ type Options struct {
 	FailThreshold int
 	// RecoverThreshold is how many consecutive successes restore it.
 	RecoverThreshold int
-	// Cooldown suppresses a member's health reports for this long after a state
-	// change, so a flapping link cannot thrash the group.
+	// Cooldown suppresses a member's health reports for this long after it
+	// recovers, so a flapping link cannot thrash the group. Zero takes the
+	// default; a negative value disables the cooldown.
 	Cooldown time.Duration
 }
 
@@ -124,12 +129,14 @@ func New(policy Policy, members []Member, opts Options) (*Balancer, error) {
 		return nil, errors.New("group: needs at least one member")
 	}
 	// An entirely unset Options takes the defaults, so the safe behaviour is the
-	// one you get by forgetting to think about it. Individual thresholds are
-	// filled the same way, but a caller who sets Cooldown keeps it — including
-	// zero, which means no cooldown at all.
+	// one you get by forgetting to think about it. Individual fields are filled
+	// the same way; a negative Cooldown is the explicit way to run without one.
 	if opts == (Options{}) {
 		opts = DefaultOptions()
-	} else if d := DefaultOptions(); opts.FailThreshold <= 0 || opts.RecoverThreshold <= 0 {
+	} else if d := DefaultOptions(); opts.FailThreshold <= 0 || opts.RecoverThreshold <= 0 || opts.Cooldown == 0 {
+		if opts.Cooldown == 0 {
+			opts.Cooldown = d.Cooldown
+		}
 		if opts.FailThreshold <= 0 {
 			opts.FailThreshold = d.FailThreshold
 		}
@@ -254,6 +261,15 @@ func (b *Balancer) pickSticky(key string) (*memberState, bool) {
 			return st, true
 		}
 	}
+	if len(b.pinned) >= maxPins {
+		// A public port collects pins from scanners and IPv6 privacy addresses
+		// forever otherwise. Evicting one entry costs one client its affinity,
+		// which is cheaper than unbounded memory.
+		for k := range b.pinned {
+			delete(b.pinned, k)
+			break
+		}
+	}
 	start := hashKey(key) % uint64(len(b.members))
 	for i := range b.members {
 		st := b.members[(start+uint64(i))%uint64(len(b.members))]
@@ -301,10 +317,13 @@ func (b *Balancer) Report(name string, ok bool, errText string, now time.Time) {
 	if !found {
 		return
 	}
-	if now.Before(st.silenced) {
-		return
-	}
+	// The cooldown only suppresses recovery reports. Letting it swallow failures
+	// meant a member that recovered and immediately died again kept serving for
+	// a whole cooldown window.
 	if ok {
+		if now.Before(st.silenced) {
+			return
+		}
 		st.consecOK++
 		st.consecFail = 0
 		st.lastErr = ""
@@ -323,6 +342,9 @@ func (b *Balancer) Report(name string, ok bool, errText string, now time.Time) {
 		st.up = false
 		st.consecFail = 0
 		st.lastChange = now
+		// Gate the recovery, not the failures: a member that comes back and dies
+		// again must be demoted at once, but it should not be revived instantly
+		// by the first stray success either.
 		st.silenced = now.Add(b.opts.Cooldown)
 		// A demoted member invalidates the pins that pointed at it, so the next
 		// connection from those clients re-pins immediately instead of waiting

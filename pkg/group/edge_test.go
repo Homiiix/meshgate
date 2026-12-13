@@ -472,9 +472,13 @@ func TestEdgeStickyEmptyKeyFallsBack(t *testing.T) {
 }
 
 // TestEdgeUDPDatagramToDownMemberIsSurvivable sends datagrams to a group whose
-// only member has no UDP listener. The relay must swallow the failure, demote
-// the member, stay up for further datagrams (which then hit the no-healthy
-// path), and leave no goroutines behind after Close.
+// only member has no UDP listener. The relay must swallow the failure, stay up
+// for further datagrams, and leave no goroutines behind after Close.
+//
+// It deliberately does NOT expect the member to be demoted. UDP packets arrive
+// from unauthenticated clients, so allowing them to change member health let two
+// stray datagrams from a scanner take the whole TCP service off a healthy exit.
+// Health is owned by the probe and LinkProbe instead.
 func TestEdgeUDPDatagramToDownMemberIsSurvivable(t *testing.T) {
 	dead := deadUDPAddr(t)
 	base := runtime.NumGoroutine()
@@ -484,7 +488,7 @@ func TestEdgeUDPDatagramToDownMemberIsSurvivable(t *testing.T) {
 		Members:     []Member{{Name: "a", Addr: dead}},
 		IdleTimeout: 200 * time.Millisecond,
 		DialTimeout: 300 * time.Millisecond,
-		Health:      Options{FailThreshold: 1, RecoverThreshold: 1, Cooldown: 0},
+		Health:      Options{FailThreshold: 1, RecoverThreshold: 1, Cooldown: -1},
 	})
 	addr := r.Addr().String()
 
@@ -505,14 +509,15 @@ func TestEdgeUDPDatagramToDownMemberIsSurvivable(t *testing.T) {
 		t.Fatal("received a reply from a member with no UDP listener")
 	}
 
-	waitFor(t, 3*time.Second, "dead udp member to be demoted", func() bool {
-		return r.bal.Healthy() == 0
-	})
+	// Datagram failures must not move TCP health.
+	if got := r.bal.Healthy(); got != 1 {
+		t.Fatalf("UDP datagrams changed member health: healthy = %d, want 1", got)
+	}
 
-	// Further datagrams exercise the ErrNoHealthyMember path in forwardUDP.
+	// Further datagrams keep flowing into the dead flow without a panic.
 	_ = c.SetDeadline(time.Now().Add(1500 * time.Millisecond))
 	if _, err := c.Write([]byte("nobody-home")); err != nil {
-		t.Fatalf("udp write with no healthy member: %v", err)
+		t.Fatalf("udp write after a failed datagram: %v", err)
 	}
 
 	if err := r.Close(); err != nil {

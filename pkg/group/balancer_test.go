@@ -69,7 +69,7 @@ func TestFailoverPrefersConfiguredOrderAndOnlyMovesOnFailure(t *testing.T) {
 // TestRecoveryRestoresPrimary proves a location that comes back is used again,
 // which is what "full redundancy" means over a long window.
 func TestRecoveryRestoresPrimary(t *testing.T) {
-	b, err := New(PolicyFailover, members("a", "b"), Options{FailThreshold: 2, RecoverThreshold: 3})
+	b, err := New(PolicyFailover, members("a", "b"), Options{FailThreshold: 2, RecoverThreshold: 3, Cooldown: -1})
 	if err != nil {
 		t.Fatal(err)
 	}

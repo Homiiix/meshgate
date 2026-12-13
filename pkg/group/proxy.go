@@ -23,18 +23,18 @@ type Config struct {
 
 	// SendProxyProtocol writes a PROXY protocol v2 header before the first byte
 	// the member sees, so the Xray panel on the far side logs the real client
-	// address instead of the group's loopback address.
+	// address instead of the group's loopback address. TCP only: the UDP path
+	// has no per-flow header, so a UDP-only group cannot carry it.
 	SendProxyProtocol bool
 
 	// ProbeEvery and ProbeTimeout control the active health probe. A standby
 	// member carries no traffic, so without an active probe it can never be
 	// demoted. ProbeEvery of zero disables it.
 	//
-	// ProbeTimeout is short on purpose. A healthy backend usually says nothing
-	// until the client speaks, so the probe waits only long enough to notice a
-	// hang-up; waiting out a long deadline made every healthy member look slow
-	// and pushed recovery into tens of seconds. Link death is not this probe's
-	// job — LinkProbe reports it directly.
+	// ProbeTimeout is short by default because a healthy backend usually says
+	// nothing until the client speaks. When no LinkProbe is supplied the probe is
+	// the only link signal, so fill raises the timeout above the tunnel's own
+	// carrier wait instead.
 	ProbeEvery   time.Duration
 	ProbeTimeout time.Duration
 	DialTimeout  time.Duration
@@ -44,19 +44,14 @@ type Config struct {
 	// authenticated peer connection. The supervisor supplies
 	// tunnel.L4Links(name) > 0 here.
 	//
-	// This is the difference between guessing and knowing. The connect probe
-	// below can only observe that the member's listener behaved like a live
-	// chain; LinkProbe says whether the Kharej side is actually connected, so a
-	// dead server is demoted without waiting out a probe timeout, and a member
-	// whose carrier is up but whose target refuses still fails the connect
-	// probe. Both signals must agree before a member is treated as healthy.
+	// Both signals must agree before a member is treated as healthy: no peer
+	// demotes immediately, and a connected peer does not excuse a target that
+	// stopped answering.
 	//
 	// Nil disables it and leaves the connect probe alone.
 	LinkProbe func(name string) (up bool, detail string)
 
-	// Health tunes demotion and recovery. Zero fields take DefaultOptions, so a
-	// caller that does not care gets the anti-flap defaults. A long cooldown
-	// delays a repaired member rejoining, which is the trade against flapping.
+	// Health tunes demotion and recovery. Zero fields take DefaultOptions.
 	Health Options
 
 	Logf func(format string, args ...any)
@@ -64,10 +59,14 @@ type Config struct {
 
 func (c *Config) fill() {
 	if c.ProbeTimeout <= 0 {
-		c.ProbeTimeout = 2 * time.Second
+		if c.LinkProbe == nil {
+			// No peer check: the probe must outlast the tunnel's carrier wait
+			// (pkg/l4 streamWait, 5s) or a dead chain reads as "still open".
+			c.ProbeTimeout = 8 * time.Second
+		} else {
+			c.ProbeTimeout = 2 * time.Second
+		}
 	}
-	// An entirely unset Health takes the anti-flap defaults. A partially set one
-	// keeps what the caller chose, with New filling the thresholds.
 	if c.Health == (Options{}) {
 		c.Health = DefaultOptions()
 	}
@@ -88,11 +87,20 @@ type Runner struct {
 	bal  *Balancer
 	ln   net.Listener
 	pc   net.PacketConn
-	open atomic.Int64 // live relayed connections
+	open atomic.Int64 // live relayed TCP connections
+
+	// ctx is the runner's own lifetime. Close cancels it, so every worker stops
+	// even when the caller's context outlives the runner — which is exactly what
+	// happens when the supervisor restarts a changed group.
+	ctx    context.Context
+	cancel context.CancelFunc
 
 	mu     sync.Mutex
 	closed bool
 	wg     sync.WaitGroup
+
+	flowsMu sync.Mutex
+	flows   map[string]*udpFlow
 }
 
 // Start binds the group's port and serves it until ctx is cancelled or Close is
@@ -104,7 +112,13 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Runner{cfg: cfg, bal: bal}
+	rctx, cancel := context.WithCancel(ctx)
+	r := &Runner{cfg: cfg, bal: bal, ctx: rctx, cancel: cancel, flows: make(map[string]*udpFlow)}
+
+	// Seed the initial state from the tunnel layer. Only meaningful when
+	// LinkProbe exists: a single startup sample with no probe to revise it would
+	// pin the group to whatever was true for that one instant, and with probing
+	// disabled that pin never moves.
 	if cfg.LinkProbe != nil {
 		for _, m := range bal.Members() {
 			up, _ := cfg.LinkProbe(m.Name)
@@ -114,13 +128,14 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {
+		cancel()
 		return nil, fmt.Errorf("group %s: listen tcp %s: %w", cfg.Name, cfg.Listen, err)
 	}
 	r.ln = ln
 
-	// UDP must share the group's port, so when the caller passes :0 (tests, or
-	// an ephemeral choice) the UDP socket is bound to the port TCP actually got.
-	// Binding both to a literal :0 would silently give them different ports.
+	// UDP must share the group's port, so when the caller passes :0 the UDP
+	// socket is bound to the port TCP actually got. Binding both to a literal
+	// :0 would silently give them different ports.
 	udpAddr := cfg.Listen
 	if host, port, splitErr := net.SplitHostPort(cfg.Listen); splitErr == nil && port == "0" {
 		if _, actual, addrErr := net.SplitHostPort(ln.Addr().String()); addrErr == nil {
@@ -137,20 +152,26 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 	}
 
 	r.wg.Add(1)
-	go r.acceptLoop(ctx)
+	go r.acceptLoop()
 
 	if r.pc != nil {
 		r.wg.Add(1)
-		go r.udpLoop(ctx)
+		go r.udpLoop()
 	}
 	if cfg.ProbeEvery > 0 {
 		r.wg.Add(1)
-		go r.probeLoop(ctx)
+		go r.probeLoop()
 	}
+	if r.pc != nil {
+		r.wg.Add(1)
+		go r.reapFlows()
+	}
+	// A runner must stop when its parent context ends, not only when Close is
+	// called directly.
 	r.wg.Add(1)
 	go func() {
 		defer r.wg.Done()
-		<-ctx.Done()
+		<-r.ctx.Done()
 		_ = r.Close()
 	}()
 
@@ -165,7 +186,8 @@ func (r *Runner) Addr() net.Addr { return r.ln.Addr() }
 // Balancer exposes health and selection state to the CLI and the panel.
 func (r *Runner) Balancer() *Balancer { return r.bal }
 
-// Close stops the listeners and unblocks the goroutines.
+// Close stops the listeners, cancels every worker and drops the UDP flows, so a
+// restarted group does not leave probing goroutines behind.
 func (r *Runner) Close() error {
 	r.mu.Lock()
 	if r.closed {
@@ -175,12 +197,17 @@ func (r *Runner) Close() error {
 	r.closed = true
 	r.mu.Unlock()
 
+	r.cancel()
 	err := r.ln.Close()
 	if r.pc != nil {
 		_ = r.pc.Close()
 	}
+	r.closeFlows()
 	return err
 }
+
+// Wait blocks until every runner goroutine has exited.
+func (r *Runner) Wait() { r.wg.Wait() }
 
 func (r *Runner) isClosed() bool {
 	r.mu.Lock()
@@ -188,14 +215,12 @@ func (r *Runner) isClosed() bool {
 	return r.closed
 }
 
-var errDrained = errors.New("group: shutting down")
-
-func (r *Runner) acceptLoop(ctx context.Context) {
+func (r *Runner) acceptLoop() {
 	defer r.wg.Done()
 	for {
 		c, err := r.ln.Accept()
 		if err != nil {
-			if ctx.Err() != nil || r.isClosed() {
+			if r.ctx.Err() != nil || r.isClosed() {
 				return
 			}
 			// A transient accept error must not stop the group.
@@ -206,24 +231,28 @@ func (r *Runner) acceptLoop(ctx context.Context) {
 		r.wg.Add(1)
 		go func() {
 			defer r.wg.Done()
-			r.serveTCP(ctx, c)
+			r.serveTCP(c)
 		}()
 	}
 }
 
 // serveTCP relays one client connection to the member chosen for it.
-func (r *Runner) serveTCP(ctx context.Context, client net.Conn) {
+//
+// Health is reported from what actually crossed the tunnel, never from a
+// successful dial. A member whose peer is gone still accepts locally, waits for
+// a carrier and then closes; counting that as success let every dead session
+// erase the probe's failures, so a busy group could never fail over.
+func (r *Runner) serveTCP(client net.Conn) {
 	defer client.Close()
 	r.open.Add(1)
 	defer r.open.Add(-1)
 
-	key := stickyKey(client)
-	member, err := r.bal.Pick(key, time.Now())
-	if err != nil {
-		// Nothing healthy: fail fast rather than leaving the user hanging.
-		r.cfg.Logf("group %s: no healthy member for %s", r.cfg.Name, client.RemoteAddr())
-		return
-	}
+	// One member per connection. Retrying another location mid-session would
+	// need the client's already-consumed bytes replayed, which breaks a TLS or
+	// Xray handshake; a client that loses its connection reconnects and lands on
+	// a healthy member because this failure demotes the dead one.
+	order := r.memberOrder(stickyKey(client))
+	member := order[0]
 
 	up, err := r.dialMember(member)
 	if err != nil {
@@ -234,14 +263,45 @@ func (r *Runner) serveTCP(ctx context.Context, client net.Conn) {
 	defer up.Close()
 
 	if r.cfg.SendProxyProtocol {
-		if err := writeProxyV2(up, client); err != nil {
-			r.bal.Report(member.Name, false, err.Error(), time.Now())
+		if werr := writeProxyV2(up, client); werr != nil {
+			r.bal.Report(member.Name, false, werr.Error(), time.Now())
 			return
 		}
 	}
 
-	r.bal.Report(member.Name, true, "", time.Now())
-	relay(client, up)
+	fromMember, fromClient := relay(client, up, r.cfg.IdleTimeout)
+	if fromMember > 0 {
+		// Bytes came back: this member genuinely carried the session.
+		r.bal.Report(member.Name, true, "", time.Now())
+		return
+	}
+	detail := "no bytes returned"
+	if fromClient == 0 {
+		detail = "member closed without data"
+	}
+	r.bal.Report(member.Name, false, detail, time.Now())
+}
+
+// memberOrder returns the members to try for one connection: the picked member
+// first, then the rest in configured order.
+//
+// Failing closed is not acceptable. When every member is demoted there is no
+// probe-driven rediscovery path, so a repaired location must stay reachable from
+// the data path.
+func (r *Runner) memberOrder(key string) []Member {
+	all := r.bal.Members()
+	picked, err := r.bal.Pick(key, time.Now())
+	if err != nil {
+		return all
+	}
+	out := make([]Member, 0, len(all))
+	out = append(out, picked)
+	for _, m := range all {
+		if m.Name != picked.Name {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func (r *Runner) dialMember(m Member) (net.Conn, error) {
@@ -249,22 +309,47 @@ func (r *Runner) dialMember(m Member) (net.Conn, error) {
 	return d.Dial("tcp", m.Addr)
 }
 
-// relay copies bytes both ways and honours TCP half-close, which Xray and the
-// panels on top of it rely on for graceful connection teardown.
-func relay(a, b net.Conn) {
-	done := make(chan struct{}, 2)
+// relay copies bytes both ways, honours TCP half-close, and reports how much
+// crossed in each direction so the caller can judge whether it worked.
+func relay(a, b net.Conn, linger time.Duration) (fromB, fromA int64) {
+	type res struct {
+		n   int64
+		toA bool
+	}
+	done := make(chan res, 2)
 	go func() {
-		_, _ = io.Copy(b, a)
+		n, _ := io.Copy(b, a)
 		closeWrite(b)
-		done <- struct{}{}
+		done <- res{n: n, toA: false}
 	}()
 	go func() {
-		_, _ = io.Copy(a, b)
+		n, _ := io.Copy(a, b)
 		closeWrite(a)
-		done <- struct{}{}
+		done <- res{n: n, toA: true}
 	}()
-	<-done
-	<-done
+	first := <-done
+	if first.toA {
+		fromB = first.n
+	} else {
+		fromA = first.n
+	}
+	// The peer may never close the other direction. Give it a bounded window
+	// instead of holding two sockets until TCP keepalive gives up.
+	if linger <= 0 {
+		linger = 30 * time.Second
+	}
+	if first.toA {
+		_ = b.SetReadDeadline(time.Now().Add(linger))
+	} else {
+		_ = a.SetReadDeadline(time.Now().Add(linger))
+	}
+	second := <-done
+	if second.toA {
+		fromB = second.n
+	} else {
+		fromA = second.n
+	}
+	return fromB, fromA
 }
 
 func closeWrite(c net.Conn) {
@@ -283,18 +368,18 @@ func stickyKey(c net.Conn) string {
 }
 
 // probeLoop actively checks every member so a standby can be demoted.
-func (r *Runner) probeLoop(ctx context.Context) {
+func (r *Runner) probeLoop() {
 	defer r.wg.Done()
 	t := time.NewTicker(r.cfg.ProbeEvery)
 	defer t.Stop()
 	for {
 		select {
-		case <-ctx.Done():
+		case <-r.ctx.Done():
 			return
 		case <-t.C:
 			var wg sync.WaitGroup
 			for _, m := range r.bal.Members() {
-				if ctx.Err() != nil {
+				if r.ctx.Err() != nil {
 					break
 				}
 				wg.Add(1)
@@ -310,12 +395,6 @@ func (r *Runner) probeLoop(ctx context.Context) {
 }
 
 // probe decides whether a member can carry traffic.
-//
-// A bare TCP connect is not enough: the member's local listener accepts even
-// when nothing behind it works. So the probe connects and then waits briefly for
-// the member to hang up without sending anything. A working backend waits for
-// the client to speak first (TLS, HTTP, Xray) and stays silent; a dead target
-// closes the stream promptly.
 func (r *Runner) probe(m Member) (bool, string) {
 	// The tunnel's own view comes first: no authenticated peer means nothing can
 	// traverse this member, whatever the local listener does.
@@ -355,14 +434,23 @@ func isTimeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
-// udpLoop relays datagrams per client address, keeping each flow on one member.
-func (r *Runner) udpLoop(ctx context.Context) {
+// udpFlow is one client's conversation with one member. Keeping a socket per
+// flow is what lets a multi-datagram exchange (QUIC, DTLS) survive, and it keeps
+// a reply-less datagram from stalling every other client.
+type udpFlow struct {
+	member string
+	conn   net.Conn
+	client net.Addr
+	last   atomic.Int64 // unix nanos
+}
+
+func (r *Runner) udpLoop() {
 	defer r.wg.Done()
 	buf := make([]byte, 65535)
 	for {
 		n, src, err := r.pc.ReadFrom(buf)
 		if err != nil {
-			if ctx.Err() != nil || r.isClosed() {
+			if r.ctx.Err() != nil || r.isClosed() {
 				return
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -370,51 +458,118 @@ func (r *Runner) udpLoop(ctx context.Context) {
 		}
 		pkt := make([]byte, n)
 		copy(pkt, buf[:n])
-		r.forwardUDP(ctx, src, pkt)
+		r.forwardUDP(src, pkt)
 	}
 }
 
-// forwardUDP sends one datagram to the member chosen for its client address.
+// forwardUDP hands one datagram to its client's flow, creating the flow on first
+// use.
 //
-// Each datagram opens a short-lived connected socket: that keeps the flow pinned
-// to a member without a session table, and replies are relayed back to the
-// client from the same socket. It is deliberately simple; a per-flow socket map
-// is the next step if UDP volume ever matters.
-func (r *Runner) forwardUDP(ctx context.Context, src net.Addr, pkt []byte) {
-	member, err := r.bal.Pick(stickyKeyAddr(src), time.Now())
-	if err != nil {
-		return
-	}
-	d := net.Dialer{Timeout: r.cfg.DialTimeout}
-	c, err := d.Dial("udp", member.Addr)
-	if err != nil {
-		r.bal.Report(member.Name, false, err.Error(), time.Now())
-		return
-	}
-	defer c.Close()
+// Health is deliberately not reported from here. UDP packets arrive from
+// unauthenticated clients, so two stray datagrams from a scanner must not demote
+// a member for TCP traffic; the probe and LinkProbe own health.
+func (r *Runner) forwardUDP(src net.Addr, pkt []byte) {
+	key := flowKey(src)
 
-	if _, err := c.Write(pkt); err != nil {
-		r.bal.Report(member.Name, false, err.Error(), time.Now())
-		return
-	}
-	_ = c.SetReadDeadline(time.Now().Add(r.cfg.IdleTimeout))
-	buf := make([]byte, 65535)
-	n, err := c.Read(buf)
-	if err != nil {
-		if !isTimeout(err) {
-			r.bal.Report(member.Name, false, err.Error(), time.Now())
+	r.flowsMu.Lock()
+	fl, ok := r.flows[key]
+	if !ok {
+		member, err := r.bal.Pick(key, time.Now())
+		if err != nil {
+			r.flowsMu.Unlock()
+			return
 		}
-		return
+		d := net.Dialer{Timeout: r.cfg.DialTimeout}
+		c, err := d.Dial("udp", member.Addr)
+		if err != nil {
+			r.flowsMu.Unlock()
+			return
+		}
+		fl = &udpFlow{member: member.Name, conn: c, client: src}
+		r.flows[key] = fl
+		r.wg.Add(1)
+		go r.drainUDPFlow(fl)
 	}
-	r.bal.Report(member.Name, true, "", time.Now())
-	if _, err := r.pc.WriteTo(buf[:n], src); err != nil {
-		r.cfg.Logf("group %s: udp reply to %s: %v", r.cfg.Name, src, err)
+	fl.last.Store(time.Now().UnixNano())
+	conn := fl.conn
+	r.flowsMu.Unlock()
+
+	_ = conn.SetWriteDeadline(time.Now().Add(r.cfg.DialTimeout))
+	if _, err := conn.Write(pkt); err != nil {
+		r.dropFlow(key)
 	}
 }
 
-func stickyKeyAddr(a net.Addr) string {
+// drainUDPFlow relays replies until the flow goes idle or the runner stops.
+func (r *Runner) drainUDPFlow(fl *udpFlow) {
+	defer r.wg.Done()
+	defer func() { _ = fl.conn.Close() }()
+	buf := make([]byte, 65535)
+	for {
+		if r.ctx.Err() != nil {
+			return
+		}
+		_ = fl.conn.SetReadDeadline(time.Now().Add(r.cfg.IdleTimeout))
+		n, err := fl.conn.Read(buf)
+		if err != nil {
+			return
+		}
+		if _, err := r.pc.WriteTo(buf[:n], fl.client); err != nil {
+			return
+		}
+	}
+}
+
+// reapFlows drops flows that have been idle beyond the timeout.
+func (r *Runner) reapFlows() {
+	defer r.wg.Done()
+	every := r.cfg.IdleTimeout / 2
+	if every < time.Second {
+		every = time.Second
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-r.ctx.Done():
+			return
+		case <-t.C:
+			cutoff := time.Now().Add(-r.cfg.IdleTimeout).UnixNano()
+			r.flowsMu.Lock()
+			for k, fl := range r.flows {
+				if fl.last.Load() < cutoff {
+					_ = fl.conn.Close()
+					delete(r.flows, k)
+				}
+			}
+			r.flowsMu.Unlock()
+		}
+	}
+}
+
+func (r *Runner) dropFlow(key string) {
+	r.flowsMu.Lock()
+	if fl, ok := r.flows[key]; ok {
+		_ = fl.conn.Close()
+		delete(r.flows, key)
+	}
+	r.flowsMu.Unlock()
+}
+
+func (r *Runner) closeFlows() {
+	r.flowsMu.Lock()
+	for k, fl := range r.flows {
+		_ = fl.conn.Close()
+		delete(r.flows, k)
+	}
+	r.flowsMu.Unlock()
+}
+
+// flowKey pins a datagram flow to one client socket, not just one address, so
+// two clients behind the same NAT keep separate exits.
+func flowKey(a net.Addr) string {
 	if ap, err := netip.ParseAddrPort(a.String()); err == nil {
-		return ap.Addr().String()
+		return ap.Addr().String() + "|" + strconv.Itoa(int(ap.Port()))
 	}
 	return a.String()
 }
@@ -496,7 +651,7 @@ func (r *Runner) Stats() Stats {
 	}
 }
 
-// ParseListen validates a listen address and defaults the host.
+// ParseListen validates a listen address.
 func ParseListen(s string) (string, error) {
 	if _, _, err := net.SplitHostPort(s); err != nil {
 		return "", fmt.Errorf("listen must be host:port, got %q", s)
