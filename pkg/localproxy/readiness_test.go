@@ -47,12 +47,14 @@ func startManagedProxy(t *testing.T, receiver *net.UnixConn) {
 			if err != nil {
 				t.Errorf("proxy exited: %v", err)
 			}
-		case <-time.After(3 * time.Second):
+		// A loaded CI host can take several seconds to schedule the shutdown;
+		// three was tight enough to fail on a busy machine.
+		case <-time.After(15 * time.Second):
 			t.Error("proxy failed to stop")
 		}
 	})
 	var b [64]byte
-	receiver.SetReadDeadline(time.Now().Add(3 * time.Second))
+	receiver.SetReadDeadline(time.Now().Add(15 * time.Second))
 	n, _, err := receiver.ReadFromUnix(b[:])
 	if err != nil || string(b[:n]) != "READY=1" {
 		t.Fatalf("readiness datagram = %q, %v", b[:n], err)

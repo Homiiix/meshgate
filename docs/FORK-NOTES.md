@@ -171,6 +171,12 @@ go run ./cmd/meshgate-local     # simulated tunnels; http://127.0.0.1:6969/<path
 Verified absent from the tree, not merely undocumented. Ranked roughly by
 value-per-risk. Deeper detail in [SUBSYSTEMS.md](SUBSYSTEMS.md).
 
+**Redundant groups — shipped**
+
+Multi-location redundancy is implemented: see [GROUPS.md](GROUPS.md) for the
+model, the policies, the three-signal health design, measured failover and
+recovery times, and the limitations stated plainly.
+
 **Operational safety — small, high value, low risk**
 
 1. **Health has no fixes, only advice.** `pkg/health` returns a `Fix` *string*
