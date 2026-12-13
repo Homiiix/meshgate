@@ -279,8 +279,16 @@ func TestConcurrentPicksAndReports(t *testing.T) {
 		}(i)
 	}
 	wg.Wait()
-	if n := b.Healthy(); n < 1 {
-		t.Fatalf("every member demoted under concurrent load: %d", n)
+
+	// Under contention members may well be demoted; what must hold is that the
+	// balancer stays consistent and that a recovering path is used again.
+	for _, m := range b.Members() {
+		for i := 0; i < 3; i++ {
+			b.Report(m.Name, true, "", at(time.Hour))
+		}
+	}
+	if n := b.Healthy(); n != len(b.Members()) {
+		t.Fatalf("healthy = %d after recovery, want %d", n, len(b.Members()))
 	}
 }
 

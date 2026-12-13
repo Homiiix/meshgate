@@ -2,11 +2,11 @@ package tunnel
 
 import (
 	"bytes"
-	"meshgate/pkg/streamtls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"meshgate/pkg/streamtls"
 	"os"
 	"strings"
 	"time"

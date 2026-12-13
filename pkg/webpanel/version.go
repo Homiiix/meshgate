@@ -21,7 +21,6 @@ func releaseAPIURL() string {
 	return "https://api.github.com/repos/" + version.RepoSlug + "/releases/latest"
 }
 
-
 type versionStatus struct {
 	Current         string    `json:"current"`
 	Latest          string    `json:"latest"`

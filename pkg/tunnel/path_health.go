@@ -1,11 +1,11 @@
 package tunnel
 
 import (
-	"meshgate/pkg/atomicfile"
-	"meshgate/pkg/catalog"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/catalog"
 	"net"
 	"os"
 	"path/filepath"
