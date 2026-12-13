@@ -103,6 +103,12 @@ func Start(ctx context.Context, cfg Config) (*Runner, error) {
 		return nil, err
 	}
 	r := &Runner{cfg: cfg, bal: bal}
+	if cfg.LinkProbe != nil {
+		for _, m := range bal.Members() {
+			up, _ := cfg.LinkProbe(m.Name)
+			bal.SetInitialHealth(m.Name, up)
+		}
+	}
 
 	ln, err := net.Listen("tcp", cfg.Listen)
 	if err != nil {

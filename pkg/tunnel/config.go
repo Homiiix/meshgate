@@ -243,6 +243,15 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		return fmt.Errorf("FakeTCP handshake and RST guard settings require faketcp")
 	}
 	noIface := tc.InterfaceLess()
+	tc.ForwardHost = strings.TrimSpace(tc.ForwardHost)
+	if tc.ForwardHost != "" {
+		if net.ParseIP(tc.ForwardHost) == nil {
+			return fmt.Errorf("forward bind address %q is not an IP address", tc.ForwardHost)
+		}
+		if !noIface {
+			return fmt.Errorf("a forward bind address requires a Layer-4 or zero-interface method")
+		}
+	}
 	if tc.SendRealClientIP && !noIface {
 		return fmt.Errorf("Send Real Client IP requires Layer-4 or zero-interface TCP forwarding")
 	}

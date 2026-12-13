@@ -37,6 +37,7 @@ type config struct {
 	carrier                bool
 	noInterface            bool
 	forwards, sni          string // layer-4 transports, zero-interface mode, and stealth-ws
+	forwardHost            string // forwarded-port bind address; 127.0.0.1 for a group member
 	sendRealClientIP       bool
 	streamTLS              bool
 	streamPin              string
@@ -187,6 +188,7 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 		carrier:     car,
 		noInterface: noInterface,
 		forwards:    env["FORWARDS"],
+		forwardHost: env["FORWARD_HOST"],
 		sni:         env["SNI"],
 	}
 	if cfg.dev == "" || (cfg.remoteIP == "" && !cfg.isPassive()) || (cfg.role != "iran" && cfg.role != "kharej") {

@@ -179,12 +179,15 @@ func TestLinkProbeIsNotCalledFromTheAcceptPath(t *testing.T) {
 			return true, ""
 		},
 	})
+	// Start seeds each member's initial state from LinkProbe once; after that,
+	// traffic must not touch it.
+	baseline := atomic.LoadInt64(&calls)
 	for i := 0; i < 5; i++ {
 		if err := roundTrip(t, r.Addr().String(), "x"); err != nil {
 			t.Fatalf("round trip %d: %v", i, err)
 		}
 	}
-	if n := atomic.LoadInt64(&calls); n != 0 {
-		t.Fatalf("LinkProbe ran %d times without probing enabled", n)
+	if n := atomic.LoadInt64(&calls); n != baseline {
+		t.Fatalf("LinkProbe ran %d times on the accept path", n-baseline)
 	}
 }

@@ -295,6 +295,10 @@ type TunnelConfig struct {
 	NoInterface      bool     `json:"no_interface,omitempty"` // run supported userspace transport with zero TUN interface
 	Profile          string   `json:"profile,omitempty"`      // performance profile: "auto", "eco", "turbo", or "hyper"
 	Ports            []string `json:"ports,omitempty"`        // forwarded on the iran side: "443" or "2053=8443"
+	// ForwardHost limits the forwarded-port listeners to one address. Empty
+	// binds every interface. A group member sets "127.0.0.1" so that only the
+	// group's port is reachable from outside and users cannot bypass it.
+	ForwardHost string `json:"forward_host,omitempty"`
 	// SNI is the TLS server name and WebSocket Host of the ws/wss transports;
 	// empty means the Iran IP.
 	SNI              string `json:"sni,omitempty"`
@@ -658,6 +662,8 @@ type Store struct {
 	ArchivedRx uint64         `json:"archived_rx,omitempty"`
 	ArchivedTx uint64         `json:"archived_tx,omitempty"`
 	Tunnels    []TunnelConfig `json:"tunnels"`
+	// Groups are redundant services served by several tunnels at once.
+	Groups []Group `json:"groups,omitempty"`
 }
 
 const (

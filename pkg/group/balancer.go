@@ -271,6 +271,23 @@ func hashKey(key string) uint64 {
 	return h.Sum64()
 }
 
+// SetInitialHealth seeds a member's state without going through the hysteresis.
+// The runtime uses it at startup to reflect whether a peer is already connected,
+// so a group does not briefly advertise dead locations as healthy.
+func (b *Balancer) SetInitialHealth(name string, up bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	st, found := b.byName[name]
+	if !found {
+		return
+	}
+	st.up = up
+	st.consecOK, st.consecFail = 0, 0
+	if !up {
+		st.lastErr = "no authenticated peer"
+	}
+}
+
 // Report records the outcome of using a member. A failure is recorded as an
 // error string for the panel; the important part is the success/failure signal
 // that drives the hysteresis.

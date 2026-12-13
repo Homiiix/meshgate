@@ -69,6 +69,7 @@ func Env(tc catalog.TunnelConfig) string {
 	}
 	put("PROFILE", LiveProfile(tc))
 	put("FORWARDS", strings.Join(tc.Ports, " "))
+	put("FORWARD_HOST", tc.ForwardHost)
 	if tc.FECMode != "" {
 		put("FEC_MODE", tc.FECMode)
 	}

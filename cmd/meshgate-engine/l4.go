@@ -64,6 +64,7 @@ func l4Config(cfg config, dir string) (l4.Config, error) {
 		Path:               cfg.path,
 		Token:              cfg.secret,
 		Forwards:           forwards,
+		ForwardHost:        cfg.forwardHost,
 		SNI:                cfg.sni,
 		LocalSocket:        filepath.Join(dir, "tg.sock"),
 		ProbeSocket:        filepath.Join(dir, "probe.sock"),

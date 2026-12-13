@@ -92,7 +92,11 @@ type Config struct {
 	Path     hostip.Path // Active underlay pair for multi-IP tunnels.
 	Token    string      // the tunnel's 64-hex secret
 	Forwards []Forward
-	SNI      string
+	// ForwardHost restricts the forwarded-port listeners to one address, e.g.
+	// "127.0.0.1" for a group member whose public entry is the group itself.
+	// Empty binds every interface, which is the standalone-tunnel behaviour.
+	ForwardHost string
+	SNI         string
 	// LocalSocket is the Unix socket path on Iran for Telegram relay streams.
 	LocalSocket string
 	// ProbeSocket is the Unix socket path for active tunnel echo/RTT probes.

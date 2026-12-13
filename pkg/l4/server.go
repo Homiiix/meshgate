@@ -323,6 +323,23 @@ func (s *server) run(ctx context.Context) error {
 }
 
 // TCP and UDP have independent port ownership and retry lifetimes.
+// forwardAddr is the TCP address a forwarded port binds. A group member sets
+// ForwardHost to loopback so the group's own port is the only public entry.
+func (c *Config) forwardAddr(port int) string {
+	if c.ForwardHost == "" {
+		return ":" + strconv.Itoa(port)
+	}
+	return net.JoinHostPort(c.ForwardHost, strconv.Itoa(port))
+}
+
+// forwardUDPAddr is the UDP counterpart of forwardAddr.
+func (c *Config) forwardUDPAddr(port int) *net.UDPAddr {
+	if c.ForwardHost == "" {
+		return &net.UDPAddr{Port: port}
+	}
+	return &net.UDPAddr{IP: net.ParseIP(c.ForwardHost), Port: port}
+}
+
 func (s *server) startForwardPort(ctx context.Context, f Forward, addCloser func(func())) {
 	bind := func(network string, listen func() error) {
 		err := listen()
@@ -347,7 +364,7 @@ func (s *server) startForwardPort(ctx context.Context, f Forward, addCloser func
 		}()
 	}
 	bind("TCP", func() error {
-		ln, err := net.Listen("tcp", ":"+strconv.Itoa(f.Listen))
+		ln, err := net.Listen("tcp", s.cfg.forwardAddr(f.Listen))
 		if err != nil {
 			return err
 		}
@@ -356,7 +373,7 @@ func (s *server) startForwardPort(ctx context.Context, f Forward, addCloser func
 		return nil
 	})
 	bind("UDP", func() error {
-		uc, err := net.ListenUDP("udp", &net.UDPAddr{Port: f.Listen})
+		uc, err := net.ListenUDP("udp", s.cfg.forwardUDPAddr(f.Listen))
 		if err != nil {
 			return err
 		}
