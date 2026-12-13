@@ -30,9 +30,11 @@ type Config struct {
 	// member carries no traffic, so without an active probe it can never be
 	// demoted. ProbeEvery of zero disables it.
 	//
-	// ProbeTimeout must comfortably exceed the member's own wait for a Kharej
-	// connection (pkg/l4 streamWait, 5s) or a dead chain looks like a healthy
-	// backend that simply has not spoken yet.
+	// ProbeTimeout is short on purpose. A healthy backend usually says nothing
+	// until the client speaks, so the probe waits only long enough to notice a
+	// hang-up; waiting out a long deadline made every healthy member look slow
+	// and pushed recovery into tens of seconds. Link death is not this probe's
+	// job — LinkProbe reports it directly.
 	ProbeEvery   time.Duration
 	ProbeTimeout time.Duration
 	DialTimeout  time.Duration
@@ -62,7 +64,7 @@ type Config struct {
 
 func (c *Config) fill() {
 	if c.ProbeTimeout <= 0 {
-		c.ProbeTimeout = 9 * time.Second
+		c.ProbeTimeout = 2 * time.Second
 	}
 	// An entirely unset Health takes the anti-flap defaults. A partially set one
 	// keeps what the caller chose, with New filling the thresholds.
@@ -290,13 +292,19 @@ func (r *Runner) probeLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			var wg sync.WaitGroup
 			for _, m := range r.bal.Members() {
 				if ctx.Err() != nil {
-					return
+					break
 				}
-				ok, detail := r.probe(m)
-				r.bal.Report(m.Name, ok, detail, time.Now())
+				wg.Add(1)
+				go func(m Member) {
+					defer wg.Done()
+					ok, detail := r.probe(m)
+					r.bal.Report(m.Name, ok, detail, time.Now())
+				}(m)
 			}
+			wg.Wait()
 		}
 	}
 }
@@ -304,11 +312,10 @@ func (r *Runner) probeLoop(ctx context.Context) {
 // probe decides whether a member can carry traffic.
 //
 // A bare TCP connect is not enough: the member's local listener accepts even
-// when the Kharej side of the tunnel is down, because that listener waits for a
-// carrier before failing. So the probe connects and then waits for the member to
-// hang up without sending anything. A working backend waits for the client to
-// speak first (TLS, HTTP, Xray) and stays open; a dead chain closes the stream
-// when its carrier wait expires.
+// when nothing behind it works. So the probe connects and then waits briefly for
+// the member to hang up without sending anything. A working backend waits for
+// the client to speak first (TLS, HTTP, Xray) and stays silent; a dead target
+// closes the stream promptly.
 func (r *Runner) probe(m Member) (bool, string) {
 	// The tunnel's own view comes first: no authenticated peer means nothing can
 	// traverse this member, whatever the local listener does.

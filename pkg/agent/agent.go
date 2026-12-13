@@ -212,6 +212,11 @@ func Run(ctx context.Context, storeDir string) {
 	}()
 	go tgrelay.ServeTunnels(ctx, func() []tgrelay.Tunnel { return relayTunnels(storeDir) })
 
+	// Groups bind their public port and steer traffic between member tunnels.
+	// They live here because they need the same view of tunnel health the
+	// failover monitor has.
+	go tunnel.NewGroupSupervisor(ctx, storeDir).Run(tunnel.DefaultGroupReconcile)
+
 	m := NewMonitor(storeDir)
 	defer m.paths.refresh(nil)
 	n := notify.New(storeDir, func(tc catalog.TunnelConfig) bool {

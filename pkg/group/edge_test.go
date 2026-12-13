@@ -88,19 +88,28 @@ func TestEdgeCloseWhileConnectionsInFlight(t *testing.T) {
 	defer stopA()
 	base := runtime.NumGoroutine()
 
-	r := startGroup(t, Config{
+	ctx, cancel := context.WithCancel(context.Background())
+	r, err := Start(ctx, Config{
 		Name: "edge-close", Listen: "127.0.0.1:0", Policy: PolicyFailover,
 		Members: []Member{{Name: "a", Addr: a}},
 	})
+	if err != nil {
+		cancel()
+		t.Fatalf("Start: %v", err)
+	}
 	addr := r.Addr().String()
 
 	const inflight = 8
 	conns := make([]net.Conn, 0, inflight)
-	defer func() {
+	// Cleanup closes the clients first, then the runner, so even a Close that
+	// waits for live relays can finish; a shutdown hang cannot wedge the suite.
+	t.Cleanup(func() {
 		for _, c := range conns {
 			_ = c.Close()
 		}
-	}()
+		cancel()
+		_ = r.Close()
+	})
 
 	for i := 0; i < inflight; i++ {
 		c, err := net.DialTimeout("tcp", addr, 2*time.Second)
@@ -123,8 +132,16 @@ func TestEdgeCloseWhileConnectionsInFlight(t *testing.T) {
 	}
 
 	// Every relay is now idle with an open client and an open member socket.
-	if err := r.Close(); err != nil {
-		t.Fatalf("Close with %d connections in flight: %v", inflight, err)
+	// Close must return, not block on the live relays.
+	closed := make(chan error, 1)
+	go func() { closed <- r.Close() }()
+	select {
+	case cerr := <-closed:
+		if cerr != nil {
+			t.Fatalf("Close with %d connections in flight: %v", inflight, cerr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("Close did not return within 3s with %d connections in flight", inflight)
 	}
 	// Close is idempotent even while relays are still winding down.
 	if err := r.Close(); err != nil {
@@ -389,11 +406,17 @@ func TestEdgeManyConcurrentClientsBalance(t *testing.T) {
 		t.Fatalf("concurrent client: %v", err)
 	}
 
-	// A two-member balance policy must actually use both exits.
+	// A two-member balance policy must actually use both exits, and every
+	// accepted connection must have been attributed to one of them.
+	total := uint64(0)
 	for _, st := range r.Stats().Members {
 		if st.Connections == 0 {
 			t.Fatalf("balance never selected member %q: %+v", st.Name, r.Stats().Members)
 		}
+		total += st.Connections
+	}
+	if want := uint64(clients * rounds); total != want {
+		t.Fatalf("balancer saw %d connections, want %d", total, want)
 	}
 }
 

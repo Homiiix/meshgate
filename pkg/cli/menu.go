@@ -26,8 +26,17 @@ import (
 	"meshgate/pkg/webpanel"
 )
 
-// StoreDir holds state.json and the per-tunnel env files.
-const StoreDir = "/etc/meshgate"
+// StoreDir holds state.json and the per-tunnel env files. MESHGATE_STORE
+// overrides it, which is how the local demo and the tests point the CLI at a
+// throwaway directory without touching a real install.
+var StoreDir = envOr("MESHGATE_STORE", "/etc/meshgate")
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
 
 func loadStore() (*catalog.Store, bool) {
 	st, err := catalog.LoadStore(StoreDir)

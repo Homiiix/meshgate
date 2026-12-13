@@ -51,6 +51,15 @@ func main() {
 	case "set-profile":
 		setProfileCommand(args)
 
+	case "group", "groups":
+		if len(args) > 0 && (args[0] == "serve" || args[0] == "run") {
+			groupServe(args[1:])
+			return
+		}
+		if err := cli.GroupCommand(args); err != nil {
+			log.Fatal(err)
+		}
+
 	case "apply-link":
 		if len(args) != 1 {
 			log.Fatal("usage: meshgate apply-link 'ctunnel://...'")
@@ -171,6 +180,8 @@ func main() {
   set-peer <name> <ip>         change peer IP (Iran IP on Kharej / Kharej IP on Iran) and restart
   set-peer -all <old> <new>    replace peer IP on every tunnel matching <old> and restart
   set-profile <name> <tier>    switch performance profile (auto | eco | turbo | hyper) and restart
+  group add|list|status|rm    redundant public port served by several tunnel members
+  group serve                 run the group listeners in the foreground (debugging)
   link <name>                  print the setup link for the other server
   apply-link 'ctunnel://...'   create and start the tunnel from a link
   conntest-server [ip]         iran side of the connection test: prints a link
@@ -186,6 +197,25 @@ func main() {
   version
 `)
 	}
+}
+
+// groupServe runs the group supervisor in the foreground. The agent service
+// hosts it in production; this makes a group testable on a workstation.
+func groupServe(args []string) {
+	fs := flag.NewFlagSet("group serve", flag.ExitOnError)
+	every := fs.Duration("interval", 10*time.Second, "how often to reconcile with the store")
+	ignoreLink := fs.Bool("debug-ignore-link", false, "debugging only: health ignores whether member tunnels have a peer")
+	_ = fs.Parse(args)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	sup := tunnel.NewGroupSupervisor(ctx, cli.StoreDir)
+	sup.IgnoreLinkProbe = *ignoreLink
+	if *ignoreLink {
+		log.Printf("warning: --debug-ignore-link is set; a dead location will look healthy")
+	}
+	log.Printf("group supervisor: store %s, reconcile every %s", cli.StoreDir, *every)
+	sup.Run(*every)
 }
 
 func tunnelCommand(cmd, name string) {

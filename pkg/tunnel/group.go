@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +25,10 @@ var GroupRunDir = "/run/meshgate"
 // DefaultGroupProbeEvery is the active probe interval when a group does not set
 // one. Long enough not to hammer the tunnels, short enough to notice death.
 const DefaultGroupProbeEvery = 15 * time.Second
+
+// DefaultGroupReconcile is how often the agent re-reads the store so a group
+// added from the CLI or the panel starts without restarting the agent.
+const DefaultGroupReconcile = 10 * time.Second
 
 // GroupStatusFile is where a group's live status is written.
 func GroupStatusFile(name string) string {
@@ -49,6 +54,14 @@ type GroupStatus struct {
 // signal that distinguishes "server unreachable" from "the local listener is
 // still accepting".
 func BuildGroupConfig(g catalog.Group) (group.Config, error) {
+	return BuildGroupConfigWith(g, false)
+}
+
+// BuildGroupConfigWith is BuildGroupConfig with the tunnel-health wiring made
+// optional. ignoreLinkProbe exists for debugging a group on a workstation where
+// the member tunnels are not running under systemd; production must not use it,
+// because without the peer check a dead location looks healthy.
+func BuildGroupConfigWith(g catalog.Group, ignoreLinkProbe bool) (group.Config, error) {
 	policy, ok := catalog.NormalizeGroupPolicy(g.Policy)
 	if !ok {
 		return group.Config{}, fmt.Errorf("group %q has an unknown policy %q", g.Name, g.Policy)
@@ -78,13 +91,15 @@ func BuildGroupConfig(g catalog.Group) (group.Config, error) {
 		Members:           members,
 		SendProxyProtocol: g.ProxyProtocol,
 		ProbeEvery:        probeEvery,
-		LinkProbe: func(name string) (bool, string) {
+		Logf:              log.Printf,
+	}
+	if !ignoreLinkProbe {
+		cfg.LinkProbe = func(name string) (bool, string) {
 			if L4Links(name) > 0 {
 				return true, ""
 			}
 			return false, "no authenticated peer"
-		},
-		Logf: log.Printf,
+		}
 	}
 	if g.IdleSeconds > 0 {
 		cfg.IdleTimeout = time.Duration(g.IdleSeconds) * time.Second
@@ -105,6 +120,10 @@ func createGroupWith(st *catalog.Store, g *catalog.Group, apply func(catalog.Tun
 	if err := catalog.NormalizeGroup(g, st.Tunnels, st.Groups); err != nil {
 		return err
 	}
+	// Write every member's new configuration and the group itself before
+	// restarting anything. A restart that fails must not leave the store holding
+	// half a group: the configuration is the durable part, and `meshgate up`
+	// finishes the job.
 	for _, m := range g.Members {
 		var tc catalog.TunnelConfig
 		var found bool
@@ -121,13 +140,30 @@ func createGroupWith(st *catalog.Store, g *catalog.Group, apply func(catalog.Tun
 		if err := Save(st, &updated); err != nil {
 			return err
 		}
-		if apply != nil {
-			if err := apply(updated); err != nil {
-				return fmt.Errorf("apply member tunnel %q: %w", m.Tunnel, err)
+	}
+	if err := st.UpsertGroup(*g); err != nil {
+		return err
+	}
+	if apply == nil {
+		return nil
+	}
+	var failed []string
+	for _, m := range g.Members {
+		for _, t := range st.Tunnels {
+			if t.Name != m.Tunnel {
+				continue
 			}
+			if err := apply(t); err != nil {
+				failed = append(failed, fmt.Sprintf("%s: %v", m.Tunnel, err))
+			}
+			break
 		}
 	}
-	return st.UpsertGroup(*g)
+	if len(failed) > 0 {
+		return fmt.Errorf("group %q saved, but %d member tunnel(s) did not restart: %s (run `meshgate up <name>` once the units are installed)",
+			g.Name, len(failed), strings.Join(failed, "; "))
+	}
+	return nil
 }
 
 // RemoveGroup drops a group and restores its member tunnels to a standalone
@@ -142,6 +178,7 @@ func removeGroupWith(st *catalog.Store, name string, apply func(catalog.TunnelCo
 	if !ok {
 		return fmt.Errorf("group %q not found", name)
 	}
+	var toApply []catalog.TunnelConfig
 	for _, m := range g.Members {
 		for _, t := range st.Tunnels {
 			if t.Name != m.Tunnel {
@@ -153,20 +190,29 @@ func removeGroupWith(st *catalog.Store, name string, apply func(catalog.TunnelCo
 			if err := Save(st, &restored); err != nil {
 				return err
 			}
-			if apply != nil {
-				if err := apply(restored); err != nil {
-					return fmt.Errorf("restore member tunnel %q: %w", m.Tunnel, err)
-				}
-			}
+			toApply = append(toApply, restored)
 			break
 		}
 	}
-	return st.DeleteGroup(name)
+	if err := st.DeleteGroup(name); err != nil {
+		return err
+	}
+	if apply != nil {
+		for _, tc := range toApply {
+			if err := apply(tc); err != nil {
+				return fmt.Errorf("group removed, but tunnel %q did not restart: %w", tc.Name, err)
+			}
+		}
+	}
+	return nil
 }
 
 // GroupSupervisor owns every running group listener in one process.
 type GroupSupervisor struct {
 	storeDir string
+
+	// IgnoreLinkProbe disables the peer-health input. Debugging only.
+	IgnoreLinkProbe bool
 
 	mu      sync.Mutex
 	runners map[string]*runningGroup
@@ -223,7 +269,7 @@ func (s *GroupSupervisor) Reload() error {
 			_ = rg.runner.Close()
 			delete(s.runners, name)
 		}
-		cfg, err := BuildGroupConfig(g)
+		cfg, err := BuildGroupConfigWith(g, s.IgnoreLinkProbe)
 		if err != nil {
 			log.Printf("group %s: %v", name, err)
 			s.publishError(g, err)
