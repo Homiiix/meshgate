@@ -449,7 +449,9 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		tc.QuotaStopped = false
 	}
 
-	if tc.Role != "iran" {
+	// Ports are forwarded on the Iran side. Add-on tools declare them on both
+	// ends (e.g. frpc lists its proxies), so Kharej keeps them from the link.
+	if tc.Role != "iran" && !m.Addon() {
 		tc.Ports = nil
 	}
 	if tc.BackupMethod = strings.TrimSpace(tc.BackupMethod); tc.BackupMethod != "" {

@@ -93,6 +93,7 @@ func (h *Hub) Handler() http.Handler {
 	_, _ = rand.Read(w.sessionKey)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/node", h.serveNode)
+	mux.HandleFunc("GET /v1/addons/{sha}", h.serveAddon)
 	mux.HandleFunc("GET /{$}", w.index)
 	mux.HandleFunc("POST /api/login", w.login)
 	mux.HandleFunc("POST /api/logout", w.auth(w.logout))

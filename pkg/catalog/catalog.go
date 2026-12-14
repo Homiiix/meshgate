@@ -37,6 +37,10 @@ const (
 	// encrypted anti-DPI DTLS 1.3, and fast NoDelay L4 KCP), available in both
 	// Direct and Reverse modes.
 	FamilyGaming Family = "Gaming"
+	// FamilyAddon tunnels are third-party tools (frp, rathole, hysteria2, …)
+	// run by meshgate-engine from a pinned, checksum-verified release
+	// (pkg/addon). They forward ports like Reverse-L4: no tunnel interface.
+	FamilyAddon Family = "Add-on"
 )
 
 // Performance profile tiers supported on every tunnel.
@@ -204,12 +208,20 @@ var Methods = []MethodSpec{
 	{ID: 47, Name: "game-fec", Title: "Gaming FEC (Packet-Loss Shield · 2+1 XOR-FEC + DSCP EF)", Summary: "Best for unstable or lossy links (2-15% packet loss). Recovers dropped packets in 0-RTT without retransmission ping spikes.", Family: FamilyGaming, Overhead: 65, NeedsPort: true, Userspace: true},
 	{ID: 48, Name: "game-dup", Title: "Gaming Dual-Send (Zero-Spike Redundant UDP + Dedup)", Summary: "Best for severe bursty packet loss. Duplicates small game packets (<=300B) and delivers the first arriving copy with zero FEC grouping wait.", Family: FamilyGaming, Overhead: 59, NeedsPort: true, Userspace: true},
 	{ID: 49, Name: "game-kcp", Title: "Gaming Fast-KCP L4 (NoDelay Port-Forward · No TUN)", Summary: "Best for Direct/Reverse game port forwarding without TUN interfaces on lossy paths. Tuned NoDelay KCP + fast UDP forwarding + DSCP EF.", Family: FamilyGaming, NeedsPort: true, Userspace: true},
+
+	// Add-ons: popular third-party tunnels, pinned by SHA-256 (pkg/addon).
+	{ID: 100, Name: "frp", Title: "frp (fast reverse proxy, TLS + token)", Summary: "Kharej dials Iran over TLS; Iran opens the forwarded TCP and UDP ports. Widely used, very stable.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 21, Name: "game-dtls", Title: "Gaming DTLS 1.3 (Encrypted Stealth UDP · Anti-DPI Low-Jitter)", Summary: "Best when plain game UDP is throttled by DPI. Real DTLS 1.3 ciphertext framing + AES-256-GCM + DSCP EF QoS with zero batching.", Family: FamilyGaming, Overhead: 66, NeedsPort: true, Userspace: true},
 }
 
 // L4 reports whether m is a layer-4 port-forwarding transport (no tunnel
 // interface or tunnel IP; forwarded ports served by the engine itself).
-func (m MethodSpec) L4() bool { return m.Family == FamilyReverseL4 || m.Name == "game-kcp" }
+func (m MethodSpec) L4() bool {
+	return m.Family == FamilyReverseL4 || m.Family == FamilyAddon || m.Name == "game-kcp"
+}
+
+// Addon reports whether m is run by a third-party tool (pkg/addon).
+func (m MethodSpec) Addon() bool { return m.Family == FamilyAddon }
 
 // StreamStealth reports whether m is a multi-stream TCP/WebSocket encrypted L3
 // Stealth tunnel (stealth-tcp or stealth-ws).

@@ -76,7 +76,7 @@ uses_fou() {
 # Layer-4 and zero-interface transports: meshgate-engine listens and forwards by
 # itself, with no network interface, routes or firewall rules here.
 is_l4() {
-    [[ "${NO_INTERFACE:-0}" == "1" ]] && return 0
+    [[ "${NO_INTERFACE:-0}" == "1" || "${ADDON:-0}" == "1" ]] && return 0
     case "${KIND}" in
         tcp|tcpmux|pck|ws|wsmux|wss|wssmux|udp|udpmux|game-kcp|quic-datagram) return 0 ;;
     esac

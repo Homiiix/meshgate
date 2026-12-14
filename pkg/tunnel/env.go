@@ -68,6 +68,9 @@ func Env(tc catalog.TunnelConfig) string {
 		put("SEND_REAL_CLIENT_IP", 1)
 	}
 	put("PROFILE", LiveProfile(tc))
+	if m, ok := catalog.LookupMethod(tc.Method); ok && m.Addon() {
+		put("ADDON", 1)
+	}
 	put("FORWARDS", strings.Join(tc.Ports, " "))
 	put("FORWARD_HOST", tc.ForwardHost)
 	if tc.FECMode != "" {

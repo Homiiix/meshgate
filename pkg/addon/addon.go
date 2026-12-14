@@ -1,0 +1,194 @@
+package addon
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+)
+
+// Topology says which server dials the other.
+const (
+	Reverse = "reverse" // Kharej dials Iran (Iran only needs an open port)
+	Direct  = "direct"  // Iran dials Kharej
+)
+
+// Forward is one user-facing port on Iran mapped to a port on Kharej.
+type Forward struct {
+	Listen int // port users connect to on the Iran server
+	Target int // port of the service on the Kharej server (ForwardHost)
+}
+
+// Side is everything a spec needs to render one end of a tunnel.
+type Side struct {
+	Tunnel      string // tunnel name (unique on this server)
+	Role        string // "iran" or "kharej"
+	LocalIP     string
+	RemoteIP    string
+	Port        int    // the tool's own control/data port (on whichever side listens)
+	Secret      string // 64 hex chars shared by both sides
+	Forwards    []Forward
+	ForwardHost string // where Kharej reaches the service; default 127.0.0.1
+	Dir         string // private directory for rendered config files
+}
+
+// Iran reports whether this side is the Iran server.
+func (s Side) Iran() bool { return s.Role == "iran" }
+
+// Plan is a rendered side: files (relative to Side.Dir) and the argv after the binary.
+type Plan struct {
+	Files map[string][]byte
+	Args  []string
+}
+
+// Spec describes one third-party tool.
+type Spec struct {
+	Name     string // MeshGate method name
+	Title    string
+	Version  string
+	License  string
+	Topology string
+	// Assets maps "GOOS/GOARCH" to the pinned release file. A key with a
+	// ":role" suffix ("linux/amd64:kharej") overrides it for that side, for
+	// tools that ship separate server and client binaries.
+	Assets map[string]Asset
+	Render func(Side) (Plan, error)
+}
+
+var registry = map[string]Spec{}
+
+// Register adds a spec; it panics on duplicates (programmer error).
+func Register(s Spec) {
+	if _, dup := registry[s.Name]; dup {
+		panic("addon: duplicate spec " + s.Name)
+	}
+	registry[s.Name] = s
+}
+
+// Lookup returns the spec for a method name.
+func Lookup(name string) (Spec, bool) { s, ok := registry[name]; return s, ok }
+
+// Names lists registered add-ons, sorted.
+func Names() []string {
+	out := make([]string, 0, len(registry))
+	for n := range registry {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// AssetFor returns the pinned asset for this machine and side.
+func (s Spec) AssetFor(goos, goarch, role string) (Asset, error) {
+	if a, ok := s.Assets[goos+"/"+goarch+":"+role]; ok {
+		return a, nil
+	}
+	a, ok := s.Assets[goos+"/"+goarch]
+	if !ok {
+		return Asset{}, fmt.Errorf("%s has no pinned build for %s/%s", s.Name, goos, goarch)
+	}
+	return a, nil
+}
+
+// ParseForwards reads the FORWARDS env value: "443 2053=8443".
+func ParseForwards(v string) ([]Forward, error) {
+	var out []Forward
+	for _, f := range strings.Fields(v) {
+		l, t, ok := strings.Cut(f, "=")
+		if !ok {
+			t = l
+		}
+		lp, err1 := strconv.Atoi(l)
+		tp, err2 := strconv.Atoi(t)
+		if err1 != nil || err2 != nil || lp < 1 || lp > 65535 || tp < 1 || tp > 65535 {
+			return nil, fmt.Errorf("bad forward %q", f)
+		}
+		out = append(out, Forward{Listen: lp, Target: tp})
+	}
+	return out, nil
+}
+
+// SideFromEnv builds a Side from a tunnel env file's values.
+func SideFromEnv(env map[string]string, dir string) (Side, error) {
+	port, _ := strconv.Atoi(env["PORT"])
+	fw, err := ParseForwards(env["FORWARDS"])
+	if err != nil {
+		return Side{}, err
+	}
+	s := Side{Tunnel: env["NAME"], Role: env["ROLE"], LocalIP: env["LOCAL_IP"], RemoteIP: env["REMOTE_IP"],
+		Port: port, Secret: env["SECRET"], Forwards: fw, ForwardHost: env["FORWARD_HOST"], Dir: dir}
+	if s.ForwardHost == "" {
+		s.ForwardHost = "127.0.0.1"
+	}
+	if s.Role != "iran" && s.Role != "kharej" {
+		return s, fmt.Errorf("bad role %q", s.Role)
+	}
+	if len(s.Secret) < 32 {
+		return s, errors.New("missing tunnel secret")
+	}
+	if s.Port < 1 || s.Port > 65535 {
+		return s, fmt.Errorf("bad port %d", s.Port)
+	}
+	return s, nil
+}
+
+// Prepared is a rendered add-on ready to exec.
+type Prepared struct {
+	Bin  string
+	Args []string
+	Dir  string
+}
+
+// Prepare renders the spec for env, writes its files (0600 in a 0700 dir) and
+// returns the verified binary and argv. It does not start anything.
+func Prepare(ctx context.Context, env map[string]string, baseDir string, fetchers []Fetcher) (Prepared, error) {
+	spec, ok := Lookup(env["KIND"])
+	if !ok {
+		return Prepared{}, fmt.Errorf("unknown add-on %q", env["KIND"])
+	}
+	dir := filepath.Join(baseDir, "run", filepath.Base(env["NAME"]))
+	side, err := SideFromEnv(env, dir)
+	if err != nil {
+		return Prepared{}, err
+	}
+	plan, err := spec.Render(side)
+	if err != nil {
+		return Prepared{}, fmt.Errorf("%s: %w", spec.Name, err)
+	}
+	a, err := spec.AssetFor(runtime.GOOS, runtime.GOARCH, side.Role)
+	if err != nil {
+		return Prepared{}, err
+	}
+	bin, err := Ensure(ctx, filepath.Join(baseDir, "bin"), a, fetchers)
+	if err != nil {
+		return Prepared{}, fmt.Errorf("%s %s: %w", spec.Name, spec.Version, err)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return Prepared{}, err
+	}
+	_ = os.Chmod(dir, 0o700)
+	for name, body := range plan.Files {
+		if name != filepath.Base(name) {
+			return Prepared{}, fmt.Errorf("%s: config file name %q must not contain a path", spec.Name, name)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
+			return Prepared{}, err
+		}
+	}
+	return Prepared{Bin: bin, Args: plan.Args, Dir: dir}, nil
+}
+
+// Exec replaces this process with the add-on so systemd supervises it directly.
+func (p Prepared) Exec() error {
+	if err := os.Chdir(p.Dir); err != nil {
+		return err
+	}
+	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + p.Dir}
+	return syscall.Exec(p.Bin, append([]string{filepath.Base(p.Bin)}, p.Args...), env)
+}

@@ -9,11 +9,15 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
+	"meshgate/pkg/addon"
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/tunnel"
 )
@@ -25,6 +29,8 @@ func main() {
 	kharejIP := flag.String("kharej", "192.0.2.2", "Kharej underlay address")
 	reverse := flag.Bool("reverse", false, "reverse (frp+) mode")
 	list := flag.Bool("list", false, "print every method that creates a tunnel interface, then exit")
+	ports := flag.String("ports", "", "forwarded ports for L4/add-on methods, e.g. \"2053=8443 443\"")
+	prefetch := flag.Bool("prefetch", false, "download and verify add-on binaries into each side's store (needs internet)")
 	flag.Parse()
 	if *list {
 		for _, m := range catalog.Methods {
@@ -51,7 +57,8 @@ func main() {
 	if err != nil {
 		fail(err)
 	}
-	tc := catalog.TunnelConfig{Name: "t1", Role: "iran", Method: m.Name, LocalIP: *iranIP, RemoteIP: *kharejIP, MTU: 1400, Reverse: *reverse}
+	tc := catalog.TunnelConfig{Name: "t1", Role: "iran", Method: m.Name, LocalIP: *iranIP, RemoteIP: *kharejIP, MTU: 1400, Reverse: *reverse,
+		Ports: strings.Fields(*ports)}
 	if err := tunnel.Save(ist, &tc); err != nil {
 		fail(fmt.Errorf("iran save: %w", err))
 	}
@@ -70,6 +77,18 @@ func main() {
 	}
 	if err := tunnel.Import(kst, &kc); err != nil {
 		fail(fmt.Errorf("kharej import: %w", err))
+	}
+	if *prefetch && m.Addon() {
+		for _, side := range []struct{ dir, role string }{{iranDir, "iran"}, {kharejDir, "kharej"}} {
+			spec, _ := addon.Lookup(m.Name)
+			a, err := spec.AssetFor(runtime.GOOS, runtime.GOARCH, side.role)
+			if err != nil {
+				fail(err)
+			}
+			if _, err := addon.Ensure(context.Background(), filepath.Join(side.dir, "addons", "bin"), a, nil); err != nil {
+				fail(fmt.Errorf("prefetch %s: %w", side.role, err))
+			}
+		}
 	}
 	engine := 0
 	if m.Userspace || ((tc.Reverse || tc.Carrier) && m.Name != "wireguard") {

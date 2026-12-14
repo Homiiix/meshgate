@@ -96,6 +96,11 @@ func main() {
 		log.Fatal("usage: meshgate-engine -config /etc/meshgate/tunnels/<name>.env")
 	}
 
+	// Add-on methods hand the process over to the pinned third-party tool.
+	if env, err := tunnel.ParseEnv(*cfgPath); err == nil && env["ADDON"] == "1" {
+		log.Fatal(runAddon(env, filepath.Dir(filepath.Dir(*cfgPath))))
+	}
+
 	overrides := make(map[string]string)
 	flag.Visit(func(f *flag.Flag) {
 		switch f.Name {

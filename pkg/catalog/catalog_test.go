@@ -69,8 +69,8 @@ func TestQUICSetupLinkRequiresProtectedEnvelope(t *testing.T) {
 }
 
 func TestLookupAllMethods(t *testing.T) {
-	if len(Methods) != 58 {
-		t.Fatalf("expected 58 methods, got %d", len(Methods))
+	if len(Methods) != 59 {
+		t.Fatalf("expected 59 methods, got %d", len(Methods))
 	}
 	ids := map[int]string{}
 	active, legacy, frp := 0, 0, 0
@@ -88,8 +88,8 @@ func TestLookupAllMethods(t *testing.T) {
 			frp++
 		}
 	}
-	if active != 58 || legacy != 0 {
-		t.Fatalf("active=%d legacy=%d, want 58 active and 0 legacy (all re-validated by tests/netns/kernel-matrix.sh)", active, legacy)
+	if active != 59 || legacy != 0 {
+		t.Fatalf("active=%d legacy=%d, want 59 active and 0 legacy (all re-validated by tests/netns/kernel-matrix.sh)", active, legacy)
 	}
 	if frp != 5 {
 		t.Fatalf("SupportsFRP count = %d, want 5 (xgre, xgre-ip, 6to4, ipip, gre)", frp)

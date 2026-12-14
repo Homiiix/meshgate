@@ -157,6 +157,12 @@ var methodMenu = []methodFamily{
 			{"Disguised UDP", "looks like QUIC, video calls (RTP/TURN), DNS, NTP, OpenVPN, GTP-U or IPsec NAT-T",
 				[]string{"quic-v1", "srtp-direct", "stun-turn", "dnscrypt-udp", "ntp-direct", "openvpn-dco", "gtp-u", "esp-udp"}},
 		}},
+	{catalog.FamilyAddon, "Add-ons (popular tools)",
+		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp",
+		"",
+		[]methodGroup{
+			{"Reverse port forward", "frp (Kharej dials Iran over TLS)", []string{"frp"}},
+		}},
 }
 
 // methodOpt is how a method is listed in the given mode.

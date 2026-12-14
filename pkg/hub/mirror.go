@@ -1,0 +1,79 @@
+package hub
+
+import (
+	"context"
+	"encoding/base64"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"sync"
+	"time"
+
+	"meshgate/pkg/addon"
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/control"
+)
+
+var shaRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// mirrorMu serializes upstream downloads so N nodes asking at once cost one fetch.
+var mirrorMu sync.Mutex
+
+// pinnedAsset finds a registered add-on asset with this hash. The mirror never
+// fetches anything that is not pinned in the binary.
+func pinnedAsset(sha string) (addon.Asset, bool) {
+	for _, n := range addon.Names() {
+		s, _ := addon.Lookup(n)
+		for _, a := range s.Assets {
+			if a.SHA256 == sha {
+				return a, true
+			}
+		}
+	}
+	return addon.Asset{}, false
+}
+
+// serveAddon streams a pinned add-on release file to an enrolled node.
+// Headers: X-MG-Node, X-MG-Time (unix), X-MG-Sig (base64 Ed25519).
+func (h *Hub) serveAddon(w http.ResponseWriter, r *http.Request) {
+	sha := r.PathValue("sha")
+	nodeID := r.Header.Get("X-MG-Node")
+	ts, _ := strconv.ParseInt(r.Header.Get("X-MG-Time"), 10, 64)
+	sig, _ := base64.StdEncoding.DecodeString(r.Header.Get("X-MG-Sig"))
+	n, ok := h.node(nodeID)
+	if !shaRe.MatchString(sha) || !ok || !control.VerifyFetch(n.PubKey, nodeID, sha, ts, sig, time.Now()) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	a, ok := pinnedAsset(sha)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	path := filepath.Join(h.opt.Dir, "addons", sha)
+	if _, err := os.Stat(path); err != nil {
+		mirrorMu.Lock()
+		if _, err := os.Stat(path); err != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+			raw, err := addon.Upstream(ctx, a)
+			cancel()
+			if err == nil {
+				raw, err = addon.Verify(a, raw)
+			}
+			if err == nil {
+				_ = os.MkdirAll(filepath.Dir(path), 0o700)
+				err = atomicfile.Write(path, raw, 0o600)
+			}
+			if err != nil {
+				mirrorMu.Unlock()
+				http.Error(w, "hub could not fetch this add-on: "+err.Error(), http.StatusBadGateway)
+				return
+			}
+		}
+		mirrorMu.Unlock()
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	http.ServeFile(w, r, path)
+}
