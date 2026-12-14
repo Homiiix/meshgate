@@ -44,12 +44,21 @@ func (h *Hub) AdminHandler() http.Handler {
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		enc := json.NewEncoder(w)
 		fl, _ := w.(http.Flusher)
+		j := &trialJob{req: req, started: time.Now()}
 		err := h.Trial(r.Context(), req, func(t TrialResult) {
+			j.results = append(j.results, t)
 			_ = enc.Encode(t)
 			if fl != nil {
 				fl.Flush()
 			}
 		})
+		// Keep the result for the dashboard's Testing page, like a dashboard run.
+		if iran, e1 := h.resolveNode(req.Iran); e1 == nil {
+			if kharej, e2 := h.resolveNode(req.Kharej); e2 == nil {
+				j.req.Iran, j.req.Kharej, j.finished = iran, kharej, time.Now()
+				h.saveLastTrial(viewOf(j))
+			}
+		}
 		if err != nil {
 			_ = enc.Encode(map[string]string{"error": err.Error()})
 		}
