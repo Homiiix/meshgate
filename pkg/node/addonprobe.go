@@ -168,28 +168,39 @@ func probeRounds(addr, network string) ([]float64, float64) {
 	defer c.Close()
 	var rtts []float64
 	msg, buf := make([]byte, 32), make([]byte, 64)
+	// One uncounted warm-up round: the first exchange through a tool also sets
+	// up its inner connection (Xray reverse, udp2raw handshake), so timing it
+	// would report setup time as loss. A dead TCP path fails here.
+	if !echoRound(c, network, msg, buf, 5*time.Second) && network == "tcp" {
+		return nil, 100
+	}
 	for i := 0; i < probeCount; i++ {
-		_, _ = rand.Read(msg)
 		start := time.Now()
-		_ = c.SetDeadline(start.Add(2 * time.Second))
-		if _, err := c.Write(msg); err != nil {
-			break
-		}
-		got := 0
-		for got < len(msg) {
-			n, err := c.Read(buf[got:])
-			got += n
-			if err != nil || network == "udp" {
-				break
-			}
-		}
-		if got >= len(msg) && bytes.Equal(buf[:len(msg)], msg) {
+		if echoRound(c, network, msg, buf, 2*time.Second) {
 			rtts = append(rtts, float64(time.Since(start).Microseconds())/1000)
 		} else if network == "tcp" {
 			break // a TCP stream that lost sync is useless for further rounds
 		}
 	}
 	return rtts, 100 * float64(probeCount-len(rtts)) / probeCount
+}
+
+// echoRound sends a random message and reports whether it came back intact.
+func echoRound(c net.Conn, network string, msg, buf []byte, limit time.Duration) bool {
+	_, _ = rand.Read(msg)
+	_ = c.SetDeadline(time.Now().Add(limit))
+	if _, err := c.Write(msg); err != nil {
+		return false
+	}
+	got := 0
+	for got < len(msg) {
+		n, err := c.Read(buf[got:])
+		got += n
+		if err != nil || network == "udp" {
+			break
+		}
+	}
+	return got >= len(msg) && bytes.Equal(buf[:len(msg)], msg)
 }
 
 // testAddon is the node half of an add-on tunnel test (see the file comment).
