@@ -381,7 +381,12 @@ func statusFor(tc catalog.TunnelConfig, state string) Status {
 		s.Service = "unknown"
 	}
 	eff := Effective(tc)
-	if eff.InterfaceLess() {
+	if m, ok := catalog.LookupMethod(eff.Method); ok && m.Family == catalog.FamilyAddon {
+		// Add-ons are port forwards with no interface or MeshGate-held
+		// connection to observe: running is the most the status can say
+		// (the end-to-end probe is in the node's Test).
+		s.LinkUp = s.Service == "active"
+	} else if eff.InterfaceLess() {
 		// No interface: the link is up while the servers hold a connection.
 		s.LinkUp = s.Service == "active" && L4Links(tc.Name) > 0
 	} else if ifc, err := net.InterfaceByName(Dev(tc.Name)); err == nil {

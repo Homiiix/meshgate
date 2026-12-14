@@ -67,7 +67,7 @@ func (e *TunnelExecutor) Create(tc catalog.TunnelConfig) (control.TunnelResult, 
 	}
 	res := control.TunnelResult{Name: tc.Name, Link: link, Started: true}
 	if err := tunnel.Apply(tc); err != nil {
-		res.Started, res.StartError = false, err.Error()
+		res.Started, res.StartError = false, startFailure(tc, err)
 	}
 	return res, nil
 }
@@ -97,7 +97,7 @@ func (e *TunnelExecutor) Import(p control.ImportPayload) (control.TunnelResult, 
 	}
 	res := control.TunnelResult{Name: tc.Name, Started: true}
 	if err := tunnel.Apply(tc); err != nil {
-		res.Started, res.StartError = false, err.Error()
+		res.Started, res.StartError = false, startFailure(tc, err)
 	}
 	return res, nil
 }
@@ -184,6 +184,9 @@ func (e *TunnelExecutor) Test(ctx context.Context, name string) (control.TestRes
 	}
 	res := control.TestResult{Name: name}
 	s := tunnel.GetStatus(tc)
+	if isAddon(tc) {
+		return testAddon(ctx, tc, s.Service), nil
+	}
 	if !s.Up() {
 		res.Detail = fmt.Sprintf("service %s, link up %v", s.Service, s.LinkUp)
 		return res, nil
