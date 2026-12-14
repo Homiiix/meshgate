@@ -41,11 +41,19 @@ func (h *Hub) AdminHandler() http.Handler {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
+		// Take the single-trial slot before answering, so a busy hub says 409.
+		if !h.trialRun.TryLock() {
+			writeErr(w, http.StatusConflict, errTrialRunning)
+			return
+		}
+		defer h.trialRun.Unlock()
+		h.trialWG.Add(1)
+		defer h.trialWG.Done()
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		enc := json.NewEncoder(w)
 		fl, _ := w.(http.Flusher)
 		j := &trialJob{req: req, started: time.Now()}
-		err := h.Trial(r.Context(), req, func(t TrialResult) {
+		err := h.runTrial(r.Context(), req, func(t TrialResult) {
 			j.results = append(j.results, t)
 			_ = enc.Encode(t)
 			if fl != nil {

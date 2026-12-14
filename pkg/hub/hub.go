@@ -153,7 +153,9 @@ type Hub struct {
 	handlers sync.WaitGroup       // live node connection handlers
 	closing  bool                 // set by Close (guarded by cmu)
 	tmu      sync.Mutex           // guards job
-	job      *trialJob            // the dashboard's current or last trial
+	trialRun sync.Mutex           // held while any trial (dashboard or CLI) runs
+	trialWG  sync.WaitGroup
+	job      *trialJob // the dashboard's current or last trial
 }
 
 func New(opt Options) (*Hub, error) {
@@ -200,7 +202,31 @@ func New(opt Options) (*Hub, error) {
 			p.State, p.LastError = StateDegraded, "hub restarted during deployment; deploy again"
 		}
 	}
+	// A "trial" pair is a test tunnel whose trial died with the hub. Rename it
+	// so new trials can run, and keep it visible: it may still run on the
+	// servers until the owner deletes it.
+	for _, p := range h.st.Pairs {
+		if p.Name == trialPairName {
+			p.Name = h.freeNameLocked("trial-old")
+			p.State, p.LastError = StateDegraded, "left over from an interrupted test; delete it"
+		}
+	}
 	return h, h.saveLocked()
+}
+
+// freeNameLocked returns base, or base2, base3... if taken. h.mu is held.
+func (h *Hub) freeNameLocked(base string) string {
+	name := base
+	for i := 2; ; i++ {
+		taken := false
+		for _, p := range h.st.Pairs {
+			taken = taken || p.Name == name
+		}
+		if !taken {
+			return name
+		}
+		name = fmt.Sprintf("%s%d", base, i)
+	}
 }
 
 func (h *Hub) statePath() string     { return filepath.Join(h.opt.Dir, "hub.json") }
@@ -457,7 +483,7 @@ func decodeResult[T any](r control.Report) (T, error) {
 // link to the Kharej server, then test from both sides. A failure rolls back
 // whatever this attempt created.
 func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
-	return h.deployWithin(ctx, id, defaultTestWindow)
+	return h.deployWithin(ctx, id, 0, defaultTestWindow)
 }
 
 // defaultTestWindow is how long a fresh tunnel may take to answer its probe.
@@ -465,7 +491,15 @@ const defaultTestWindow = 45 * time.Second
 
 // deployWithin is Deploy with its own probe window: ctx bounds the whole
 // install (downloads included), window only the wait for the tunnel to answer.
-func (h *Hub) deployWithin(ctx context.Context, id string, window time.Duration) (Pair, error) {
+func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
+	// install bounds teardown, create and import only; the probe gets its own
+	// window afterwards, so a slow install cannot eat the probe's time.
+	ictx := ctx
+	if install > 0 {
+		var cancel context.CancelFunc
+		ictx, cancel = context.WithTimeout(ctx, install)
+		defer cancel()
+	}
 	defer lockFor(&h.pairMu, id)()
 	p, ok := h.Pair(id)
 	if !ok {
@@ -495,7 +529,7 @@ func (h *Hub) deployWithin(ctx context.Context, id string, window time.Duration)
 	// the old generation (with the secret being retired) could keep running
 	// untracked next to the new one.
 	if p.IranTunnel != "" || p.KharejTunnel != "" {
-		if errs := h.teardown(ctx, p); len(errs) > 0 {
+		if errs := h.teardown(ictx, p); len(errs) > 0 {
 			return h.fail(id, fmt.Errorf("could not remove the previous tunnel, so nothing was redeployed: %w", errors.Join(errs...)))
 		}
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel = "", "" })
@@ -503,7 +537,7 @@ func (h *Hub) deployWithin(ctx context.Context, id string, window time.Duration)
 
 	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
 		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod}
-	r, err := h.Call(ctx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
+	r, err := h.Call(ictx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if err != nil {
 		return h.fail(id, fmt.Errorf("%s (iran): %w", iranN.Name, err))
 	}
@@ -513,14 +547,14 @@ func (h *Hub) deployWithin(ctx context.Context, id string, window time.Duration)
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
 
-	r, err = h.Call(ctx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
+	r, err = h.Call(ictx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
 	if err != nil {
-		h.rollback(ctx, id, p.Iran, created.Name, "", "")
+		h.rollback(ictx, id, p.Iran, created.Name, "", "")
 		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
 	}
 	imported, err := decodeResult[control.TunnelResult](r)
 	if err != nil {
-		h.rollback(ctx, id, p.Iran, created.Name, "", "")
+		h.rollback(ictx, id, p.Iran, created.Name, "", "")
 		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
@@ -715,6 +749,7 @@ func (h *Hub) StopPair(ctx context.Context, id string) (Pair, error) {
 // WebSockets are not closed by http.Server.Shutdown.
 func (h *Hub) Close() {
 	h.StopTrial()
+	h.waitTrial(70 * time.Second) // let the trial remove its test tunnel first
 	h.cmu.Lock()
 	h.closing = true
 	for id, c := range h.conns {

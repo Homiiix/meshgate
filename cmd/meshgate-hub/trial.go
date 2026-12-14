@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"meshgate/pkg/hub"
@@ -74,12 +73,7 @@ func trialCommand(dir string, req hub.TrialRequest) error {
 		}
 		fmt.Printf("%-14s %-6s %9s %5.0f%% %5.0fs  %s\n", r.Method, res, rtt, r.Loss, r.Seconds, detail)
 	}
-	sort.SliceStable(ok, func(i, j int) bool {
-		if ok[i].Loss != ok[j].Loss {
-			return ok[i].Loss < ok[j].Loss
-		}
-		return ok[i].RTTms < ok[j].RTTms
-	})
+	ok = hub.RankTrial(ok) // same order as the dashboard (loss, latency, name)
 	fmt.Printf("\n%d of %d methods worked.", len(ok), len(req.Methods))
 	if len(ok) > 0 {
 		fmt.Printf(" Best by loss, then latency: %s (%.1f ms)", ok[0].Method, ok[0].RTTms)

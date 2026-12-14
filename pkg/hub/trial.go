@@ -33,7 +33,28 @@ type TrialRequest struct {
 // Trial deploys, tests and removes each method in turn between two servers,
 // one at a time (all named "trial": tunnel names are capped at 10 chars), and reports each result through emit as soon as it is known.
 // It is the measurement half of picking the best method.
+// Only one trial runs per hub, whichever entry point started it.
 func (h *Hub) Trial(ctx context.Context, req TrialRequest, emit func(TrialResult)) error {
+	if !h.trialRun.TryLock() {
+		return errTrialRunning
+	}
+	defer h.trialRun.Unlock()
+	h.trialWG.Add(1)
+	defer h.trialWG.Done()
+	return h.runTrial(ctx, req, emit)
+}
+
+// waitTrial waits up to d for a running trial to finish its cleanup.
+func (h *Hub) waitTrial(d time.Duration) {
+	done := make(chan struct{})
+	go func() { h.trialWG.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(d):
+	}
+}
+
+func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialResult)) error {
 	iran, err := h.resolveNode(req.Iran)
 	if err != nil {
 		return err
@@ -52,16 +73,26 @@ func (h *Hub) Trial(ctx context.Context, req TrialRequest, emit func(TrialResult
 		}
 		start := time.Now()
 		r := TrialResult{Method: m}
-		p, err := h.PutPair(PairSpec{Name: "trial", Iran: iran, Kharej: kharej, Method: m, Ports: req.Ports})
+		// A test tunnel from an earlier, interrupted method in this process.
+		for _, old := range h.Pairs() {
+			if old.Name == trialPairName {
+				rctx, rcancel := context.WithTimeout(context.Background(), 60*time.Second)
+				err := h.RemovePair(rctx, old.ID)
+				rcancel()
+				if err != nil {
+					h.retireTrialPair(old.ID)
+					return fmt.Errorf("an earlier test tunnel could not be removed (%v); delete it on the Tunnels page", err)
+				}
+			}
+		}
+		p, err := h.PutPair(PairSpec{Name: trialPairName, Iran: iran, Kharej: kharej, Method: m, Ports: req.Ports})
 		if err != nil {
 			r.Error = err.Error()
 			r.Seconds = time.Since(start).Seconds()
 			emit(r)
 			continue
 		}
-		tctx, cancel := context.WithTimeout(ctx, trialInstallBudget+window)
-		got, derr := h.deployWithin(tctx, p.ID, window)
-		cancel()
+		got, derr := h.deployWithin(ctx, p.ID, trialInstallBudget, window)
 		switch {
 		case derr != nil:
 			r.Error = derr.Error()
@@ -77,11 +108,20 @@ func (h *Hub) Trial(ctx context.Context, req TrialRequest, emit func(TrialResult
 			}
 		}
 		rctx, rcancel := context.WithTimeout(context.Background(), 60*time.Second)
-		if err := h.ForceRemovePair(rctx, p.ID); err != nil {
-			r.Leftover = true
-			r.Error = strings.TrimSpace(r.Error + "; removal failed: " + err.Error())
-		}
+		// A real removal on both servers, not ForceRemovePair (which only
+		// forgets the pair in the hub when a server refuses).
+		rerr := h.RemovePair(rctx, p.ID)
 		rcancel()
+		if rerr != nil {
+			h.retireTrialPair(p.ID)
+			// Stop: the next method would reuse the name of a tunnel that may
+			// still run on a server, and the owner must see what is left.
+			r.OK, r.Leftover = false, true
+			r.Error = strings.TrimSpace(r.Error + "; could not remove the test tunnel: " + rerr.Error())
+			r.Seconds = time.Since(start).Seconds()
+			emit(r)
+			return fmt.Errorf("stopped: the test tunnel for %s could not be removed (%v); remove it on the Tunnels page", m, rerr)
+		}
 		r.Seconds = time.Since(start).Seconds()
 		emit(r)
 	}
@@ -91,6 +131,21 @@ func (h *Hub) Trial(ctx context.Context, req TrialRequest, emit func(TrialResult
 // trialInstallBudget bounds creating and starting one method on both servers,
 // including a first-time add-on download.
 const trialInstallBudget = 3 * time.Minute
+
+// retireTrialPair renames a test tunnel that could not be removed, so it stays
+// visible (it may still run on a server) without blocking the next trial.
+func (h *Hub) retireTrialPair(id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if p, ok := h.st.Pairs[id]; ok && p.Name == trialPairName {
+		p.Name = h.freeNameLocked("trial-old")
+		p.State, p.LastError = StateDegraded, "test tunnel that could not be removed; delete it"
+		_ = h.saveLocked()
+	}
+}
+
+// trialPairName names every test tunnel (tunnel names are capped at 10 chars).
+const trialPairName = "trial"
 
 func (h *Hub) resolveNode(s string) (string, error) {
 	var hits []string

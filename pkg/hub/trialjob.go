@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"time"
 
@@ -99,29 +100,37 @@ func (h *Hub) StartTrial(req TrialRequest) error {
 		return errors.New("pick two different servers")
 	}
 	req.Iran, req.Kharej = iran, kharej
-	h.tmu.Lock()
-	defer h.tmu.Unlock()
-	if h.job != nil && h.job.running {
+	if !h.trialRun.TryLock() { // shared with the CLI's Trial
 		return errTrialRunning
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(len(req.Methods))*(trialInstallBudget+time.Minute))
+	// Each phase is bounded (install, probe window, removal), so no overall deadline.
+	ctx, cancel := context.WithCancel(context.Background())
 	j := &trialJob{req: req, running: true, started: time.Now(), cancel: cancel}
+	h.tmu.Lock()
 	h.job = j
+	h.tmu.Unlock()
+	h.trialWG.Add(1)
 	go func() {
+		defer h.trialWG.Done()
+		defer h.trialRun.Unlock() // released only after the result is saved
 		defer cancel()
-		err := h.Trial(ctx, req, func(r TrialResult) {
+		err := h.runTrial(ctx, req, func(r TrialResult) {
 			h.tmu.Lock()
 			j.results = append(j.results, r)
 			h.tmu.Unlock()
 		})
 		h.tmu.Lock()
-		j.running, j.finished = false, time.Now()
+		j.finished = time.Now()
 		if err != nil {
 			j.err = err.Error()
 		}
 		snap := viewOf(j)
+		snap.Running = false
 		h.tmu.Unlock()
 		h.saveLastTrial(snap)
+		h.tmu.Lock()
+		j.running = false
+		h.tmu.Unlock()
 	}()
 	return nil
 }
@@ -167,8 +176,14 @@ func (h *Hub) saveLastTrial(v *TrialView) {
 	if h.st.LastTrials == nil {
 		h.st.LastTrials = map[string]*TrialView{}
 	}
-	h.st.LastTrials[trialKey(v.Iran, v.Kharej)] = v
-	_ = h.saveLocked()
+	k := trialKey(v.Iran, v.Kharej)
+	if old := h.st.LastTrials[k]; old != nil && old.Started.After(v.Started) {
+		return // a newer trial for this pair is already saved
+	}
+	h.st.LastTrials[k] = v
+	if err := h.saveLocked(); err != nil {
+		log.Printf("trial result kept in memory only: saving hub state failed: %v", err)
+	}
 }
 
 // viewOf builds the dashboard view; the caller holds h.tmu.
@@ -225,7 +240,7 @@ func recommend(ranked []TrialResult) *Recommendation {
 	pm, _ := catalog.LookupMethod(p.Method)
 	pa := catalog.AdviceFor(p.Method)
 	rec := &Recommendation{Primary: p.Method}
-	rec.Why = append(rec.Why, fmt.Sprintf("%s had the lowest loss and latency (%.0f%% loss, %.1f ms).", p.Method, p.Loss, p.RTTms))
+	rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first: lowest loss, then lowest latency (%.0f%% loss, %.1f ms).", p.Method, p.Loss, p.RTTms))
 	var pick *TrialResult
 	for i := range ranked[1:] {
 		r := &ranked[i+1]

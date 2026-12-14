@@ -165,6 +165,12 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 		}
 	}
 	isL4 := tc.InterfaceLess()
+	// Kernel tunnels share their 10.77.N addresses with the other end, so this
+	// side cannot quietly move to another subnet; refuse instead of colliding
+	// with an interface another tool owns on this host.
+	if !isL4 && tc.Index > 0 && tc.TunLocal4 == "" && hostSubnets()[tc.Index] {
+		return fmt.Errorf("10.77.%d.0/24 is already used on this server by another tunnel; recreate the tunnel on the Iran server so it picks another subnet", tc.Index)
+	}
 	if old, exists := st.Find(tc.Name); exists {
 		if old.RemoteIP == tc.RemoteIP {
 			// Kharej links omit forward rules, which are managed locally on Iran.
@@ -187,7 +193,9 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 				others = append(others, o)
 			}
 		}
-		indexTaken := false
+		// The host may already use this 10.77.N subnet (c-tunnel or another
+		// tool): treat that like a clash with one of MeshGate's own tunnels.
+		indexTaken := hostSubnets()[tc.Index]
 		for _, o := range others {
 			if o.Index == tc.Index {
 				indexTaken = true
