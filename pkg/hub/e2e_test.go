@@ -22,14 +22,15 @@ import (
 
 // fakeExec records what the hub asked a node to do.
 type fakeExec struct {
-	mu       sync.Mutex
-	role     string
-	created  []catalog.TunnelConfig
-	imported []catalog.TunnelConfig
-	sent     []string // Token as the hub sent it (before the node fills one)
-	removed  []string
-	running  map[string]bool
-	failNext string
+	mu        sync.Mutex
+	role      string
+	created   []catalog.TunnelConfig
+	imported  []catalog.TunnelConfig
+	sent      []string // Token as the hub sent it (before the node fills one)
+	removed   []string
+	removeErr error
+	running   map[string]bool
+	failNext  string
 }
 
 func newExec(role string) *fakeExec { return &fakeExec{role: role, running: map[string]bool{}} }
@@ -68,7 +69,11 @@ func (f *fakeExec) Stop(name string) error  { f.set(name, false); return nil }
 func (f *fakeExec) Remove(name string) error {
 	f.mu.Lock()
 	f.removed = append(f.removed, name)
+	err := f.removeErr
 	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	f.set(name, false)
 	return nil
 }

@@ -33,6 +33,9 @@ func renderUdp2raw(s Side) (Plan, error) {
 	if s.Port+len(s.Forwards)-1 > 65535 {
 		return Plan{}, fmt.Errorf("udp2raw uses ports %d..%d; pick a lower tunnel port", s.Port, s.Port+len(s.Forwards)-1)
 	}
+	if err := forwardsOutside(s, "udp2raw", s.Port, s.Port+len(s.Forwards)-1); err != nil {
+		return Plan{}, err
+	}
 	files := map[string][]byte{}
 	var procs [][]string
 	var raw []int

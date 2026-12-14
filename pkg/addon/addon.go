@@ -225,6 +225,16 @@ func Prepare(ctx context.Context, env map[string]string, baseDir string, fetcher
 	return Prepared{Bin: bin, Args: plan.Args, Env: plan.Env, More: plan.More, RawTCP: plan.RawTCP, Tunnel: side.Tunnel, Dir: dir}, nil
 }
 
+// RemoveRun deletes a tunnel's rendered add-on directory (configs and keys
+// derived from its secret). Missing is fine; names that are not plain tunnel
+// names are refused rather than joined into a path.
+func RemoveRun(baseDir, tunnel string) error {
+	if !nameRe.MatchString(tunnel) {
+		return fmt.Errorf("bad tunnel name %q", tunnel)
+	}
+	return os.RemoveAll(filepath.Join(baseDir, "run", tunnel))
+}
+
 // Exec replaces this process with the add-on so systemd supervises it directly.
 func (p Prepared) Exec() error {
 	if err := os.Chdir(p.Dir); err != nil {

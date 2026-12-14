@@ -468,9 +468,14 @@ func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
 	if _, err := h.updatePair(id, func(q *Pair) { q.State, q.LastError, q.Revision = StateDeploying, "", q.Revision+1 }); err != nil {
 		return Pair{}, err
 	}
-	// Redeploy: tear down the previous incarnation first (best effort).
+	// Redeploy: tear down the previous incarnation first. This is also the
+	// key-rotation path, so a failed removal must stop the deploy: otherwise
+	// the old generation (with the secret being retired) could keep running
+	// untracked next to the new one.
 	if p.IranTunnel != "" || p.KharejTunnel != "" {
-		h.teardown(ctx, p)
+		if errs := h.teardown(ctx, p); len(errs) > 0 {
+			return h.fail(id, fmt.Errorf("could not remove the previous tunnel, so nothing was redeployed: %w", errors.Join(errs...)))
+		}
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel = "", "" })
 	}
 

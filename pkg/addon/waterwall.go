@@ -37,10 +37,13 @@ func renderWaterwall(s Side) (Plan, error) {
 	if s.Port+2*len(s.Forwards)-1 > 65535 {
 		return Plan{}, fmt.Errorf("waterwall uses ports %d..%d; pick a lower tunnel port", s.Port, s.Port+2*len(s.Forwards)-1)
 	}
+	if err := forwardsOutside(s, "waterwall", s.Port, s.Port+2*len(s.Forwards)-1); err != nil {
+		return Plan{}, err
+	}
 	// WaterWall caps the KDF password at 32 bytes: use a 32-hex-char derived key.
 	enc := map[string]any{"algorithm": "chacha20-poly1305", "password": hex.EncodeToString(derive(s.Secret, "waterwall/key")[:16]),
 		"salt": hex.EncodeToString(derive(s.Secret, "waterwall/salt")[:16])}
-	rev := map[string]any{"reverse-secret-length": 64, "reverse-secret": hex.EncodeToString(derive(s.Secret, "waterwall/reverse")[:24])}
+	rev := map[string]any{"reverse-secret-length": 64, "reverse-secret": hex.EncodeToString(derive(s.Secret, "waterwall/reverse")[:32])}
 	cli := map[string]any{"minimum-unused": 8}
 	for k, v := range rev {
 		cli[k] = v

@@ -16,6 +16,20 @@ func needForwards(s Side, tool string) error {
 	return nil
 }
 
+// forwardsOutside refuses forwarded ports inside the range a tool reserves for
+// its own links (two listeners on one port would fail at start, far from the cause).
+func forwardsOutside(s Side, tool string, lo, hi int) error {
+	if !s.Iran() {
+		return nil // only Iran listens on forwarded ports
+	}
+	for _, f := range s.Forwards {
+		if f.Listen >= lo && f.Listen <= hi {
+			return fmt.Errorf("forwarded port %d is inside %d..%d, which %s reserves for its own links; pick another tunnel port or forward", f.Listen, lo, hi, tool)
+		}
+	}
+	return nil
+}
+
 func init() {
 	// rathole (Apache-2.0). Reverse; Noise NK transport with keys from the secret.
 	// Upstream publishes no checksums: pinned to the assets downloaded 2026-12-14.

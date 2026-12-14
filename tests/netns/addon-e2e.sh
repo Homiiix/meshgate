@@ -20,7 +20,7 @@ if [[ "${MG_ADDON_INNER:-}" != 1 ]]; then
     "$genpair" -method "$method" -dir "$work" -ports "2053=8443" "${sni[@]}" -prefetch >/dev/null || exit 1
     # Network sysctls are per-namespace, but fs.*, vm.* and kernel.* are not:
     # a tool that tunes those changes the host. Snapshot before and after.
-    host_sysctls() { sysctl -a 2>/dev/null | grep -E '^(fs|vm|kernel)\.' | grep -vE 'random|fs\.quota|_count|inode-|dentry-|file-nr|ns_last_pid|stat_interval|nr_|perf_event|sched_|numa|pty\.nr|uptime|tainted'; sysctl net.ipv4.tcp_congestion_control; }
+    host_sysctls() { sysctl -a 2>/dev/null | grep -E '^(fs|vm|kernel)\.' | grep -vE 'random|fs\.quota|_count|inode-|dentry-|file-nr|ns_last_pid|stat_interval|nr_|perf_event|sched_|numa|pty\.nr|uptime'; sysctl net.ipv4.tcp_congestion_control vm.nr_hugepages vm.nr_overcommit_hugepages; }
     before="$(host_sysctls)"
     MG_ADDON_INNER=1 MG_WORK="$work" MESHGATE_TEST_NETNS=1 \
         unshare --net --mount --propagation private bash "$self" "$engine" "$genpair" "$method" "$protos"

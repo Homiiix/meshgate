@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"path/filepath"
 	"strings"
 	"sync"
 
+	"meshgate/pkg/addon"
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
 	"meshgate/pkg/hostip"
@@ -143,7 +145,12 @@ func (e *TunnelExecutor) Remove(name string) error {
 		}
 		return err
 	}
-	return tunnel.Remove(st, name)
+	if err := tunnel.Remove(st, name); err != nil {
+		return err
+	}
+	// Drop the add-on's rendered configs too: they hold keys derived from the
+	// removed tunnel's secret (rotation must leave nothing behind).
+	return addon.RemoveRun(filepath.Join(e.StoreDir, "addons"), name)
 }
 
 func (e *TunnelExecutor) Status(name string) ([]control.TunnelStatus, error) {
