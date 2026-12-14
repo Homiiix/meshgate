@@ -148,6 +148,8 @@ type Hub struct {
 	sessions map[string]time.Time // dashboard session token -> expiry (memory only)
 	handlers sync.WaitGroup       // live node connection handlers
 	closing  bool                 // set by Close (guarded by cmu)
+	tmu      sync.Mutex           // guards job
+	job      *trialJob            // the dashboard's current or last trial
 }
 
 func New(opt Options) (*Hub, error) {
@@ -444,6 +446,15 @@ func decodeResult[T any](r control.Report) (T, error) {
 // link to the Kharej server, then test from both sides. A failure rolls back
 // whatever this attempt created.
 func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
+	return h.deployWithin(ctx, id, defaultTestWindow)
+}
+
+// defaultTestWindow is how long a fresh tunnel may take to answer its probe.
+const defaultTestWindow = 45 * time.Second
+
+// deployWithin is Deploy with its own probe window: ctx bounds the whole
+// install (downloads included), window only the wait for the tunnel to answer.
+func (h *Hub) deployWithin(ctx context.Context, id string, window time.Duration) (Pair, error) {
 	defer lockFor(&h.pairMu, id)()
 	p, ok := h.Pair(id)
 	if !ok {
@@ -506,7 +517,7 @@ func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
 		msg := strings.TrimSpace(created.StartError + " " + imported.StartError)
 		return h.fail(id, fmt.Errorf("saved on both servers but not started: %s", msg))
 	}
-	return h.test(ctx, id)
+	return h.testWithin(ctx, id, window)
 }
 
 // StateStopped is a pair the owner stopped; tests do not overwrite it.
@@ -517,10 +528,10 @@ const StateStopped = "stopped"
 // a Deploy, Stop or Remove of the same pair.
 func (h *Hub) Test(ctx context.Context, id string) (Pair, error) {
 	defer lockFor(&h.pairMu, id)()
-	return h.test(ctx, id)
+	return h.testWithin(ctx, id, defaultTestWindow)
 }
 
-func (h *Hub) test(ctx context.Context, id string) (Pair, error) {
+func (h *Hub) testWithin(ctx context.Context, id string, window time.Duration) (Pair, error) {
 	p, ok := h.Pair(id)
 	if !ok {
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
@@ -533,7 +544,10 @@ func (h *Hub) test(ctx context.Context, id string) (Pair, error) {
 	}
 	var it, kt control.TestResult
 	var lastErr error
-	deadline := time.Now().Add(45 * time.Second)
+	deadline := time.Now().Add(window)
+	// Probe calls share the window, so a hung probe cannot stretch it.
+	ctx, cancel := context.WithTimeout(ctx, window+2*time.Second)
+	defer cancel()
 	for attempt := 0; ; attempt++ {
 		lastErr = nil
 		if r, err := h.Call(ctx, p.Iran, id, control.ActTest, control.NamePayload{Name: p.IranTunnel}); err != nil {
@@ -689,6 +703,7 @@ func (h *Hub) StopPair(ctx context.Context, id string) (Pair, error) {
 // for their handlers to finish saving state. Call it on shutdown: hijacked
 // WebSockets are not closed by http.Server.Shutdown.
 func (h *Hub) Close() {
+	h.StopTrial()
 	h.cmu.Lock()
 	h.closing = true
 	for id, c := range h.conns {

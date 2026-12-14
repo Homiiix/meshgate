@@ -107,6 +107,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /api/pairs", w.auth(w.createPair))
 	mux.HandleFunc("POST /api/pairs/{id}/{action}", w.auth(w.pairAction))
 	mux.HandleFunc("DELETE /api/pairs/{id}", w.auth(w.deletePair))
+	mux.HandleFunc("POST /api/trial", w.auth(w.startTrial))
+	mux.HandleFunc("POST /api/trial/stop", w.auth(w.stopTrial))
 	return securityHeaders(mux)
 }
 
@@ -302,6 +304,7 @@ func (s *web) state(w http.ResponseWriter, r *http.Request) {
 		"nodes":   s.h.Nodes(),
 		"pairs":   s.h.Pairs(),
 		"methods": methodViews(),
+		"trial":   s.h.TrialStatus(),
 		"csrf":    s.csrfFor(sess),
 	})
 }
@@ -349,6 +352,30 @@ func (s *web) background(f func(ctx context.Context)) {
 		defer cancel()
 		f(ctx)
 	}()
+}
+
+// startTrial begins "find best method" between two servers; the UI follows
+// it through /api/state.
+func (s *web) startTrial(w http.ResponseWriter, r *http.Request) {
+	var req TrialRequest
+	if err := decode(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.h.StartTrial(req); err != nil {
+		code := http.StatusBadRequest
+		if errors.Is(err, errTrialRunning) {
+			code = http.StatusConflict
+		}
+		writeErr(w, code, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+func (s *web) stopTrial(w http.ResponseWriter, r *http.Request) {
+	s.h.StopTrial()
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *web) createPair(w http.ResponseWriter, r *http.Request) {

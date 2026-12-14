@@ -62,8 +62,12 @@ pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10
         <label>Forward ports (Iran)<input id="fPorts" placeholder="443, 2053=8443"></label>
         <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
       </div>
-      <div class="row"><button id="create">Create, deploy &amp; test</button><button class="g" id="cancel">Cancel</button></div>
+      <div class="row"><button id="create">Create, deploy &amp; test</button><button class="g" id="findBest" title="Try the common methods between these two servers (about 15 s each) and rank them">Find best method</button><button class="g" id="cancel">Cancel</button></div>
       <div id="formErr" class="err"></div>
+    </div>
+    <div id="trial" class="hide" style="margin:12px 0">
+      <div class="row" style="align-items:center"><b id="trialHead"></b><span class="sp" style="flex:1"></span><button class="g" id="trialStop">Stop</button><button class="g" id="trialClose">Close</button></div>
+      <table><thead><tr><th>Method</th><th>Result</th><th>Latency</th><th>Loss</th><th></th></tr></thead><tbody id="trialRows"></tbody></table>
     </div>
     <table><thead><tr><th>Tunnel</th><th>Servers</th><th>Method</th><th>State</th><th>Latency</th><th></th></tr></thead><tbody id="pairs"></tbody></table>
   </section>
@@ -87,13 +91,27 @@ function render(){
   $("nodes").innerHTML=S.nodes.map(n=>`<tr><td><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</td>
    <td><input value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td class="mut small">${esc(n.software||"")}</td>
    <td><button class="g" data-delnode="${esc(n.id)}">Remove</button></td></tr>`).join("")||`<tr><td colspan=4 class="mut">No servers yet. Click “Add server”.</td></tr>`;
-  $("pairs").innerHTML=S.pairs.map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${t.rtt_ms.toFixed(1)} ms`:"–",busy=p.state==="deploying";
+  $("pairs").innerHTML=S.pairs.filter(p=>!(p.name==="trial"&&S.trial&&S.trial.running)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${t.rtt_ms.toFixed(1)} ms`:"–",busy=p.state==="deploying";
    return `<tr><td><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
    <td>${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td>${esc(p.method)}<div class="mut small">${esc(p.profile)}</div></td>
    <td><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.last_error)}</div>`:""}</td><td>${rtt}</td>
    <td><div class="row"><button class="g" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
    <button class="g" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
    ||`<tr><td colspan=6 class="mut">No tunnels yet.</td></tr>`;
+  renderTrial();
+}
+let trialHidden=false;
+function renderTrial(){const t=S.trial;$("trial").classList.toggle("hide",!t||trialHidden);if(!t)return;
+  const done=t.results.length;
+  $("trialHead").textContent=t.running?`Finding best method: ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${done}/${t.total}${t.current?` · trying ${t.current}…`:""}`
+    :`Best method for ${nodeName(t.iran)} → ${nodeName(t.kharej)}: ${t.best||"none worked"} (${t.results.filter(r=>r.ok).length}/${done} worked)${t.error?" · "+t.error:""}`;
+  $("trialStop").classList.toggle("hide",!t.running);
+  const rows=[...t.results].sort((a,b)=>(b.ok-a.ok)||(a.loss_pct-b.loss_pct)||(a.rtt_ms-b.rtt_ms));
+  $("trialRows").innerHTML=rows.map(r=>`<tr><td><b>${esc(r.method)}</b>${r.method===t.best?' <span class="b healthy">best</span>':""}</td>
+   <td>${r.ok?'<span class="b healthy">works</span>':`<span class="b failed">failed</span><div class="err">${esc((r.error||"").slice(0,140))}</div>`}</td>
+   <td>${r.ok?r.rtt_ms.toFixed(1)+" ms":"–"}</td><td>${r.ok?r.loss_pct.toFixed(0)+"%":"–"}</td>
+   <td>${r.ok&&!t.running?`<button class="g" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`).join("")
+   ||`<tr><td colspan=5 class="mut">Starting…</td></tr>`;
 }
 function fillForm(){
   const opts=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("");
@@ -111,11 +129,17 @@ $("copyJoin").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("
 $("closeJoin").onclick=()=>$("joinBox").classList.add("hide");
 $("newT").onclick=()=>{fillForm();$("form").classList.remove("hide");$("fName").focus()};
 $("cancel").onclick=()=>$("form").classList.add("hide");
+$("findBest").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts").value.split(/[\s,]+/).filter(Boolean);
+  try{await api("POST","/api/trial",{iran:$("fIran").value,kharej:$("fKharej").value,ports});trialHidden=false;load()}catch(e){$("formErr").textContent=e.message}};
+$("trialStop").onclick=async()=>{await api("POST","/api/trial/stop").catch(e=>alert(e.message));load()};
+$("trialClose").onclick=()=>{trialHidden=true;renderTrial()};
 $("create").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts").value.split(/[\s,]+/).filter(Boolean);
   try{await api("POST","/api/pairs",{name:$("fName").value,iran:$("fIran").value,kharej:$("fKharej").value,method:$("fMethod").value,ports,profile:$("fProfile").value});
   $("form").classList.add("hide");load()}catch(e){$("formErr").textContent=e.message}};
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
-  try{if(b.dataset.act){await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);load()}
+  try{if(b.dataset.use){const t=S.trial;if($("form").classList.contains("hide"))fillForm();$("form").classList.remove("hide");
+      $("fIran").value=t.iran;$("fKharej").value=t.kharej;$("fMethod").value=b.dataset.use;$("fName").focus();return}
+  if(b.dataset.act){await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);load()}
   else if(b.dataset.del){if(!confirm("Delete this tunnel on both servers?"))return;
     try{await api("DELETE",`/api/pairs/${b.dataset.del}`)}catch(err){if(confirm(err.message+"\n\nForget it in the hub anyway?"))await api("DELETE",`/api/pairs/${b.dataset.del}?force=1`)}load()}
   else if(b.dataset.delnode){if(confirm("Remove this server from the hub?")){await api("DELETE",`/api/nodes/${b.dataset.delnode}`);load()}}}

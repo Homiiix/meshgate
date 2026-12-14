@@ -34,5 +34,25 @@ func (h *Hub) AdminHandler() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
+	// Trial streams one JSON line per method as each finishes.
+	mux.HandleFunc("POST /trial", func(w http.ResponseWriter, r *http.Request) {
+		var req TrialRequest
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/x-ndjson")
+		enc := json.NewEncoder(w)
+		fl, _ := w.(http.Flusher)
+		err := h.Trial(r.Context(), req, func(t TrialResult) {
+			_ = enc.Encode(t)
+			if fl != nil {
+				fl.Flush()
+			}
+		})
+		if err != nil {
+			_ = enc.Encode(map[string]string{"error": err.Error()})
+		}
+	})
 	return mux
 }

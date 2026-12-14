@@ -36,6 +36,11 @@ func main() {
 	dir := fs.String("dir", envOr("MESHGATE_HUB_DIR", "/etc/meshgate-hub"), "state directory")
 	listen := fs.String("listen", ":8443", "HTTPS listen address for the dashboard and nodes")
 	public := fs.String("public", "", "address nodes dial (IP or host[:port]); default: detected public IPv4 + listen port")
+	tIran := fs.String("iran", "", "trial: Iran server (name, address or id)")
+	tKharej := fs.String("kharej", "", "trial: Kharej server (name, address or id)")
+	tMethods := fs.String("methods", "", "trial: comma-separated methods")
+	tPorts := fs.String("ports", "", "trial: comma-separated forwarded ports (optional)")
+	tPer := fs.Int("per", 15, "trial: seconds a running tunnel gets to answer (installing is not counted)")
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `Usage: meshgate-hub [command] [flags]
 
@@ -43,6 +48,8 @@ Commands:
   (none)     run the hub
   passwd     set the dashboard password
   join       print a one-time command that joins a server to this hub
+  trial      deploy, test and remove each method between two servers:
+             meshgate-hub trial -iran NAME -kharej NAME -methods gre,wireguard,rathole
   version
 
 Flags:
@@ -62,6 +69,11 @@ Flags:
 	switch cmd {
 	case "version":
 		fmt.Println("meshgate-hub", version.Version)
+		return
+	case "trial":
+		if err := trialCommand(*dir, hub.TrialRequest{Iran: *tIran, Kharej: *tKharej, Methods: splitList(*tMethods), Ports: splitList(*tPorts), PerTry: *tPer}); err != nil {
+			log.Fatal(err)
+		}
 		return
 	case "join", "passwd":
 		// Prefer the running hub so its in-memory state stays authoritative.
