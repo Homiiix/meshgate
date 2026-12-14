@@ -59,6 +59,12 @@ const maxReason = 240
 // something actionable.
 func startFailure(tc catalog.TunnelConfig, err error, since time.Time) string {
 	msg := err.Error()
+	// An add-on runs as a child of the engine and writes into the same log
+	// stream, so no filter can tell its output from ours, and tools print
+	// credentials on config errors. Point at the log instead of quoting it.
+	if isAddon(tc) {
+		return msg + " (details: journalctl -u " + tunnel.Unit(tc) + ")"
+	}
 	lines := journalTail(tunnel.Unit(tc), since)
 	for _, mark := range failureMarkers {
 		for i := len(lines) - 1; i >= 0; i-- {
@@ -68,12 +74,6 @@ func startFailure(tc catalog.TunnelConfig, err error, since time.Time) string {
 			}
 			text := strings.TrimSpace(l.Msg)
 			low := strings.ToLower(text)
-			// An add-on is exec'd by the engine and inherits its log stream, so
-			// its own output is also tagged meshgate-engine: for add-ons quote
-			// only MeshGate's add-on messages.
-			if isAddon(tc) && !strings.Contains(low, "add-on") {
-				continue
-			}
 			j := strings.Index(low, mark)
 			if j < 0 || len(low) != len(text) { // case-folding changed offsets: skip rather than mis-slice
 				continue

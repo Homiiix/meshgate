@@ -170,7 +170,7 @@ func Import(st *catalog.Store, tc *catalog.TunnelConfig) error {
 	// with an interface another tool owns on this host. Real links always carry
 	// TunLocal4, so the subnet is read from it; this tunnel's own interface
 	// (a redeploy) does not count.
-	if n := subnetIndex(tc.TunLocal4, tc.Index); !isL4 && n > 0 && hostSubnets()[n] && !ownSubnets(tc.Name)[n] {
+	if n := subnetIndex(tc.TunLocal4, tc.Index); !isL4 && n > 0 && subnetTakenByOthers(tc.Name, n) {
 		return fmt.Errorf("10.77.%d.0/24 is already used on this server by another interface (not this tunnel); free that interface or delete and recreate this tunnel so it gets another subnet", n)
 	}
 	if old, exists := st.Find(tc.Name); exists {

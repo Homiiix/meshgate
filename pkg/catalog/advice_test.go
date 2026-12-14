@@ -52,6 +52,13 @@ func TestExplainFailure(t *testing.T) {
 	if _, a := ExplainFailure("wireguard", "x; rm -rf / is not installed"); strings.Contains(a, "rm") {
 		t.Fatalf("%q", a)
 	}
+	// apt operand syntax: a trailing '-' would remove the package.
+	if _, a := ExplainFailure("wireguard", "openssh-server- is not installed"); strings.Contains(a, "openssh-server-") {
+		t.Fatalf("%q", a)
+	}
+	if _, a := ExplainFailure("wireguard", "wireguard-tools is not installed"); !strings.HasSuffix(a, "install -y wireguard-tools") {
+		t.Fatalf("%q", a)
+	}
 	// A non-local target is not an occupied port.
 	if r, _ := ExplainFailure("rathole", "target 192.0.2.9 is not local; the far end cannot be verified"); !strings.Contains(r, "another machine") {
 		t.Fatalf("%q", r)

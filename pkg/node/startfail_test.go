@@ -56,15 +56,14 @@ func TestStartFailureShowsTheReasonLoggedByThisAttempt(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 
-	// An add-on inherits the engine's log stream: only MeshGate's own add-on
-	// messages are quoted for add-on tunnels.
+	// An add-on writes into the engine's log stream: for add-on tunnels no log
+	// text is quoted at all (Forge: plaintext credentials), only a pointer.
 	xr := catalog.TunnelConfig{Name: "t", Method: "xray"}
-	set(journalLine{At: after, Ident: "meshgate-engine", Msg: "Failed to start: invalid user id 0b9e-uuid"}, sysd)
-	if got := startFailure(xr, errors.New("boom"), start); got != "boom" {
-		t.Fatalf("add-on's own output quoted: %q", got)
-	}
-	set(journalLine{At: after, Ident: "meshgate-engine", Msg: "error: add-on xray: no pinned build for linux/mips"}, sysd)
-	if got := startFailure(xr, errors.New("boom"), start); !strings.Contains(got, "no pinned build") {
-		t.Fatalf("got %q", got)
+	for _, m := range []string{"Failed to start: invalid user id 0b9e-uuid", "error: invalid credential s3cr3t for add-on transport"} {
+		set(journalLine{At: after, Ident: "meshgate-engine", Msg: m}, sysd)
+		got := startFailure(xr, errors.New("boom"), start)
+		if strings.Contains(got, "0b9e") || strings.Contains(got, "s3cr3t") || !strings.Contains(got, "journalctl -u") {
+			t.Fatalf("add-on log quoted: %q", got)
+		}
 	}
 }

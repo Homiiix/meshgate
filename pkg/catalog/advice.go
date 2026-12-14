@@ -92,9 +92,10 @@ func BackupCompatible(primary, backup string) bool {
 	return pm.L4() == bm.L4()
 }
 
-// aptName is a plausible Debian package name; anything else is not echoed
-// into a copy-paste command.
-var aptName = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]{1,62}$`)
+// aptName is a plausible Debian package name that apt treats as "install":
+// it must end in a letter or digit (a trailing '-' means remove, '+' install,
+// both apt operand syntax). Anything else is not echoed into a command.
+var aptName = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]{0,61}[a-z0-9]$`)
 
 // ExplainFailure turns a raw deploy/test error into a plain reason and a next
 // step. Unknown errors are returned as they are.

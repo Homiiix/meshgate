@@ -7,28 +7,23 @@ import (
 
 // hostSubnets returns the N of every 10.77.N.0/24 assigned to an interface on
 // this host, by MeshGate or anything else. A variable so tests can stub it.
-var hostSubnets = func() map[int]bool { return subnetsOn(func(string) bool { return true }) }
-
-// ownSubnets returns the 10.77.N subnets on this tunnel's own interfaces
-// (Dev(name) and its "-r"/".N" companions), so redeploying a running tunnel
-// does not see its own subnet as taken.
-var ownSubnets = func(name string) map[int]bool {
-	own := Dev(name)
-	return subnetsOn(func(ifc string) bool {
-		return ifc == own || strings.HasPrefix(ifc, own+"-") || strings.HasPrefix(ifc, own+".")
-	})
+var hostSubnets = func() map[int]bool {
+	out := map[int]bool{}
+	for n := range subnetOwners() {
+		out[n] = true
+	}
+	return out
 }
 
-func subnetsOn(match func(ifc string) bool) map[int]bool {
-	out := map[int]bool{}
+// subnetOwners maps each 10.77.N in use on this host to the interfaces that
+// carry it. A variable so tests can stub it.
+var subnetOwners = func() map[int][]string {
+	out := map[int][]string{}
 	ifs, err := net.Interfaces()
 	if err != nil {
 		return out
 	}
 	for _, ifc := range ifs {
-		if !match(ifc.Name) {
-			continue
-		}
 		addrs, err := ifc.Addrs()
 		if err != nil {
 			continue
@@ -36,12 +31,38 @@ func subnetsOn(match func(ifc string) bool) map[int]bool {
 		for _, a := range addrs {
 			if ipn, ok := a.(*net.IPNet); ok {
 				if ip := ipn.IP.To4(); ip != nil && ip[0] == 10 && ip[1] == 77 {
-					out[int(ip[2])] = true
+					out[int(ip[2])] = append(out[int(ip[2])], ifc.Name)
 				}
 			}
 		}
 	}
 	return out
+}
+
+// ownInterface reports whether ifc belongs to tunnel name (Dev(name) or its
+// "-r"/".N" companions).
+func ownInterface(name, ifc string) bool {
+	own := Dev(name)
+	return ifc == own || strings.HasPrefix(ifc, own+"-") || strings.HasPrefix(ifc, own+".")
+}
+
+// subnetTakenByOthers reports whether 10.77.n is used on this host by any
+// interface other than tunnel name's own: a redeploy reuses its own subnet,
+// but a foreign interface on it blocks even when the own one is there too.
+func subnetTakenByOthers(name string, n int) bool {
+	if !hostSubnets()[n] {
+		return false
+	}
+	owners := subnetOwners()[n]
+	if len(owners) == 0 {
+		return true // in use, owner unknown: assume someone else
+	}
+	for _, o := range owners {
+		if !ownInterface(name, o) {
+			return true
+		}
+	}
+	return false
 }
 
 // subnetIndex is the N a kernel tunnel will use: from its 10.77.N address

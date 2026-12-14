@@ -653,24 +653,33 @@ func (h *Hub) fail(id string, err error) (Pair, error) {
 	return p, err
 }
 
-// rollback removes what a failed deploy may have left, best effort. It runs on
-// its own bounded context: the deploy's context has often just expired, which
-// is exactly when something may be left behind.
+// rollback removes what a failed deploy may have left, best effort. Each
+// server gets its own bounded context, and both run at once, so a slow or
+// vanished server cannot use up the other's time. The deploy's context has
+// often just expired, which is exactly when something may be left behind.
+// A removal that fails stays recorded on the pair, so a later remove retries.
 func (h *Hub) rollback(pairID, iranNode, iranTunnel, kharejNode, kharejTunnel string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	if iranTunnel != "" {
-		_, _ = h.Call(ctx, iranNode, pairID, control.ActRemove, control.NamePayload{Name: iranTunnel})
+	remove := func(node, name string) bool {
+		if name == "" {
+			return true
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		_, err := h.Call(ctx, node, pairID, control.ActRemove, control.NamePayload{Name: name})
+		return err == nil
 	}
-	if kharejTunnel != "" {
-		_, _ = h.Call(ctx, kharejNode, pairID, control.ActRemove, control.NamePayload{Name: kharejTunnel})
-	}
+	var wg sync.WaitGroup
+	var iranOK, kharejOK bool
+	wg.Add(2)
+	go func() { defer wg.Done(); iranOK = remove(iranNode, iranTunnel) }()
+	go func() { defer wg.Done(); kharejOK = remove(kharejNode, kharejTunnel) }()
+	wg.Wait()
 	_, _ = h.updatePair(pairID, func(q *Pair) {
 		if iranTunnel != "" {
-			q.IranTunnel = ""
+			q.IranTunnel = map[bool]string{true: "", false: iranTunnel}[iranOK]
 		}
 		if kharejTunnel != "" {
-			q.KharejTunnel = ""
+			q.KharejTunnel = map[bool]string{true: "", false: kharejTunnel}[kharejOK]
 		}
 	})
 }

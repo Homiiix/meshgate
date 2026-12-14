@@ -1,6 +1,11 @@
 package tunnel
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"meshgate/pkg/catalog"
+)
 
 func TestSubnetIndexPrefersTheLinkAddress(t *testing.T) {
 	for _, c := range []struct {
@@ -14,19 +19,33 @@ func TestSubnetIndexPrefersTheLinkAddress(t *testing.T) {
 	}
 }
 
-// Redeploying a running kernel tunnel: its own interface holds the subnet,
-// which must not count as taken.
-func TestOwnInterfaceDoesNotBlockRedeploy(t *testing.T) {
-	oh, oo := hostSubnets, ownSubnets
-	t.Cleanup(func() { hostSubnets, ownSubnets = oh, oo })
-	hostSubnets = func() map[int]bool { return map[int]bool{5: true} }
-	ownSubnets = func(name string) map[int]bool { return map[int]bool{5: name == "mine"} }
-	n := subnetIndex("10.77.5.2", 5)
-	blocked := func(name string) bool { return hostSubnets()[n] && !ownSubnets(name)[n] }
-	if blocked("mine") {
-		t.Fatal("own interface blocked the redeploy")
-	}
-	if !blocked("other") {
-		t.Fatal("foreign interface not detected")
+// Import itself, with the host's subnet owners stubbed: the tunnel's own
+// interface alone does not block (redeploy); a foreign interface does, even
+// when the own interface also carries the subnet.
+func TestImportSubnetGuardOwnVersusForeignInterfaces(t *testing.T) {
+	for _, c := range []struct {
+		owners  func(own string) []string
+		refused bool
+	}{
+		{func(own string) []string { return []string{own} }, false},
+		{func(own string) []string { return []string{own, "eth1"} }, true},
+		{func(string) []string { return []string{"ct-old"} }, true},
+	} {
+		kh := kernelLink(t, 5)
+		// Import names the Kharej side's tunnel; its own interface uses that name.
+		owners := c.owners(Dev(SanitizeName(MirrorName(kh.Name, kh.Role))))
+		stubHostSubnets(t, map[int]bool{5: true})
+		orig := subnetOwners
+		subnetOwners = func() map[int][]string { return map[int][]string{5: owners} }
+		st, err := catalog.LoadStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = Import(st, &kh)
+		subnetOwners = orig
+		refused := err != nil && strings.Contains(err.Error(), "already used on this server")
+		if refused != c.refused {
+			t.Fatalf("owners %v: err=%v, want refused=%v", owners, err, c.refused)
+		}
 	}
 }
