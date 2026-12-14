@@ -8,3 +8,10 @@ func SetTrialInstallBudget(d time.Duration) (restore func()) {
 	trialInstallBudget = d
 	return func() { trialInstallBudget = old }
 }
+
+// SetRollbackBudget shortens each server's rollback deadline for a test.
+func SetRollbackBudget(d time.Duration) (restore func()) {
+	old := rollbackBudget
+	rollbackBudget = d
+	return func() { rollbackBudget = old }
+}

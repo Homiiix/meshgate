@@ -653,6 +653,9 @@ func (h *Hub) fail(id string, err error) (Pair, error) {
 	return p, err
 }
 
+// rollbackBudget bounds each server's rollback removal (a variable for tests).
+var rollbackBudget = 60 * time.Second
+
 // rollback removes what a failed deploy may have left, best effort. Each
 // server gets its own bounded context, and both run at once, so a slow or
 // vanished server cannot use up the other's time. The deploy's context has
@@ -663,7 +666,7 @@ func (h *Hub) rollback(pairID, iranNode, iranTunnel, kharejNode, kharejTunnel st
 		if name == "" {
 			return true
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), rollbackBudget)
 		defer cancel()
 		_, err := h.Call(ctx, node, pairID, control.ActRemove, control.NamePayload{Name: name})
 		return err == nil
