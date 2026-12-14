@@ -20,7 +20,7 @@ var journalTail = func(unit string, since time.Time) string {
 // failureMarkers find the line that explains a failed start, most specific
 // first. Lines from systemd itself ("Failed with result", "Failed to start")
 // only repeat the generic error and are skipped.
-var failureMarkers = []string{"error:", "fatal", "address already in use", "permission denied", "no such file", "failed to", "cannot "}
+var failureMarkers = []string{"error:", "rtnetlink answers", "fatal", "address already in use", "permission denied", "no such file", "failed to", "cannot "}
 
 // startFailure turns systemd's generic "Job ... failed" into the reason the
 // helper or engine logged during this start attempt (e.g. "wireguard-tools is

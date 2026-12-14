@@ -42,4 +42,8 @@ func TestExplainFailure(t *testing.T) {
 	if r, a := ExplainFailure("rathole", "no answer from the far end through port 40080 yet (tcp and udp)"); !strings.Contains(r, "did not get through") || a == "" {
 		t.Fatalf("%q %q", r, a)
 	}
+	// Seen live: a second keyless GRE between the same servers.
+	if r, _ := ExplainFailure("gre", "saved on both servers but not started: RTNETLINK answers: File exists (systemctl restart meshgate@trial.service: Job failed)"); !strings.Contains(r, "already runs between these two servers") {
+		t.Fatalf("%q", r)
+	}
 }

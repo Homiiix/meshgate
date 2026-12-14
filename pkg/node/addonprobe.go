@@ -221,8 +221,13 @@ func probeRounds(ctx context.Context, addr, network string, key []byte) ([]float
 	msg, buf := make([]byte, probeMsgLen), make([]byte, 512)
 	// One uncounted warm-up round: the first exchange through a tool also sets
 	// up its inner connection (Xray reverse, udp2raw handshake), so timing it
-	// would report setup time as loss. A dead TCP path fails here.
-	if !probeRound(c, network, key, msg, buf, 5*time.Second) && network == "tcp" {
+	// would report setup time as loss. A dead TCP path fails here. UDP gets a
+	// few tries: datagrams sent before a tool's handshake finishes are dropped.
+	warm := probeRound(c, network, key, msg, buf, 5*time.Second)
+	for try := 0; !warm && network == "udp" && try < 3 && ctx.Err() == nil; try++ {
+		warm = probeRound(c, network, key, msg, buf, 3*time.Second)
+	}
+	if !warm && network == "tcp" {
 		return nil, 100
 	}
 	for i := 0; i < probeCount && ctx.Err() == nil; i++ {

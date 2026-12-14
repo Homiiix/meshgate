@@ -34,6 +34,14 @@ func TestStartFailureShowsTheReasonLoggedByThisAttempt(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 
+	// Kernel refusals (RTNETLINK) are reported as they are.
+	journalTail = func(string, time.Time) string {
+		return "RTNETLINK answers: File exists\nmeshgate@t.service: Failed with result 'exit-code'.\n"
+	}
+	if got := startFailure(catalog.TunnelConfig{Name: "t", Method: "gre"}, errors.New("boom"), start); !strings.Contains(got, "File exists") {
+		t.Fatalf("got %q", got)
+	}
+
 	// Only systemd's own lines: keep the original error.
 	journalTail = func(string, time.Time) string { return "Failed to start meshgate@t.service - x.\n" }
 	if got := startFailure(catalog.TunnelConfig{Name: "t", Method: "gre"}, errors.New("boom"), start); got != "boom" {
