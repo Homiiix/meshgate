@@ -197,6 +197,8 @@ ipsec_down() {
     local mark=()
     if [[ "${KIND}" == vti || "${KIND}" == vti6 ]]; then
         # VTI states and policies carry the interface mark; delete needs it too.
+        # mark 0 would match unmarked 0.0.0.0/0 policies that are not ours.
+        [[ "${GRE_KEY}" =~ ^[1-9][0-9]*$ ]] || { echo "vti teardown: refusing mark '${GRE_KEY}'" >&2; return 0; }
         mark=(mark "${GRE_KEY}")
         ip xfrm policy delete dir out src "$(any_net)" dst "$(any_net)" "${mark[@]}" 2>/dev/null || true
         ip xfrm policy delete dir in src "$(any_net)" dst "$(any_net)" "${mark[@]}" 2>/dev/null || true
@@ -215,10 +217,14 @@ any_net() { echo "0.0.0.0/0"; }
 # server's other traffic is never touched.
 vti_up() {
     local ktype="$1"
+    [[ "${GRE_KEY}" =~ ^[1-9][0-9]*$ ]] || die "vti needs a non-zero key (GRE_KEY), got '${GRE_KEY}'"
     ipsec_down
     modload ip_vti ip6_vti xfrm_interface
     ip link add name "${DEV}" type "${ktype}" local "${LOCAL_IP}" remote "${REMOTE_IP}" ikey "${GRE_KEY}" okey "${GRE_KEY}"
     sysctl -qw "net.ipv4.conf.${DEV}.disable_policy=1" 2>/dev/null || true
+    # af-unspec: vti6 carries IPv4 inside IPv6 outer addresses, so the SA must
+    # not be tied to one family. The mark (GRE_KEY, checked non-zero above) is
+    # then what binds these SAs and policies to this interface alone.
     ip xfrm state add src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp spi "${IPSEC_SPI_OUT}" reqid "${IPSEC_SPI_OUT}" \
         mode tunnel aead 'rfc4106(gcm(aes))' "${IPSEC_KEY_OUT}" 128 replay-window 1024 flag af-unspec mark "${GRE_KEY}"
     ip xfrm state add src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp spi "${IPSEC_SPI_IN}" reqid "${IPSEC_SPI_IN}" \

@@ -32,7 +32,7 @@ func TestPrepareRendersFilesPrivatelyAndPinsBinary(t *testing.T) {
 		}})
 	defer delete(registry, name)
 	base := t.TempDir()
-	env := map[string]string{"KIND": name, "NAME": "web", "ROLE": "iran", "PORT": "24001",
+	env := map[string]string{"KIND": name, "NAME": "web", "ROLE": "iran", "PORT": "24001", "REMOTE_IP": "192.0.2.2",
 		"SECRET": strings.Repeat("ab", 32), "FORWARDS": "443"}
 	pr, err := Prepare(context.Background(), env, base, nil)
 	if err != nil {
@@ -49,22 +49,19 @@ func TestPrepareRendersFilesPrivatelyAndPinsBinary(t *testing.T) {
 	if d, _ := os.Stat(filepath.Dir(cfg)); d.Mode().Perm() != 0o700 {
 		t.Fatalf("run dir mode %v", d.Mode())
 	}
-	// A tunnel name cannot escape the run directory.
+	// A tunnel name that could escape the run directory is refused outright.
 	env["NAME"] = "../../etc"
-	if _, err := Prepare(context.Background(), env, base, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(base, "run", "etc", "c.toml")); err != nil {
-		t.Fatalf("traversal name not confined: %v", err)
+	if _, err := Prepare(context.Background(), env, base, nil); err == nil {
+		t.Fatal("Prepare accepted a path-traversal tunnel name")
 	}
 }
 
 func TestSideFromEnvValidation(t *testing.T) {
-	ok := map[string]string{"ROLE": "kharej", "PORT": "1", "SECRET": strings.Repeat("a", 64)}
+	ok := map[string]string{"NAME": "t1", "REMOTE_IP": "192.0.2.2", "ROLE": "kharej", "PORT": "1", "SECRET": strings.Repeat("a", 64)}
 	if s, err := SideFromEnv(ok, "/d"); err != nil || s.ForwardHost != "127.0.0.1" || s.Iran() {
 		t.Fatalf("%+v %v", s, err)
 	}
-	for _, k := range []string{"ROLE", "PORT", "SECRET"} {
+	for _, k := range []string{"NAME", "REMOTE_IP", "ROLE", "PORT", "SECRET"} {
 		bad := map[string]string{}
 		for kk, v := range ok {
 			bad[kk] = v

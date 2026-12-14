@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
@@ -115,6 +117,12 @@ func ParseForwards(v string) ([]Forward, error) {
 	return out, nil
 }
 
+var (
+	nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
+	hostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\.)*[A-Za-z0-9-]{1,63}$`)
+	hexRe  = regexp.MustCompile(`^[0-9a-fA-F]{32,128}$`)
+)
+
 // SideFromEnv builds a Side from a tunnel env file's values.
 func SideFromEnv(env map[string]string, dir string) (Side, error) {
 	port, _ := strconv.Atoi(env["PORT"])
@@ -129,6 +137,23 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 	}
 	if s.Role != "iran" && s.Role != "kharej" {
 		return s, fmt.Errorf("bad role %q", s.Role)
+	}
+	// These values are interpolated into TOML/YAML/argv of tools run as root.
+	// tunnel.Normalize validates them first; check again at this boundary.
+	if !nameRe.MatchString(s.Tunnel) {
+		return s, fmt.Errorf("bad tunnel name %q", s.Tunnel)
+	}
+	if net.ParseIP(s.RemoteIP) == nil {
+		return s, fmt.Errorf("bad peer address %q", s.RemoteIP)
+	}
+	if s.LocalIP != "" && net.ParseIP(s.LocalIP) == nil {
+		return s, fmt.Errorf("bad local address %q", s.LocalIP)
+	}
+	if net.ParseIP(s.ForwardHost) == nil && !hostRe.MatchString(s.ForwardHost) {
+		return s, fmt.Errorf("bad forward host %q", s.ForwardHost)
+	}
+	if !hexRe.MatchString(s.Secret) {
+		return s, errors.New("tunnel secret must be hex")
 	}
 	if len(s.Secret) < 32 {
 		return s, errors.New("missing tunnel secret")

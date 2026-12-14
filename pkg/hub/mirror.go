@@ -18,8 +18,9 @@ import (
 
 var shaRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// mirrorMu serializes upstream downloads so N nodes asking at once cost one fetch.
-var mirrorMu sync.Mutex
+// mirrorLocks holds one mutex per asset hash: N nodes asking for the same
+// asset cost one upstream fetch, and a slow download never blocks others.
+var mirrorLocks sync.Map
 
 // pinnedAsset finds a registered add-on asset with this hash. The mirror never
 // fetches anything that is not pinned in the binary.
@@ -54,7 +55,9 @@ func (h *Hub) serveAddon(w http.ResponseWriter, r *http.Request) {
 	}
 	path := filepath.Join(h.opt.Dir, "addons", sha)
 	if _, err := os.Stat(path); err != nil {
-		mirrorMu.Lock()
+		v, _ := mirrorLocks.LoadOrStore(sha, &sync.Mutex{})
+		mu := v.(*sync.Mutex)
+		mu.Lock()
 		if _, err := os.Stat(path); err != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 			raw, err := addon.Upstream(ctx, a)
@@ -67,12 +70,12 @@ func (h *Hub) serveAddon(w http.ResponseWriter, r *http.Request) {
 				err = atomicfile.Write(path, raw, 0o600)
 			}
 			if err != nil {
-				mirrorMu.Unlock()
+				mu.Unlock()
 				http.Error(w, "hub could not fetch this add-on: "+err.Error(), http.StatusBadGateway)
 				return
 			}
 		}
-		mirrorMu.Unlock()
+		mu.Unlock()
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	http.ServeFile(w, r, path)

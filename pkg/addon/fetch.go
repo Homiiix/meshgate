@@ -41,6 +41,24 @@ type Asset struct {
 
 var ErrChecksum = errors.New("addon: download does not match the pinned SHA-256")
 
+// budgetReader fails once more than left bytes have been read.
+type budgetReader struct {
+	r    io.Reader
+	left int64
+}
+
+func (b *budgetReader) Read(p []byte) (int, error) {
+	if b.left <= 0 {
+		return 0, errors.New("addon: archive expands beyond the size limit")
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.r.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
+
 // MaxDownload bounds one asset download (variable for tests).
 var MaxDownload int64 = 128 << 20
 
@@ -147,7 +165,9 @@ func extract(a Asset, raw []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		tr := tar.NewReader(gz)
+		// Skipped members are decompressed too: bound the whole stream, not
+		// just the member we keep, or a pinned archive could expand without limit.
+		tr := tar.NewReader(&budgetReader{r: gz, left: 4 * MaxDownload})
 		for {
 			h, err := tr.Next()
 			if err == io.EOF {
