@@ -646,6 +646,7 @@ func TestPanelLegacyBlockingProfileEditingAndStealthCreation(t *testing.T) {
 	c.login(st.PanelCode)
 
 	// Creating a legacy method must be rejected.
+	t.Cleanup(catalog.MarkLegacyForTest("wireguard"))
 	res, _ := c.do("POST", "/api/tunnels", map[string]any{
 		"role": "iran", "method": "wireguard", "local_ip": "198.51.100.1", "remote_ip": "203.0.113.5",
 	})

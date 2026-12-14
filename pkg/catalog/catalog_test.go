@@ -88,8 +88,8 @@ func TestLookupAllMethods(t *testing.T) {
 			frp++
 		}
 	}
-	if active != 29 || legacy != 23 {
-		t.Fatalf("active=%d legacy=%d, want 29 active and 23 legacy", active, legacy)
+	if active != 52 || legacy != 0 {
+		t.Fatalf("active=%d legacy=%d, want 52 active and 0 legacy (all re-validated by tests/netns/kernel-matrix.sh)", active, legacy)
 	}
 	if frp != 5 {
 		t.Fatalf("SupportsFRP count = %d, want 5 (xgre, xgre-ip, 6to4, ipip, gre)", frp)

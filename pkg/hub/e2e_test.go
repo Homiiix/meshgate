@@ -106,7 +106,7 @@ func newRig(t *testing.T) *rig {
 	srv.StartTLS()
 	h.SetPublicURL("wss://" + srv.Listener.Addr().String() + "/v1/node")
 	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(func() { cancel(); srv.Close() })
+	t.Cleanup(func() { cancel(); h.Close(); srv.Close() })
 	return &rig{t: t, hub: h, srv: srv, ctx: ctx, stop: cancel}
 }
 

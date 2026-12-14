@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -22,6 +23,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"meshgate/pkg/hostip"
 	"meshgate/pkg/hub"
@@ -215,9 +218,18 @@ func randomPassword() string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// readLine reads one whole line (spaces included). On a terminal, echo is off
+// while typing so the password does not appear on screen or in scrollback.
 func readLine(prompt string) string {
 	fmt.Print(prompt)
-	var s string
-	_, _ = fmt.Scanln(&s)
-	return strings.TrimSpace(s)
+	fd := int(os.Stdin.Fd())
+	if t, err := unix.IoctlGetTermios(fd, unix.TCGETS); err == nil {
+		quiet := *t
+		quiet.Lflag &^= unix.ECHO
+		if unix.IoctlSetTermios(fd, unix.TCSETS, &quiet) == nil {
+			defer func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, t); fmt.Println() }()
+		}
+	}
+	s, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	return strings.TrimRight(s, "\r\n")
 }

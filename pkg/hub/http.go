@@ -15,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +50,7 @@ func (h *Hub) SetPassword(pw string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.st.Owner = &ownerRec{Salt: salt, Hash: hashPassword(pw, salt)}
+	h.endAllSessions()
 	return h.saveLocked()
 }
 
@@ -141,23 +141,14 @@ func (s *web) mac(parts ...string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
+// session returns the caller's live session token. Sessions are server-side
+// (Hub.sessions), so logout and password changes revoke them immediately.
 func (s *web) session(r *http.Request) (string, bool) {
 	c, err := r.Cookie("mg_session")
-	if err != nil {
+	if err != nil || len(c.Value) != 43 {
 		return "", false
 	}
-	exp, sig, ok := strings.Cut(c.Value, ".")
-	if !ok {
-		return "", false
-	}
-	n, err := strconv.ParseInt(exp, 10, 64)
-	if err != nil || time.Now().Unix() > n {
-		return "", false
-	}
-	if !hmac.Equal([]byte(sig), []byte(s.mac("session", exp))) {
-		return "", false
-	}
-	return c.Value, true
+	return c.Value, s.h.sessionValid(c.Value)
 }
 
 func (s *web) csrfFor(session string) string { return s.mac("csrf", session) }
@@ -231,16 +222,57 @@ func (s *web) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, errors.New("wrong password"))
 		return
 	}
-	exp := strconv.FormatInt(time.Now().Add(sessionTTL).Unix(), 10)
-	val := exp + "." + s.mac("session", exp)
+	val := s.h.newSession()
 	http.SetCookie(w, &http.Cookie{Name: "mg_session", Value: val, Path: "/", HttpOnly: true, Secure: r.TLS != nil,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
 	writeJSON(w, http.StatusOK, map[string]string{"csrf": s.csrfFor(val)})
 }
 
 func (s *web) logout(w http.ResponseWriter, r *http.Request) {
+	if sess, ok := s.session(r); ok {
+		s.h.endSession(sess)
+	}
 	http.SetCookie(w, &http.Cookie{Name: "mg_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (h *Hub) newSession() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	tok := base64.RawURLEncoding.EncodeToString(b)
+	now := time.Now()
+	h.smu.Lock()
+	defer h.smu.Unlock()
+	if h.sessions == nil {
+		h.sessions = map[string]time.Time{}
+	}
+	for k, exp := range h.sessions {
+		if now.After(exp) {
+			delete(h.sessions, k)
+		}
+	}
+	h.sessions[tok] = now.Add(sessionTTL)
+	return tok
+}
+
+func (h *Hub) sessionValid(tok string) bool {
+	h.smu.Lock()
+	defer h.smu.Unlock()
+	exp, ok := h.sessions[tok]
+	return ok && time.Now().Before(exp)
+}
+
+func (h *Hub) endSession(tok string) {
+	h.smu.Lock()
+	delete(h.sessions, tok)
+	h.smu.Unlock()
+}
+
+// endAllSessions signs every browser out (used when the password changes).
+func (h *Hub) endAllSessions() {
+	h.smu.Lock()
+	h.sessions = nil
+	h.smu.Unlock()
 }
 
 type methodView struct {

@@ -632,6 +632,7 @@ func TestLegacyMethodBlockedOnCreateAllowedOnManage(t *testing.T) {
 	t.Cleanup(func() { Run = orig })
 
 	// Creating a new legacy tunnel must fail.
+	t.Cleanup(catalog.MarkLegacyForTest("wireguard"))
 	wgNew := catalog.TunnelConfig{Role: "iran", Method: "wireguard", LocalIP: "198.51.100.1", RemoteIP: "203.0.113.5"}
 	if err := Create(st, &wgNew); err == nil {
 		t.Fatal("Create accepted legacy method wireguard")

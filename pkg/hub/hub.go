@@ -120,19 +120,34 @@ type conn struct {
 	wmu     sync.Mutex
 	pending map[string]chan control.Report
 	pmu     sync.Mutex
+	done    chan struct{} // closed when the connection is gone
+	once    sync.Once
+}
+
+func newConn(ws *websocket.Conn) *conn {
+	return &conn{ws: ws, pending: map[string]chan control.Report{}, done: make(chan struct{})}
+}
+
+// close tears the connection down and wakes every Call waiting on it.
+func (c *conn) close() {
+	c.once.Do(func() { _ = c.ws.Close(); close(c.done) })
 }
 
 // Hub holds state and live node connections.
 type Hub struct {
-	opt     Options
-	mu      sync.Mutex // guards st and saves
-	st      state
-	key     ed25519.PrivateKey
-	cmu     sync.Mutex
-	conns   map[string]*conn
-	pairMu  sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
-	nodeMu  sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
-	upgrade websocket.Upgrader
+	opt      Options
+	mu       sync.Mutex // guards st and saves
+	st       state
+	key      ed25519.PrivateKey
+	cmu      sync.Mutex
+	conns    map[string]*conn
+	pairMu   sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
+	nodeMu   sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
+	upgrade  websocket.Upgrader
+	smu      sync.Mutex           // guards sessions
+	sessions map[string]time.Time // dashboard session token -> expiry (memory only)
+	handlers sync.WaitGroup       // live node connection handlers
+	closing  bool                 // set by Close (guarded by cmu)
 }
 
 func New(opt Options) (*Hub, error) {
@@ -275,7 +290,7 @@ func (h *Hub) RemoveNode(id string) error {
 	delete(h.st.Nodes, id)
 	h.cmu.Lock()
 	if c := h.conns[id]; c != nil {
-		_ = c.ws.Close()
+		c.close()
 	}
 	h.cmu.Unlock()
 	return h.saveLocked()
@@ -410,6 +425,8 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 			return r, errors.New(r.Error)
 		}
 		return r, nil
+	case <-c.done:
+		return control.Report{}, fmt.Errorf("%s: connection to node lost before it answered", action)
 	case <-tctx.Done():
 		return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, tctx.Err())
 	}
@@ -484,18 +501,30 @@ func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
 		msg := strings.TrimSpace(created.StartError + " " + imported.StartError)
 		return h.fail(id, fmt.Errorf("saved on both servers but not started: %s", msg))
 	}
-	return h.Test(ctx, id)
+	return h.test(ctx, id)
 }
 
+// StateStopped is a pair the owner stopped; tests do not overwrite it.
+const StateStopped = "stopped"
+
 // Test probes a deployed pair from both servers, retrying while the tunnel
-// comes up, and records the verdict.
+// comes up, and records the verdict. It takes the pair lock, so it never races
+// a Deploy, Stop or Remove of the same pair.
 func (h *Hub) Test(ctx context.Context, id string) (Pair, error) {
+	defer lockFor(&h.pairMu, id)()
+	return h.test(ctx, id)
+}
+
+func (h *Hub) test(ctx context.Context, id string) (Pair, error) {
 	p, ok := h.Pair(id)
 	if !ok {
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
 	}
 	if p.IranTunnel == "" || p.KharejTunnel == "" {
 		return p, errors.New("pair is not deployed")
+	}
+	if p.State == StateStopped {
+		return p, errors.New("pair is stopped; start it first")
 	}
 	var it, kt control.TestResult
 	var lastErr error
@@ -638,7 +667,7 @@ func (h *Hub) startStop(ctx context.Context, id string, start bool) (Pair, error
 		case start:
 			q.State, q.LastError = StatePending, "started; run a test"
 		default:
-			q.State, q.LastError = "stopped", ""
+			q.State, q.LastError = StateStopped, ""
 		}
 	})
 	return q, err
@@ -651,20 +680,32 @@ func (h *Hub) StopPair(ctx context.Context, id string) (Pair, error) {
 	return h.startStop(ctx, id, false)
 }
 
-// Close drops every node connection (nodes reconnect with backoff). Call it on
-// shutdown: hijacked WebSockets are not closed by http.Server.Shutdown.
+// Close drops every node connection (nodes reconnect with backoff) and waits
+// for their handlers to finish saving state. Call it on shutdown: hijacked
+// WebSockets are not closed by http.Server.Shutdown.
 func (h *Hub) Close() {
 	h.cmu.Lock()
-	defer h.cmu.Unlock()
+	h.closing = true
 	for id, c := range h.conns {
-		_ = c.ws.Close()
+		c.close()
 		delete(h.conns, id)
 	}
+	h.cmu.Unlock() // handlers take cmu on their way out
+	h.handlers.Wait()
 }
 
 // ---------------------------------------------------------------- node channel
 
 func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
+	h.cmu.Lock()
+	if h.closing {
+		h.cmu.Unlock()
+		http.Error(w, "hub is shutting down", http.StatusServiceUnavailable)
+		return
+	}
+	h.handlers.Add(1)
+	h.cmu.Unlock()
+	defer h.handlers.Done()
 	ws, err := h.upgrade.Upgrade(w, r, nil)
 	if err != nil {
 		return
@@ -718,10 +759,10 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 			ws.Close()
 			return
 		}
-		c := &conn{ws: ws, pending: map[string]chan control.Report{}}
+		c := newConn(ws)
 		h.cmu.Lock()
 		if old := h.conns[f.Node]; old != nil {
-			_ = old.ws.Close()
+			old.close()
 		}
 		h.conns[f.Node] = c
 		h.cmu.Unlock()
@@ -764,7 +805,7 @@ func (h *Hub) readLoop(nodeID string, pub ed25519.PublicKey, c *conn) {
 			delete(h.conns, nodeID)
 		}
 		h.cmu.Unlock()
-		_ = c.ws.Close()
+		c.close()
 		h.mu.Lock()
 		if rec := h.st.Nodes[nodeID]; rec != nil {
 			rec.LastSeen = time.Now()

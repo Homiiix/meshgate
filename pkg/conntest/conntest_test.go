@@ -59,7 +59,10 @@ func TestEveryActiveIPv4MethodHasAProbeAndLegacyExcluded(t *testing.T) {
 			t.Fatalf("non-SupportsFRP method has frp+ row: %+v", r)
 		}
 	}
-	if err := CheckOnly([]string{"wireguard"}); err == nil {
+	restore := catalog.MarkLegacyForTest("wireguard")
+	err := CheckOnly([]string{"wireguard"})
+	restore()
+	if err == nil {
 		t.Fatal("CheckOnly accepted legacy method wireguard")
 	}
 	if err := CheckOnly([]string{"game-dtls", "stealth-tcp", "stealth-ws"}); err != nil {

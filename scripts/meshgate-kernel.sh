@@ -395,19 +395,16 @@ cmd_up() {
             command -v wg >/dev/null 2>&1 || die "wireguard-tools is not installed (apt install wireguard-tools)"
             modload wireguard
             ip link add dev "${DEV}" type wireguard
-            local keyfile
-            keyfile="$(umask 077; mktemp)"
-            printf '%s\n' "${WG_PRIVATE}" > "${keyfile}"
             local endpoint_args=()
             if [[ "${REVERSE}" != "1" || "${ROLE}" != "iran" ]]; then
                 endpoint_args=(endpoint "${REMOTE_IP}:${PORT}" persistent-keepalive 15)
             fi
-            if ! wg set "${DEV}" listen-port "${PORT}" private-key "${keyfile}" \
+            # Key via stdin: no temp file, and no dependency on a TMPDIR that a
+            # confined `wg` may be unable to read.
+            if ! printf '%s\n' "${WG_PRIVATE}" | wg set "${DEV}" listen-port "${PORT}" private-key /dev/stdin \
                 peer "${WG_PEER_PUBLIC}" allowed-ips 0.0.0.0/0 "${endpoint_args[@]}"; then
-                rm -f "${keyfile}"
                 die "failed to configure WireGuard interface ${DEV}"
             fi
-            rm -f "${keyfile}"
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;
         eoip|etherip)

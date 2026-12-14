@@ -135,21 +135,27 @@ var methodMenu = []methodFamily{
 		"xgre, xgre-ip, 6to4, ipip, gre (ECO raw kernel or TURBO/HYPER BBR carrier), ip6gre (IPv6)",
 		"frp+ multi-stream TCP carrier: xgre, xgre-ip, 6to4, ipip, gre",
 		[]methodGroup{
-			{"GRE / xGRE", "xgre, xgre-ip, gre", []string{"xgre", "xgre-ip", "gre"}},
-			{"IPIP / 6to4", "ipip, 6to4", []string{"ipip", "6to4"}},
-			{"IPv6 underlay", "ip6gre: both servers need IPv6 (Direct only)", []string{"ip6gre"}},
+			{"GRE / xGRE", "xgre, xgre-ip, gre, ecmp-lanes", []string{"xgre", "xgre-ip", "gre", "ecmp-lanes"}},
+			{"IPIP / 6to4 / SIT", "ipip, 6to4, 6to4-gre, sit (IPv6 inside)", []string{"ipip", "6to4", "6to4-gre", "sit"}},
+			{"UDP-encapsulated", "fou-gre, gue-ipip, bareudp: kernel tunnels inside UDP (pass UDP-only paths)", []string{"fou-gre", "gue-ipip", "bareudp"}},
+			{"Encrypted kernel", "wireguard (needs wireguard-tools) · xfrm-ipsec (GRE + IPsec ESP)", []string{"wireguard", "xfrm-ipsec"}},
+			{"IPv6 underlay", "ip6gre, ipip6, ip6ip6: both servers need IPv6 (Direct only)", []string{"ip6gre", "ipip6", "ip6ip6"}},
 		}},
-	{catalog.FamilyKernelL2, "L2 kernel (MikroTik)",
-		"eoip (MikroTik raw GRE), vxlan (MikroTik Ethernet over UDP)",
+	{catalog.FamilyKernelL2, "L2 kernel (Ethernet)",
+		"eoip, vxlan (MikroTik), gretap, ip6gretap, geneve, l2tpv3, etherip",
 		"", // Direct only (no frp+ on L2)
 		[]methodGroup{
 			{"MikroTik L2", "eoip, vxlan", []string{"eoip", "vxlan"}},
+			{"Ethernet over GRE", "gretap, ip6gretap (IPv6 underlay)", []string{"gretap", "ip6gretap"}},
+			{"Other L2", "geneve, l2tpv3, etherip", []string{"geneve", "l2tpv3", "etherip"}},
 		}},
 	{catalog.FamilyUDPCrypt, "UDP-Crypt",
-		"encrypted anti-DPI UDP: wg-stealth (rotating magic + junk), rudp-fec (2+1 XOR parity)",
-		"kharej dials UDP to iran: wg-stealth, rudp-fec (no TCP-in-TCP)",
+		"encrypted anti-DPI UDP: wg-stealth, rudp-fec, and traffic disguised as QUIC/RTP/DNS/NTP/OpenVPN/TURN/GTP/ESP",
+		"kharej dials UDP to iran: wg-stealth, rudp-fec, disguised UDP (no TCP-in-TCP)",
 		[]methodGroup{
 			{"UDP-Crypt", "wg-stealth (obfuscated UDP) · rudp-fec (loss-proof XOR-FEC)", []string{"wg-stealth", "rudp-fec"}},
+			{"Disguised UDP", "looks like QUIC, video calls (RTP/TURN), DNS, NTP, OpenVPN, GTP-U or IPsec NAT-T",
+				[]string{"quic-v1", "srtp-direct", "stun-turn", "dnscrypt-udp", "ntp-direct", "openvpn-dco", "gtp-u", "esp-udp"}},
 		}},
 }
 
@@ -1056,9 +1062,9 @@ func selectTestMethods() ([]string, bool) {
 			{"F1", catalog.FamilyReverseL4, "Layer-4 (tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux)"},
 			{"F2", catalog.FamilyGaming, "Gaming (game-udp, game-fec, game-dup, game-kcp, game-dtls)"},
 			{"F3", catalog.FamilyStealth, "Stealth (faketcp, icmp, stealth-tcp, stealth-ws)"},
-			{"F4", catalog.FamilyKernelL3, "L3 Kernel (xgre, xgre-ip, 6to4, ipip, gre)"},
-			{"F5", catalog.FamilyKernelL2, "L2 Kernel (eoip, vxlan)"},
-			{"F6", catalog.FamilyUDPCrypt, "UDP-Crypt (wg-stealth, rudp-fec)"},
+			{"F4", catalog.FamilyKernelL3, "L3 Kernel (gre, ipip, 6to4, sit, wireguard, ipsec, fou/gue, ip6 …)"},
+			{"F5", catalog.FamilyKernelL2, "L2 Kernel (eoip, vxlan, gretap, geneve, l2tpv3, etherip)"},
+			{"F6", catalog.FamilyUDPCrypt, "UDP-Crypt (wg-stealth, rudp-fec, disguised UDP)"},
 		}
 		for _, fg := range families {
 			var members []int
