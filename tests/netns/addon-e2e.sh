@@ -123,7 +123,7 @@ done
 
 # Raw-packet tools: the firewall exemption must exist while the tunnel runs
 # and be removed when the engine is stopped (SIGTERM, as systemd does).
-if [[ "$method" == paqet ]]; then
+if [[ "$method" == paqet || "$method" == udp2raw ]]; then
     for ns in iran kharej; do
         if ip netns exec "$ns" nft list table inet meshgate_raw_t1 >/dev/null 2>&1; then
             echo "PASS $method $ns: raw-port nftables table present while running"

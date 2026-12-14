@@ -158,7 +158,7 @@ var methodMenu = []methodFamily{
 				[]string{"quic-v1", "srtp-direct", "stun-turn", "dnscrypt-udp", "ntp-direct", "openvpn-dco", "gtp-u", "esp-udp"}},
 		}},
 	{catalog.FamilyAddon, "Add-ons (popular tools)",
-		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp, rathole, chisel, gost, hysteria2, BackPack, Xray, pingtunnel, paqet",
+		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp, rathole, chisel, gost, hysteria2, BackPack, Xray, pingtunnel, paqet, udp2raw",
 		"",
 		[]methodGroup{
 			{"Reverse port forward", "Kharej dials Iran: frp (TLS), rathole (Noise), chisel (SSH/WebSocket), gost (TLS relay)", []string{"frp", "rathole", "chisel", "gost"}},
@@ -166,7 +166,7 @@ var methodMenu = []methodFamily{
 			{"BackPack", "Kharej dials Iran: stealth TCP, KCP+FEC, PCK, WSS, ICMP", []string{"backpack", "backpack-kcp", "backpack-pck", "backpack-wss", "backpack-icmp"}},
 			{"Xray", "Kharej dials Iran: VLESS+Vision over pinned TLS, or REALITY (needs SNI)", []string{"xray", "xray-reality"}},
 			{"ICMP", "Iran dials Kharej inside ping: pingtunnel", []string{"pingtunnel"}},
-			{"Raw packets", "Iran dials Kharej with crafted TCP: paqet", []string{"paqet"}},
+			{"Raw packets", "Iran dials Kharej with crafted TCP: paqet (TCP+UDP), udp2raw (UDP only)", []string{"paqet", "udp2raw"}},
 		}},
 }
 
