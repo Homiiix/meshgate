@@ -91,7 +91,7 @@ function render(){
    return `<tr><td><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
    <td>${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td>${esc(p.method)}<div class="mut small">${esc(p.profile)}</div></td>
    <td><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.last_error)}</div>`:""}</td><td>${rtt}</td>
-   <td><div class="row"><button class="g" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}">Redeploy</button>
+   <td><div class="row"><button class="g" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
    <button class="g" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
    ||`<tr><td colspan=6 class="mut">No tunnels yet.</td></tr>`;
 }

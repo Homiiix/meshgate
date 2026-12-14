@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,8 @@ type fakeExec struct {
 	role     string
 	created  []catalog.TunnelConfig
 	imported []catalog.TunnelConfig
+	sent     []string // Token as the hub sent it (before the node fills one)
+	removed  []string
 	running  map[string]bool
 	failNext string
 }
@@ -37,7 +40,8 @@ func (f *fakeExec) Create(tc catalog.TunnelConfig) (control.TunnelResult, error)
 	if tc.Name == "" {
 		tc.Name = "t1"
 	}
-	tc.Token = "tok"
+	f.sent = append(f.sent, tc.Token)
+	tc.Token = fmt.Sprintf("tok%d", len(f.sent))
 	f.created = append(f.created, tc)
 	f.running[tc.Name] = true
 	link, err := catalog.EncodeSetupLink(tc)
@@ -59,10 +63,16 @@ func (f *fakeExec) Import(p control.ImportPayload) (control.TunnelResult, error)
 	return control.TunnelResult{Name: tc.Name, Started: true}, nil
 }
 
-func (f *fakeExec) Start(name string) error  { f.set(name, true); return nil }
-func (f *fakeExec) Stop(name string) error   { f.set(name, false); return nil }
-func (f *fakeExec) Remove(name string) error { f.set(name, false); return nil }
-func (f *fakeExec) set(n string, v bool)     { f.mu.Lock(); f.running[n] = v; f.mu.Unlock() }
+func (f *fakeExec) Start(name string) error { f.set(name, true); return nil }
+func (f *fakeExec) Stop(name string) error  { f.set(name, false); return nil }
+func (f *fakeExec) Remove(name string) error {
+	f.mu.Lock()
+	f.removed = append(f.removed, name)
+	f.mu.Unlock()
+	f.set(name, false)
+	return nil
+}
+func (f *fakeExec) set(n string, v bool) { f.mu.Lock(); f.running[n] = v; f.mu.Unlock() }
 
 func (f *fakeExec) Status(name string) ([]control.TunnelStatus, error) {
 	f.mu.Lock()
