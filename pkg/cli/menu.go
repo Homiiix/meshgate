@@ -158,10 +158,11 @@ var methodMenu = []methodFamily{
 				[]string{"quic-v1", "srtp-direct", "stun-turn", "dnscrypt-udp", "ntp-direct", "openvpn-dco", "gtp-u", "esp-udp"}},
 		}},
 	{catalog.FamilyAddon, "Add-ons (popular tools)",
-		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp",
+		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp, rathole, chisel, gost, hysteria2",
 		"",
 		[]methodGroup{
-			{"Reverse port forward", "frp (Kharej dials Iran over TLS)", []string{"frp"}},
+			{"Reverse port forward", "Kharej dials Iran: frp (TLS), rathole (Noise), chisel (SSH/WebSocket), gost (TLS relay)", []string{"frp", "rathole", "chisel", "gost"}},
+			{"Direct QUIC", "Iran dials Kharej over UDP: hysteria2", []string{"hysteria2"}},
 		}},
 }
 

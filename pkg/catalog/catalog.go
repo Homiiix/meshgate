@@ -211,6 +211,10 @@ var Methods = []MethodSpec{
 
 	// Add-ons: popular third-party tunnels, pinned by SHA-256 (pkg/addon).
 	{ID: 100, Name: "frp", Title: "frp (fast reverse proxy, TLS + token)", Summary: "Kharej dials Iran over TLS; Iran opens the forwarded TCP and UDP ports. Widely used, very stable.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 101, Name: "rathole", Title: "rathole (Rust reverse tunnel, Noise-encrypted)", Summary: "Kharej dials Iran; very low CPU and memory. Encrypted with Noise keys derived from the tunnel secret.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 102, Name: "chisel", Title: "chisel (SSH over WebSocket, reverse)", Summary: "Kharej dials Iran over WebSocket carrying SSH; looks like web traffic, host key pinned.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 103, Name: "gost", Title: "gost v3 (relay over TLS, reverse)", Summary: "Kharej dials Iran over TLS with a pinned certificate; TCP and UDP.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 104, Name: "hysteria2", Title: "Hysteria 2 (QUIC with Brutal congestion control)", Summary: "Iran dials Kharej over QUIC/UDP; fastest on lossy long-distance links. Needs UDP from Iran to Kharej.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 21, Name: "game-dtls", Title: "Gaming DTLS 1.3 (Encrypted Stealth UDP · Anti-DPI Low-Jitter)", Summary: "Best when plain game UDP is throttled by DPI. Real DTLS 1.3 ciphertext framing + AES-256-GCM + DSCP EF QoS with zero batching.", Family: FamilyGaming, Overhead: 66, NeedsPort: true, Userspace: true},
 }
 

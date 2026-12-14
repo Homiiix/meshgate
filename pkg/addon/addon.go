@@ -45,6 +45,7 @@ func (s Side) Iran() bool { return s.Role == "iran" }
 type Plan struct {
 	Files map[string][]byte
 	Args  []string
+	Env   []string // extra KEY=value pairs (keeps secrets out of argv, which `ps` shows)
 }
 
 // Spec describes one third-party tool.
@@ -142,6 +143,7 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 type Prepared struct {
 	Bin  string
 	Args []string
+	Env  []string
 	Dir  string
 }
 
@@ -181,7 +183,7 @@ func Prepare(ctx context.Context, env map[string]string, baseDir string, fetcher
 			return Prepared{}, err
 		}
 	}
-	return Prepared{Bin: bin, Args: plan.Args, Dir: dir}, nil
+	return Prepared{Bin: bin, Args: plan.Args, Env: plan.Env, Dir: dir}, nil
 }
 
 // Exec replaces this process with the add-on so systemd supervises it directly.
@@ -189,6 +191,6 @@ func (p Prepared) Exec() error {
 	if err := os.Chdir(p.Dir); err != nil {
 		return err
 	}
-	env := []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + p.Dir}
+	env := append([]string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + p.Dir}, p.Env...)
 	return syscall.Exec(p.Bin, append([]string{filepath.Base(p.Bin)}, p.Args...), env)
 }
