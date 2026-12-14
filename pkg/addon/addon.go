@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // Topology says which server dials the other.
@@ -49,6 +52,10 @@ type Plan struct {
 	Files map[string][]byte
 	Args  []string
 	Env   []string // extra KEY=value pairs (keeps secrets out of argv, which `ps` shows)
+	// More runs additional processes of the same binary (same dir and env),
+	// for tools that handle one forward or one protocol per process. The
+	// group lives and dies together.
+	More [][]string
 }
 
 // Spec describes one third-party tool.
@@ -173,6 +180,7 @@ type Prepared struct {
 	Bin  string
 	Args []string
 	Env  []string
+	More [][]string // extra processes of the same binary (see Plan.More)
 	Dir  string
 }
 
@@ -212,7 +220,7 @@ func Prepare(ctx context.Context, env map[string]string, baseDir string, fetcher
 			return Prepared{}, err
 		}
 	}
-	return Prepared{Bin: bin, Args: plan.Args, Env: plan.Env, Dir: dir}, nil
+	return Prepared{Bin: bin, Args: plan.Args, Env: plan.Env, More: plan.More, Dir: dir}, nil
 }
 
 // Exec replaces this process with the add-on so systemd supervises it directly.
@@ -221,5 +229,58 @@ func (p Prepared) Exec() error {
 		return err
 	}
 	env := append([]string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + p.Dir}, p.Env...)
-	return syscall.Exec(p.Bin, append([]string{filepath.Base(p.Bin)}, p.Args...), env)
+	if len(p.More) == 0 {
+		return syscall.Exec(p.Bin, append([]string{filepath.Base(p.Bin)}, p.Args...), env)
+	}
+	return superviseGroup(p.Bin, append([][]string{p.Args}, p.More...), p.Dir, env)
+}
+
+// superviseGroup runs one process per argument list and returns when the
+// first one exits (or on SIGTERM/SIGINT), after stopping the rest: a partial
+// tunnel is worse than a restart by systemd.
+func superviseGroup(bin string, argv [][]string, dir string, env []string) error {
+	// Pdeathsig fires when the creating OS thread exits, not the process:
+	// keep this goroutine on one thread for the group's whole life.
+	runtime.LockOSThread()
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
+	defer signal.Stop(sig)
+	exited := make(chan error, len(argv))
+	var cmds []*exec.Cmd
+	stop := func(pending int) { // SIGTERM all, SIGKILL after 3s, reap pending
+		for _, c := range cmds {
+			_ = c.Process.Signal(syscall.SIGTERM)
+		}
+		t := time.AfterFunc(3*time.Second, func() {
+			for _, c := range cmds {
+				_ = c.Process.Kill()
+			}
+		})
+		for i := 0; i < pending; i++ {
+			<-exited
+		}
+		t.Stop()
+	}
+	for _, args := range argv {
+		c := exec.Command(bin, args...)
+		c.Dir, c.Env, c.Stdout, c.Stderr = dir, env, os.Stdout, os.Stderr
+		c.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL} // never outlive the engine
+		if err := c.Start(); err != nil {
+			stop(len(cmds))
+			return err
+		}
+		cmds = append(cmds, c)
+		go func() { exited <- c.Wait() }()
+	}
+	select {
+	case <-sig:
+		stop(len(cmds))
+		return nil
+	case err := <-exited:
+		stop(len(cmds) - 1)
+		if err == nil {
+			err = errors.New("a process exited")
+		}
+		return fmt.Errorf("add-on group stopped: %w", err)
+	}
 }
