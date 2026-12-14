@@ -1,6 +1,7 @@
 package addon
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 )
@@ -197,7 +198,11 @@ func renderHysteria(s Side) (Plan, error) {
 		return Plan{}, err
 	}
 	env := []string{"HYSTERIA_DISABLE_UPDATE_CHECK=1"}
+	// Salamander obfuscation makes every packet look random, so DPI that
+	// blocks unknown QUIC handshakes (common in Iran) has nothing to match.
+	obfs := fmt.Sprintf("obfs:\n  type: salamander\n  salamander:\n    password: %q\n", hex.EncodeToString(derive(s.Secret, "hysteria2/obfs")[:16]))
 	var b strings.Builder
+	b.WriteString(obfs)
 	if !s.Iran() { // Kharej is the QUIC server
 		fmt.Fprintf(&b, "listen: \":%d\"\ntls:\n  cert: cert.pem\n  key: key.pem\nauth:\n  type: password\n  password: %q\n", s.Port, s.Secret)
 		return Plan{Files: map[string][]byte{"cert.pem": c.CertPEM, "key.pem": c.KeyPEM, "config.yaml": []byte(b.String())},
