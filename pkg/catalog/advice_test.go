@@ -1,0 +1,38 @@
+package catalog
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestEveryActiveMethodHasAdvice(t *testing.T) {
+	for _, m := range Methods {
+		if m.Legacy {
+			continue
+		}
+		if a := AdviceFor(m.Name); len(a.Pros)+len(a.Cons) == 0 {
+			t.Errorf("%s: no advice", m.Name)
+		}
+	}
+	for name := range methodAdvice {
+		if _, ok := LookupMethod(name); !ok {
+			t.Errorf("advice for unknown method %q", name)
+		}
+	}
+	if !AdviceFor("wireguard").Encrypted || AdviceFor("gre").Encrypted {
+		t.Error("encryption flags wrong")
+	}
+}
+
+func TestExplainFailure(t *testing.T) {
+	r, a := ExplainFailure("wireguard", "saved on both servers but not started: wireguard-tools is not installed; run: apt-get update && apt-get install -y wireguard-tools")
+	if !strings.Contains(r, "wireguard-tools") || !strings.HasSuffix(a, "install -y wireguard-tools") {
+		t.Fatalf("%q / %q", r, a)
+	}
+	if r, _ := ExplainFailure("ipip", "tunnel is up but the end-to-end probe failed: peer not reachable"); !strings.Contains(r, "drops this packet type") {
+		t.Fatalf("%q", r)
+	}
+	if r, a := ExplainFailure("gre", "weird"); r != "weird" || a != "" {
+		t.Fatalf("%q %q", r, a)
+	}
+}
