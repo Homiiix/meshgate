@@ -1,0 +1,222 @@
+// Package control defines the hub <-> node control protocol: signed, expiring,
+// replay-protected operation envelopes, signed reports, the node hello
+// signature and the join token. It has no network code.
+//
+// Trust model: the node pins the hub's TLS certificate (SHA-256) and the hub's
+// Ed25519 command key from the join token. Every operation is signed by the
+// hub key, bound to one node id, expires within MaxTTL, and is accepted once.
+// Nodes sign their reports and hellos with their own Ed25519 identity.
+package control
+
+import (
+	"bytes"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Version is the protocol version carried in every envelope.
+const Version = 1
+
+// MaxTTL bounds how far in the future an operation may expire. It also bounds
+// how long the replay guard must remember an op id.
+const MaxTTL = 5 * time.Minute
+
+// Actions a hub may ask a node to perform. There is deliberately no generic
+// "exec": a node only runs these typed operations.
+const (
+	ActCreate = "create" // create + start the Iran side from a TunnelConfig; returns the setup link
+	ActImport = "import" // import + start the Kharej side from a setup link
+	ActStart  = "start"
+	ActStop   = "stop"
+	ActRemove = "remove"
+	ActStatus = "status" // report one tunnel's (or all tunnels') state
+	ActTest   = "test"   // probe the tunnel end to end
+)
+
+var (
+	ErrBadSignature = errors.New("control: bad signature")
+	ErrExpired      = errors.New("control: operation expired or expiry out of range")
+	ErrReplay       = errors.New("control: operation already seen")
+	ErrWrongNode    = errors.New("control: operation addressed to another node")
+	ErrVersion      = errors.New("control: unsupported protocol version")
+)
+
+// Envelope is one hub -> node operation.
+type Envelope struct {
+	V        int             `json:"v"`
+	Node     string          `json:"node"`
+	OpID     string          `json:"op"`
+	PairID   string          `json:"pair,omitempty"`
+	Revision int             `json:"rev,omitempty"`
+	Action   string          `json:"action"`
+	Expires  int64           `json:"exp"` // unix milliseconds
+	Payload  json.RawMessage `json:"payload,omitempty"`
+	Sig      []byte          `json:"sig,omitempty"`
+}
+
+func (e Envelope) signingBytes() []byte {
+	e.Sig = nil
+	b, _ := json.Marshal(e)
+	return append([]byte("meshgate/op/v1\x00"), b...)
+}
+
+// Sign sets e.Sig with the hub's command key.
+func Sign(priv ed25519.PrivateKey, e *Envelope) {
+	e.Sig = ed25519.Sign(priv, e.signingBytes())
+}
+
+// Guard verifies envelopes and remembers accepted op ids until they expire.
+type Guard struct {
+	mu   sync.Mutex
+	seen map[string]int64 // op id -> expiry (unix ms)
+}
+
+func NewGuard() *Guard { return &Guard{seen: map[string]int64{}} }
+
+// Len reports how many op ids the guard currently remembers.
+func (g *Guard) Len() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.seen)
+}
+
+// Check accepts e only if it is signed by hubKey, addressed to node, unexpired,
+// not expiring further than MaxTTL ahead, and not seen before.
+func (g *Guard) Check(hubKey ed25519.PublicKey, e Envelope, node string, now time.Time) error {
+	if e.V != Version {
+		return ErrVersion
+	}
+	if len(e.Sig) != ed25519.SignatureSize || !ed25519.Verify(hubKey, e.signingBytes(), e.Sig) {
+		return ErrBadSignature
+	}
+	if e.Node != node {
+		return ErrWrongNode
+	}
+	ms := now.UnixMilli()
+	if e.Expires <= ms || e.Expires > now.Add(MaxTTL).UnixMilli() {
+		return ErrExpired
+	}
+	if e.OpID == "" {
+		return ErrBadSignature
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for id, exp := range g.seen {
+		if exp <= ms {
+			delete(g.seen, id)
+		}
+	}
+	if _, dup := g.seen[e.OpID]; dup {
+		return ErrReplay
+	}
+	g.seen[e.OpID] = e.Expires
+	return nil
+}
+
+// Report is a node -> hub answer to one operation (or an unsolicited status
+// push when OpID is empty).
+type Report struct {
+	OpID   string          `json:"op,omitempty"`
+	Node   string          `json:"node"`
+	OK     bool            `json:"ok"`
+	Error  string          `json:"error,omitempty"`
+	Result json.RawMessage `json:"result,omitempty"`
+	Sig    []byte          `json:"sig,omitempty"`
+}
+
+func (r Report) signingBytes() []byte {
+	r.Sig = nil
+	b, _ := json.Marshal(r)
+	return append([]byte("meshgate/report/v1\x00"), b...)
+}
+
+func SignReport(priv ed25519.PrivateKey, r *Report) { r.Sig = ed25519.Sign(priv, r.signingBytes()) }
+
+func VerifyReport(pub ed25519.PublicKey, r Report) error {
+	if len(r.Sig) != ed25519.SignatureSize || !ed25519.Verify(pub, r.signingBytes(), r.Sig) {
+		return ErrBadSignature
+	}
+	return nil
+}
+
+func helloBytes(node string, nonce []byte) []byte {
+	var b bytes.Buffer
+	b.WriteString("meshgate/hello/v1\x00")
+	b.WriteString(node)
+	b.WriteByte(0)
+	b.Write(nonce)
+	return b.Bytes()
+}
+
+// SignHello proves possession of the node key for the hub's challenge nonce.
+func SignHello(priv ed25519.PrivateKey, node string, nonce []byte) []byte {
+	return ed25519.Sign(priv, helloBytes(node, nonce))
+}
+
+func VerifyHello(pub ed25519.PublicKey, node string, nonce, sig []byte) bool {
+	return len(pub) == ed25519.PublicKeySize && len(sig) == ed25519.SignatureSize &&
+		ed25519.Verify(pub, helloBytes(node, nonce), sig)
+}
+
+// NewID returns a random 128-bit hex id.
+func NewID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err)
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// JoinToken is everything a fresh node needs to enroll with a hub securely.
+// It is printed by the hub as part of a one-line command, so it is shell-safe.
+type JoinToken struct {
+	Hub        string            `json:"hub"`    // wss://host:port/v1/node
+	Secret     string            `json:"secret"` // single-use enrollment secret
+	CertSHA256 string            `json:"cert"`   // hex SHA-256 of the hub's TLS leaf certificate
+	HubKey     ed25519.PublicKey `json:"key"`    // hub command-signing key
+}
+
+const joinPrefix = "mgjoin1."
+
+func (j JoinToken) Encode() (string, error) {
+	b, err := json.Marshal(j)
+	if err != nil {
+		return "", err
+	}
+	return joinPrefix + base64.RawURLEncoding.EncodeToString(b), nil
+}
+
+func ParseJoinToken(s string) (JoinToken, error) {
+	s = strings.Trim(strings.TrimSpace(s), "'\"")
+	if !strings.HasPrefix(s, joinPrefix) || len(s) > 2048 {
+		return JoinToken{}, errors.New("not a MeshGate join token")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(s[len(joinPrefix):])
+	if err != nil {
+		return JoinToken{}, fmt.Errorf("corrupt join token: %w", err)
+	}
+	var j JoinToken
+	if err := json.Unmarshal(raw, &j); err != nil {
+		return JoinToken{}, fmt.Errorf("corrupt join token: %w", err)
+	}
+	u, err := url.Parse(j.Hub)
+	if err != nil || u.Scheme != "wss" || u.Host == "" {
+		return JoinToken{}, errors.New("join token: hub must be a wss:// URL")
+	}
+	if c, err := hex.DecodeString(j.CertSHA256); err != nil || len(c) != 32 {
+		return JoinToken{}, errors.New("join token: bad certificate fingerprint")
+	}
+	if j.Secret == "" || len(j.HubKey) != ed25519.PublicKeySize {
+		return JoinToken{}, errors.New("join token: missing secret or hub key")
+	}
+	return j, nil
+}

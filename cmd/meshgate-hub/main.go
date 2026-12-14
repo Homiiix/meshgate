@@ -1,0 +1,223 @@
+// meshgate-hub is the MeshGate control plane: one small binary with a web
+// dashboard. Servers join it with `meshgate node join`; tunnels configured here
+// are deployed to both servers, started and tested automatically.
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"meshgate/pkg/hostip"
+	"meshgate/pkg/hub"
+	"meshgate/pkg/version"
+)
+
+func main() {
+	fs := flag.NewFlagSet("meshgate-hub", flag.ExitOnError)
+	dir := fs.String("dir", envOr("MESHGATE_HUB_DIR", "/etc/meshgate-hub"), "state directory")
+	listen := fs.String("listen", ":8443", "HTTPS listen address for the dashboard and nodes")
+	public := fs.String("public", "", "address nodes dial (IP or host[:port]); default: detected public IPv4 + listen port")
+	fs.Usage = func() {
+		fmt.Fprintf(os.Stderr, `Usage: meshgate-hub [command] [flags]
+
+Commands:
+  (none)     run the hub
+  passwd     set the dashboard password
+  join       print a one-time command that joins a server to this hub
+  version
+
+Flags:
+`)
+		fs.PrintDefaults()
+	}
+	args := os.Args[1:]
+	cmd := ""
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		cmd, args = args[0], args[1:]
+	}
+	_ = fs.Parse(args)
+	if cmd == "" && fs.NArg() > 0 { // flags first, command last
+		cmd = fs.Arg(0)
+	}
+
+	switch cmd {
+	case "version":
+		fmt.Println("meshgate-hub", version.Version)
+		return
+	case "join", "passwd":
+		// Prefer the running hub so its in-memory state stays authoritative.
+		if err := adminCommand(*dir, cmd); err == nil {
+			return
+		} else if !errors.Is(err, errNoHub) {
+			log.Fatal(err)
+		}
+	case "":
+	default:
+		fs.Usage()
+		os.Exit(2)
+	}
+
+	if err := os.MkdirAll(*dir, 0o700); err != nil {
+		log.Fatal(err)
+	}
+	pubHost, pubPort := publicAddr(*public, *listen)
+	cert, pin, err := hub.LoadOrCreateCert(*dir, []string{pubHost})
+	if err != nil {
+		log.Fatalf("certificate: %v", err)
+	}
+	h, err := hub.New(hub.Options{Dir: *dir, CertSHA256: pin, PublicURL: "wss://" + net.JoinHostPort(pubHost, pubPort) + "/v1/node"})
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	switch cmd {
+	case "passwd":
+		if err := h.SetPassword(readLine("New dashboard password (min 10 chars): ")); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println("Password set.")
+		return
+	case "join":
+		tok, err := h.NewJoinToken(time.Hour)
+		if err != nil {
+			log.Fatal(err)
+		}
+		printJoin(tok)
+		return
+	}
+
+	if !h.HasPassword() {
+		pw := randomPassword()
+		if err := h.SetPassword(pw); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("\n  First start: dashboard password is  %s\n  Change it with: meshgate-hub passwd\n\n", pw)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	sock := filepath.Join(*dir, "admin.sock")
+	_ = os.Remove(sock)
+	if ln, err := net.Listen("unix", sock); err != nil {
+		log.Printf("admin socket unavailable (%v); `meshgate-hub join` will not reach this process", err)
+	} else {
+		_ = os.Chmod(sock, 0o600)
+		asrv := &http.Server{Handler: h.AdminHandler(), ReadHeaderTimeout: 5 * time.Second}
+		go func() { _ = asrv.Serve(ln) }()
+		defer asrv.Close()
+		defer os.Remove(sock)
+	}
+
+	srv := &http.Server{
+		Addr:              *listen,
+		Handler:           h.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		ErrorLog:          log.New(os.Stderr, "http: ", 0),
+	}
+	go func() {
+		<-ctx.Done()
+		h.Close()
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
+	}()
+	log.Printf("MeshGate Hub %s: dashboard https://%s  (certificate SHA-256 %s…)", version.Version, net.JoinHostPort(pubHost, pubPort), pin[:16])
+	if err := srv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Fatal(err)
+	}
+}
+
+var errNoHub = errors.New("hub is not running")
+
+// adminCommand runs join/passwd against a running hub via its unix socket.
+func adminCommand(dir, cmd string) error {
+	sock := filepath.Join(dir, "admin.sock")
+	hc := &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+		},
+	}}
+	var body []byte
+	if cmd == "passwd" {
+		if _, err := os.Stat(sock); err != nil {
+			return errNoHub
+		}
+		body, _ = json.Marshal(map[string]string{"password": readLine("New dashboard password (min 10 chars): ")})
+	}
+	resp, err := hc.Post("http://hub/"+cmd, "application/json", bytes.NewReader(body))
+	if err != nil {
+		return errNoHub
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%v", out["error"])
+	}
+	if cmd == "join" {
+		printJoin(out["token"].(string))
+	} else {
+		fmt.Println("Password set.")
+	}
+	return nil
+}
+
+func printJoin(tok string) {
+	fmt.Printf("Run on the server (valid 1 hour, single use):\n\n  meshgate node join '%s'\n\n", tok)
+}
+
+func envOr(k, def string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return def
+}
+
+// publicAddr returns the host and port nodes should dial.
+func publicAddr(public, listen string) (string, string) {
+	_, lport, err := net.SplitHostPort(listen)
+	if err != nil || lport == "" {
+		lport = "8443"
+	}
+	if public != "" {
+		if h, p, err := net.SplitHostPort(public); err == nil {
+			return h, p
+		}
+		return public, lport
+	}
+	if ip := hostip.Public4(); ip != "" {
+		return ip, lport
+	}
+	return hostip.Local4(), lport
+}
+
+func randomPassword() string {
+	b := make([]byte, 12)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+func readLine(prompt string) string {
+	fmt.Print(prompt)
+	var s string
+	_, _ = fmt.Scanln(&s)
+	return strings.TrimSpace(s)
+}

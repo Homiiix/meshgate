@@ -1,0 +1,803 @@
+// Package hub is MeshGate Hub: one small control plane that owns the desired
+// state (servers and tunnel pairs) and drives nodes over their outbound
+// WebSocket connections. It never carries tunnel traffic.
+package hub
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/control"
+)
+
+// Pair states.
+const (
+	StatePending   = "pending"
+	StateDeploying = "deploying"
+	StateHealthy   = "healthy"
+	StateDegraded  = "degraded"
+	StateFailed    = "failed"
+)
+
+var ErrOffline = errors.New("node is offline")
+
+type Options struct {
+	Dir        string // state directory (hub.json, 0600)
+	CertSHA256 string // hex SHA-256 of the TLS leaf certificate nodes must pin
+	PublicURL  string // wss://host:port/v1/node, as nodes should dial it
+	OpTimeout  time.Duration
+}
+
+// NodeRec is an enrolled server.
+type NodeRec struct {
+	ID       string                 `json:"id"`
+	Name     string                 `json:"name"`
+	PubKey   ed25519.PublicKey      `json:"pubkey"`
+	PublicIP string                 `json:"public_ip,omitempty"` // reported by the node or set by the owner
+	SeenIP   string                 `json:"seen_ip,omitempty"`   // source address of its last connection
+	Software string                 `json:"software,omitempty"`
+	Created  time.Time              `json:"created"`
+	LastSeen time.Time              `json:"last_seen"`
+	Tunnels  []control.TunnelStatus `json:"tunnels,omitempty"`
+}
+
+// Address is the IP peers should use to reach this node.
+func (n NodeRec) Address() string {
+	if n.PublicIP != "" {
+		return n.PublicIP
+	}
+	return n.SeenIP
+}
+
+// NodeView is what the API and UI show for a node.
+type NodeView struct {
+	ID       string    `json:"id"`
+	Name     string    `json:"name"`
+	Address  string    `json:"address"`
+	Online   bool      `json:"online"`
+	LastSeen time.Time `json:"last_seen"`
+	Software string    `json:"software,omitempty"`
+}
+
+// PairSpec is what the owner asks for: one tunnel between two servers.
+type PairSpec struct {
+	Name    string   `json:"name"`
+	Iran    string   `json:"iran"`   // node id
+	Kharej  string   `json:"kharej"` // node id
+	Method  string   `json:"method"`
+	Ports   []string `json:"ports,omitempty"`
+	Profile string   `json:"profile,omitempty"`
+}
+
+// Pair is a PairSpec plus what the hub observed while realising it.
+type Pair struct {
+	PairSpec
+	ID           string              `json:"id"`
+	Revision     int                 `json:"revision"`
+	State        string              `json:"state"`
+	LastError    string              `json:"last_error,omitempty"`
+	IranTunnel   string              `json:"iran_tunnel,omitempty"`
+	KharejTunnel string              `json:"kharej_tunnel,omitempty"`
+	IranTest     *control.TestResult `json:"iran_test,omitempty"`
+	KharejTest   *control.TestResult `json:"kharej_test,omitempty"`
+	Updated      time.Time           `json:"updated"`
+}
+
+type joinRec struct {
+	Expires time.Time `json:"expires"`
+	Used    bool      `json:"used"`
+}
+
+type state struct {
+	HubKeySeed []byte              `json:"hub_key_seed"`
+	Nodes      map[string]*NodeRec `json:"nodes"`
+	Joins      map[string]*joinRec `json:"joins"` // key: hex sha256(secret)
+	Pairs      map[string]*Pair    `json:"pairs"`
+	Owner      *ownerRec           `json:"owner,omitempty"`
+}
+
+type conn struct {
+	ws      *websocket.Conn
+	wmu     sync.Mutex
+	pending map[string]chan control.Report
+	pmu     sync.Mutex
+}
+
+// Hub holds state and live node connections.
+type Hub struct {
+	opt     Options
+	mu      sync.Mutex // guards st and saves
+	st      state
+	key     ed25519.PrivateKey
+	cmu     sync.Mutex
+	conns   map[string]*conn
+	pairMu  sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
+	nodeMu  sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
+	upgrade websocket.Upgrader
+}
+
+func New(opt Options) (*Hub, error) {
+	if opt.OpTimeout == 0 {
+		opt.OpTimeout = 90 * time.Second
+	}
+	if err := os.MkdirAll(opt.Dir, 0o700); err != nil {
+		return nil, err
+	}
+	h := &Hub{opt: opt, conns: map[string]*conn{}, upgrade: websocket.Upgrader{
+		ReadBufferSize: 4096, WriteBufferSize: 4096,
+		// Nodes are not browsers: refuse any request carrying an Origin.
+		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
+	}}
+	b, err := os.ReadFile(h.statePath())
+	switch {
+	case err == nil:
+		if err := json.Unmarshal(b, &h.st); err != nil {
+			return nil, fmt.Errorf("corrupt %s: %w", h.statePath(), err)
+		}
+	case errors.Is(err, os.ErrNotExist):
+	default:
+		return nil, err
+	}
+	if h.st.Nodes == nil {
+		h.st.Nodes = map[string]*NodeRec{}
+	}
+	if h.st.Joins == nil {
+		h.st.Joins = map[string]*joinRec{}
+	}
+	if h.st.Pairs == nil {
+		h.st.Pairs = map[string]*Pair{}
+	}
+	if len(h.st.HubKeySeed) != ed25519.SeedSize {
+		h.st.HubKeySeed = make([]byte, ed25519.SeedSize)
+		if _, err := rand.Read(h.st.HubKeySeed); err != nil {
+			return nil, err
+		}
+	}
+	h.key = ed25519.NewKeyFromSeed(h.st.HubKeySeed)
+	// A restarted hub knows no in-flight deploys: they did not finish.
+	for _, p := range h.st.Pairs {
+		if p.State == StateDeploying {
+			p.State, p.LastError = StateDegraded, "hub restarted during deployment; deploy again"
+		}
+	}
+	return h, h.saveLocked()
+}
+
+func (h *Hub) statePath() string     { return filepath.Join(h.opt.Dir, "hub.json") }
+func (h *Hub) Dir() string           { return h.opt.Dir }
+func (h *Hub) CertSHA256() string    { return h.opt.CertSHA256 }
+func (h *Hub) SetPublicURL(u string) { h.mu.Lock(); h.opt.PublicURL = u; h.mu.Unlock() }
+
+func (h *Hub) saveLocked() error {
+	b, err := json.MarshalIndent(h.st, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(h.statePath(), b, 0o600)
+}
+
+func (h *Hub) save() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.saveLocked()
+}
+
+// NewJoinToken creates a single-use enrollment token valid for ttl.
+func (h *Hub) NewJoinToken(ttl time.Duration) (string, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.opt.PublicURL == "" {
+		return "", errors.New("hub public URL is not set")
+	}
+	secret := control.NewID() + control.NewID()
+	sum := sha256.Sum256([]byte(secret))
+	now := time.Now()
+	for k, j := range h.st.Joins { // forget tokens that can no longer be used
+		if j.Used || now.After(j.Expires) {
+			delete(h.st.Joins, k)
+		}
+	}
+	h.st.Joins[hex.EncodeToString(sum[:])] = &joinRec{Expires: now.Add(ttl)}
+	if err := h.saveLocked(); err != nil {
+		return "", err
+	}
+	return control.JoinToken{Hub: h.opt.PublicURL, Secret: secret, CertSHA256: h.opt.CertSHA256, HubKey: h.key.Public().(ed25519.PublicKey)}.Encode()
+}
+
+// Nodes lists enrolled servers, sorted by name.
+func (h *Hub) Nodes() []NodeView {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cmu.Lock()
+	defer h.cmu.Unlock()
+	out := make([]NodeView, 0, len(h.st.Nodes))
+	for _, n := range h.st.Nodes {
+		_, online := h.conns[n.ID]
+		out = append(out, NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), Online: online, LastSeen: n.LastSeen, Software: n.Software})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func (h *Hub) node(id string) (NodeRec, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n, ok := h.st.Nodes[id]
+	if !ok {
+		return NodeRec{}, false
+	}
+	return *n, true
+}
+
+// SetNodeAddress overrides the public address peers use for a node.
+func (h *Hub) SetNodeAddress(id, ip string) error {
+	if ip != "" && net.ParseIP(ip) == nil {
+		return fmt.Errorf("invalid IP address %q", ip)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n, ok := h.st.Nodes[id]
+	if !ok {
+		return fmt.Errorf("unknown node %q", id)
+	}
+	n.PublicIP = ip
+	return h.saveLocked()
+}
+
+// RemoveNode forgets a server. It refuses while pairs still use it.
+func (h *Hub) RemoveNode(id string) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, p := range h.st.Pairs {
+		if p.Iran == id || p.Kharej == id {
+			return fmt.Errorf("node is used by pair %q; remove the pair first", p.Name)
+		}
+	}
+	delete(h.st.Nodes, id)
+	h.cmu.Lock()
+	if c := h.conns[id]; c != nil {
+		_ = c.ws.Close()
+	}
+	h.cmu.Unlock()
+	return h.saveLocked()
+}
+
+var pairName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,14}$`)
+
+func (h *Hub) validate(s *PairSpec, existingID string) error {
+	s.Name = strings.ToLower(strings.TrimSpace(s.Name))
+	if !pairName.MatchString(s.Name) {
+		return errors.New("name must be 1-15 characters: a-z, 0-9 and '-'")
+	}
+	if s.Iran == s.Kharej {
+		return errors.New("choose two different servers")
+	}
+	for _, id := range []string{s.Iran, s.Kharej} {
+		if _, ok := h.st.Nodes[id]; !ok {
+			return fmt.Errorf("unknown server %q", id)
+		}
+	}
+	m, ok := catalog.LookupMethod(s.Method)
+	if !ok {
+		return fmt.Errorf("unknown method %q", s.Method)
+	}
+	if m.Legacy {
+		return fmt.Errorf("method %q is not available for new tunnels", s.Method)
+	}
+	s.Method = m.Name
+	if s.Profile == "" {
+		s.Profile = catalog.ProfileAuto
+	}
+	if p, ok := catalog.NormalizeProfile(s.Profile); ok {
+		s.Profile = p
+	} else {
+		return fmt.Errorf("unknown profile %q", s.Profile)
+	}
+	for _, p := range h.st.Pairs {
+		if p.ID != existingID && p.Name == s.Name {
+			return fmt.Errorf("a pair named %q already exists", s.Name)
+		}
+	}
+	return nil
+}
+
+// PutPair stores a new pair (state pending). Deploy realises it.
+func (h *Hub) PutPair(s PairSpec) (Pair, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.validate(&s, ""); err != nil {
+		return Pair{}, err
+	}
+	p := &Pair{PairSpec: s, ID: control.NewID()[:12], Revision: 1, State: StatePending, Updated: time.Now()}
+	h.st.Pairs[p.ID] = p
+	return *p, h.saveLocked()
+}
+
+func (h *Hub) Pair(id string) (Pair, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p, ok := h.st.Pairs[id]
+	if !ok {
+		return Pair{}, false
+	}
+	return *p, true
+}
+
+func (h *Hub) Pairs() []Pair {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make([]Pair, 0, len(h.st.Pairs))
+	for _, p := range h.st.Pairs {
+		out = append(out, *p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+func (h *Hub) updatePair(id string, f func(*Pair)) (Pair, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p, ok := h.st.Pairs[id]
+	if !ok {
+		return Pair{}, fmt.Errorf("unknown pair %q", id)
+	}
+	f(p)
+	p.Updated = time.Now()
+	return *p, h.saveLocked()
+}
+
+func lockFor(m *sync.Map, key string) func() {
+	v, _ := m.LoadOrStore(key, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
+
+// Call sends one signed operation to a node and waits for its report.
+func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload any) (control.Report, error) {
+	h.cmu.Lock()
+	c := h.conns[nodeID]
+	h.cmu.Unlock()
+	if c == nil {
+		name := nodeID
+		if n, ok := h.node(nodeID); ok {
+			name = n.Name
+		}
+		return control.Report{}, fmt.Errorf("%s: %w", name, ErrOffline)
+	}
+	env := control.Envelope{V: control.Version, Node: nodeID, OpID: control.NewID(), PairID: pairID, Action: action,
+		Expires: time.Now().Add(min(h.opt.OpTimeout, control.MaxTTL)).UnixMilli()}
+	if payload != nil {
+		env.Payload = control.MustJSON(payload)
+	}
+	control.Sign(h.key, &env)
+	ch := make(chan control.Report, 1)
+	c.pmu.Lock()
+	c.pending[env.OpID] = ch
+	c.pmu.Unlock()
+	defer func() { c.pmu.Lock(); delete(c.pending, env.OpID); c.pmu.Unlock() }()
+	c.wmu.Lock()
+	_ = c.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	err := c.ws.WriteJSON(control.Frame{Type: control.FrameOp, Op: &env})
+	c.wmu.Unlock()
+	if err != nil {
+		return control.Report{}, fmt.Errorf("send to node: %w", err)
+	}
+	tctx, cancel := context.WithTimeout(ctx, h.opt.OpTimeout)
+	defer cancel()
+	select {
+	case r := <-ch:
+		if !r.OK {
+			return r, errors.New(r.Error)
+		}
+		return r, nil
+	case <-tctx.Done():
+		return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, tctx.Err())
+	}
+}
+
+func decodeResult[T any](r control.Report) (T, error) {
+	var v T
+	if len(r.Result) == 0 {
+		return v, errors.New("node returned no result")
+	}
+	return v, json.Unmarshal(r.Result, &v)
+}
+
+// Deploy realises a pair: create + start on the Iran server, hand its setup
+// link to the Kharej server, then test from both sides. A failure rolls back
+// whatever this attempt created.
+func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
+	defer lockFor(&h.pairMu, id)()
+	p, ok := h.Pair(id)
+	if !ok {
+		return Pair{}, fmt.Errorf("unknown pair %q", id)
+	}
+	iranN, ok1 := h.node(p.Iran)
+	kharejN, ok2 := h.node(p.Kharej)
+	if !ok1 || !ok2 {
+		return h.fail(id, errors.New("a server of this pair is no longer enrolled"))
+	}
+	if kharejN.Address() == "" || iranN.Address() == "" {
+		return h.fail(id, errors.New("a server has no known public address; set it on the Servers page"))
+	}
+	// Index allocation happens on the nodes; serialize deploys that touch them.
+	first, second := p.Iran, p.Kharej
+	if second < first {
+		first, second = second, first
+	}
+	defer lockFor(&h.nodeMu, first)()
+	defer lockFor(&h.nodeMu, second)()
+
+	if _, err := h.updatePair(id, func(q *Pair) { q.State, q.LastError, q.Revision = StateDeploying, "", q.Revision+1 }); err != nil {
+		return Pair{}, err
+	}
+	// Redeploy: tear down the previous incarnation first (best effort).
+	if p.IranTunnel != "" || p.KharejTunnel != "" {
+		h.teardown(ctx, p)
+		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel = "", "" })
+	}
+
+	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
+		Ports: append([]string(nil), p.Ports...), Profile: p.Profile}
+	r, err := h.Call(ctx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
+	if err != nil {
+		return h.fail(id, fmt.Errorf("%s (iran): %w", iranN.Name, err))
+	}
+	created, err := decodeResult[control.TunnelResult](r)
+	if err != nil || created.Link == "" {
+		return h.fail(id, fmt.Errorf("%s (iran) returned no setup link", iranN.Name))
+	}
+	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
+
+	r, err = h.Call(ctx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
+	if err != nil {
+		h.rollback(ctx, id, p.Iran, created.Name, "", "")
+		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
+	}
+	imported, err := decodeResult[control.TunnelResult](r)
+	if err != nil {
+		h.rollback(ctx, id, p.Iran, created.Name, "", "")
+		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
+	}
+	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
+	if !created.Started || !imported.Started {
+		msg := strings.TrimSpace(created.StartError + " " + imported.StartError)
+		return h.fail(id, fmt.Errorf("saved on both servers but not started: %s", msg))
+	}
+	return h.Test(ctx, id)
+}
+
+// Test probes a deployed pair from both servers, retrying while the tunnel
+// comes up, and records the verdict.
+func (h *Hub) Test(ctx context.Context, id string) (Pair, error) {
+	p, ok := h.Pair(id)
+	if !ok {
+		return Pair{}, fmt.Errorf("unknown pair %q", id)
+	}
+	if p.IranTunnel == "" || p.KharejTunnel == "" {
+		return p, errors.New("pair is not deployed")
+	}
+	var it, kt control.TestResult
+	var lastErr error
+	deadline := time.Now().Add(45 * time.Second)
+	for attempt := 0; ; attempt++ {
+		lastErr = nil
+		if r, err := h.Call(ctx, p.Iran, id, control.ActTest, control.NamePayload{Name: p.IranTunnel}); err != nil {
+			lastErr = err
+		} else if it, err = decodeResult[control.TestResult](r); err != nil {
+			lastErr = err
+		}
+		if r, err := h.Call(ctx, p.Kharej, id, control.ActTest, control.NamePayload{Name: p.KharejTunnel}); err != nil {
+			lastErr = err
+		} else if kt, err = decodeResult[control.TestResult](r); err != nil {
+			lastErr = err
+		}
+		if lastErr == nil && it.OK && kt.OK {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(min(time.Duration(attempt+1)*time.Second, 5*time.Second)):
+		}
+	}
+	healthy := lastErr == nil && it.OK && kt.OK
+	q, err := h.updatePair(id, func(q *Pair) {
+		q.IranTest, q.KharejTest = &it, &kt
+		switch {
+		case healthy:
+			q.State, q.LastError = StateHealthy, ""
+		case lastErr != nil:
+			q.State, q.LastError = StateDegraded, lastErr.Error()
+		default:
+			q.State, q.LastError = StateDegraded, "tunnel is up but the end-to-end probe failed: "+strings.TrimSpace(it.Detail+" "+kt.Detail)
+		}
+	})
+	if err != nil {
+		return q, err
+	}
+	if !healthy {
+		return q, errors.New(q.LastError)
+	}
+	return q, nil
+}
+
+func (h *Hub) fail(id string, err error) (Pair, error) {
+	p, _ := h.updatePair(id, func(q *Pair) { q.State, q.LastError = StateFailed, err.Error() })
+	return p, err
+}
+
+func (h *Hub) rollback(ctx context.Context, pairID, iranNode, iranTunnel, kharejNode, kharejTunnel string) {
+	if iranTunnel != "" {
+		_, _ = h.Call(ctx, iranNode, pairID, control.ActRemove, control.NamePayload{Name: iranTunnel})
+	}
+	if kharejTunnel != "" {
+		_, _ = h.Call(ctx, kharejNode, pairID, control.ActRemove, control.NamePayload{Name: kharejTunnel})
+	}
+	_, _ = h.updatePair(pairID, func(q *Pair) {
+		if iranTunnel != "" {
+			q.IranTunnel = ""
+		}
+		if kharejTunnel != "" {
+			q.KharejTunnel = ""
+		}
+	})
+}
+
+func (h *Hub) teardown(ctx context.Context, p Pair) []error {
+	var errs []error
+	if p.IranTunnel != "" {
+		if _, err := h.Call(ctx, p.Iran, p.ID, control.ActRemove, control.NamePayload{Name: p.IranTunnel}); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if p.KharejTunnel != "" {
+		if _, err := h.Call(ctx, p.Kharej, p.ID, control.ActRemove, control.NamePayload{Name: p.KharejTunnel}); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errs
+}
+
+// RemovePair removes the tunnels on both servers, then forgets the pair. If a
+// server is offline the pair is kept (state degraded) so nothing is orphaned,
+// unless force is set.
+func (h *Hub) RemovePair(ctx context.Context, id string) error {
+	return h.removePair(ctx, id, false)
+}
+
+func (h *Hub) ForceRemovePair(ctx context.Context, id string) error {
+	return h.removePair(ctx, id, true)
+}
+
+func (h *Hub) removePair(ctx context.Context, id string, force bool) error {
+	defer lockFor(&h.pairMu, id)()
+	p, ok := h.Pair(id)
+	if !ok {
+		return fmt.Errorf("unknown pair %q", id)
+	}
+	if errs := h.teardown(ctx, p); len(errs) > 0 && !force {
+		err := errors.Join(errs...)
+		_, _ = h.updatePair(id, func(q *Pair) { q.State, q.LastError = StateDegraded, "remove: "+err.Error() })
+		return err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.st.Pairs, id)
+	return h.saveLocked()
+}
+
+// SetPairState lets callers that run their own operations (start/stop) record results.
+func (h *Hub) startStop(ctx context.Context, id string, start bool) (Pair, error) {
+	defer lockFor(&h.pairMu, id)()
+	p, ok := h.Pair(id)
+	if !ok {
+		return Pair{}, fmt.Errorf("unknown pair %q", id)
+	}
+	if p.IranTunnel == "" || p.KharejTunnel == "" {
+		return p, errors.New("pair is not deployed")
+	}
+	action := control.ActStop
+	if start {
+		action = control.ActStart
+	}
+	var errs []error
+	if _, err := h.Call(ctx, p.Iran, id, action, control.NamePayload{Name: p.IranTunnel}); err != nil {
+		errs = append(errs, err)
+	}
+	if _, err := h.Call(ctx, p.Kharej, id, action, control.NamePayload{Name: p.KharejTunnel}); err != nil {
+		errs = append(errs, err)
+	}
+	err := errors.Join(errs...)
+	q, _ := h.updatePair(id, func(q *Pair) {
+		switch {
+		case err != nil:
+			q.State, q.LastError = StateDegraded, err.Error()
+		case start:
+			q.State, q.LastError = StatePending, "started; run a test"
+		default:
+			q.State, q.LastError = "stopped", ""
+		}
+	})
+	return q, err
+}
+
+func (h *Hub) StartPair(ctx context.Context, id string) (Pair, error) {
+	return h.startStop(ctx, id, true)
+}
+func (h *Hub) StopPair(ctx context.Context, id string) (Pair, error) {
+	return h.startStop(ctx, id, false)
+}
+
+// Close drops every node connection (nodes reconnect with backoff). Call it on
+// shutdown: hijacked WebSockets are not closed by http.Server.Shutdown.
+func (h *Hub) Close() {
+	h.cmu.Lock()
+	defer h.cmu.Unlock()
+	for id, c := range h.conns {
+		_ = c.ws.Close()
+		delete(h.conns, id)
+	}
+}
+
+// ---------------------------------------------------------------- node channel
+
+func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
+	ws, err := h.upgrade.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	ws.SetReadLimit(1 << 20)
+	nonce := make([]byte, 32)
+	_, _ = rand.Read(nonce)
+	_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	if err := ws.WriteJSON(control.Frame{Type: control.FrameChallenge, Nonce: nonce}); err != nil {
+		ws.Close()
+		return
+	}
+	_ = ws.SetReadDeadline(time.Now().Add(15 * time.Second))
+	var f control.Frame
+	if err := ws.ReadJSON(&f); err != nil {
+		ws.Close()
+		return
+	}
+	seen, _, _ := net.SplitHostPort(r.RemoteAddr)
+	refuse := func(msg string) {
+		_ = ws.WriteJSON(control.Frame{Type: control.FrameError, Error: msg})
+		ws.Close()
+	}
+	switch f.Type {
+	case control.FrameEnroll:
+		id, err := h.enroll(f, nonce, seen)
+		if err != nil {
+			refuse(err.Error())
+			return
+		}
+		_ = ws.WriteJSON(control.Frame{Type: control.FrameWelcome, Node: id})
+		ws.Close()
+	case control.FrameHello:
+		n, ok := h.node(f.Node)
+		if !ok || !control.VerifyHello(n.PubKey, f.Node, nonce, f.Sig) {
+			refuse("unknown node or bad signature")
+			return
+		}
+		h.mu.Lock()
+		if rec := h.st.Nodes[f.Node]; rec != nil {
+			rec.SeenIP, rec.LastSeen, rec.Software = seen, time.Now(), f.Software
+			if f.PublicIP != "" && net.ParseIP(f.PublicIP) != nil && rec.PublicIP == "" {
+				rec.PublicIP = f.PublicIP
+			}
+		}
+		_ = h.saveLocked()
+		h.mu.Unlock()
+		// Welcome before publishing the connection: once it is in h.conns, Call
+		// may write to it concurrently.
+		if err := ws.WriteJSON(control.Frame{Type: control.FrameWelcome, Node: f.Node}); err != nil {
+			ws.Close()
+			return
+		}
+		c := &conn{ws: ws, pending: map[string]chan control.Report{}}
+		h.cmu.Lock()
+		if old := h.conns[f.Node]; old != nil {
+			_ = old.ws.Close()
+		}
+		h.conns[f.Node] = c
+		h.cmu.Unlock()
+		h.readLoop(f.Node, n.PubKey, c)
+	default:
+		refuse("expected hello or enroll")
+	}
+}
+
+func (h *Hub) enroll(f control.Frame, nonce []byte, seen string) (string, error) {
+	if len(f.PubKey) != ed25519.PublicKeySize || !control.VerifyHello(f.PubKey, "enroll", nonce, f.Sig) {
+		return "", errors.New("bad enrollment signature")
+	}
+	sum := sha256.Sum256([]byte(f.Secret))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	j, ok := h.st.Joins[hex.EncodeToString(sum[:])]
+	if !ok || j.Used || time.Now().After(j.Expires) {
+		return "", errors.New("join token is invalid, expired or already used")
+	}
+	j.Used = true
+	id := control.NewID()[:12]
+	name := strings.TrimSpace(f.Name)
+	if name == "" || len(name) > 40 {
+		name = "server-" + id[:4]
+	}
+	ip := ""
+	if net.ParseIP(f.PublicIP) != nil {
+		ip = f.PublicIP
+	}
+	h.st.Nodes[id] = &NodeRec{ID: id, Name: name, PubKey: f.PubKey, PublicIP: ip, SeenIP: seen, Software: f.Software,
+		Created: time.Now(), LastSeen: time.Now()}
+	return id, h.saveLocked()
+}
+
+func (h *Hub) readLoop(nodeID string, pub ed25519.PublicKey, c *conn) {
+	defer func() {
+		h.cmu.Lock()
+		if h.conns[nodeID] == c {
+			delete(h.conns, nodeID)
+		}
+		h.cmu.Unlock()
+		_ = c.ws.Close()
+		h.mu.Lock()
+		if rec := h.st.Nodes[nodeID]; rec != nil {
+			rec.LastSeen = time.Now()
+			_ = h.saveLocked()
+		}
+		h.mu.Unlock()
+	}()
+	c.ws.SetPingHandler(func(data string) error {
+		_ = c.ws.SetReadDeadline(time.Now().Add(120 * time.Second))
+		c.wmu.Lock()
+		defer c.wmu.Unlock()
+		return c.ws.WriteControl(websocket.PongMessage, []byte(data), time.Now().Add(10*time.Second))
+	})
+	for {
+		_ = c.ws.SetReadDeadline(time.Now().Add(120 * time.Second))
+		var f control.Frame
+		if err := c.ws.ReadJSON(&f); err != nil {
+			return
+		}
+		if f.Type != control.FrameReport || f.Report == nil || f.Report.Node != nodeID || control.VerifyReport(pub, *f.Report) != nil {
+			continue
+		}
+		if f.Report.OpID == "" {
+			continue // unsolicited status push: reserved for a later version
+		}
+		c.pmu.Lock()
+		ch := c.pending[f.Report.OpID]
+		c.pmu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- *f.Report:
+			default:
+			}
+		}
+	}
+}

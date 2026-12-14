@@ -1,0 +1,200 @@
+package node
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"strings"
+	"sync"
+
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/control"
+	"meshgate/pkg/hostip"
+	"meshgate/pkg/tunnel"
+)
+
+// TunnelExecutor runs operations against this server's real MeshGate store and
+// systemd units, exactly as the local panel would.
+type TunnelExecutor struct {
+	StoreDir string
+	mu       sync.Mutex
+}
+
+func (e *TunnelExecutor) store() (*catalog.Store, error) { return catalog.LoadStore(e.StoreDir) }
+
+// defaultLocalIP mirrors the panel's choice: kernel tunnels bind the interface
+// address; L4/reverse/carrier tunnels advertise the public IPv4 behind 1:1 NAT.
+func defaultLocalIP(tc catalog.TunnelConfig) string {
+	loc := hostip.Local4()
+	if m, ok := catalog.LookupMethod(tc.Method); ok && (m.L4() || tc.Reverse || tc.Carrier || m.StreamStealth()) {
+		if ip := net.ParseIP(loc); ip == nil || ip.IsPrivate() {
+			if pub := hostip.Public4(); pub != "" {
+				return pub
+			}
+		}
+	}
+	return loc
+}
+
+func (e *TunnelExecutor) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if tc.Role != "iran" {
+		return control.TunnelResult{}, fmt.Errorf("create is only used for the iran side, got role %q", tc.Role)
+	}
+	if strings.TrimSpace(tc.LocalIP) == "" {
+		tc.LocalIP = defaultLocalIP(tc)
+	}
+	if tc.MTU == 0 && !tc.InterfaceLess() {
+		if m, ok := catalog.LookupMethod(tc.Method); ok && !m.L4() {
+			if underlay, detected := tunnel.DetectUnderlayMTU(tc.LocalIP, tc.RemoteIP); detected && underlay < 1500 {
+				tc.MTU = tunnel.DefaultMTUForConfig(tc, m, underlay)
+			}
+		}
+	}
+	st, err := e.store()
+	if err != nil {
+		return control.TunnelResult{}, err
+	}
+	if err := tunnel.Create(st, &tc); err != nil {
+		return control.TunnelResult{}, err
+	}
+	link, err := catalog.EncodeSetupLink(tc)
+	if err != nil {
+		return control.TunnelResult{}, err
+	}
+	res := control.TunnelResult{Name: tc.Name, Link: link, Started: true}
+	if err := tunnel.Apply(tc); err != nil {
+		res.Started, res.StartError = false, err.Error()
+	}
+	return res, nil
+}
+
+func (e *TunnelExecutor) Import(p control.ImportPayload) (control.TunnelResult, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	tc, err := catalog.DecodeSetupLink(p.Link)
+	if err != nil {
+		return control.TunnelResult{}, err
+	}
+	if p.RemoteIP != "" {
+		if net.ParseIP(p.RemoteIP) == nil {
+			return control.TunnelResult{}, fmt.Errorf("invalid peer address %q", p.RemoteIP)
+		}
+		tc.RemoteIP = p.RemoteIP
+	}
+	if p.Name != "" {
+		tc.Name = p.Name
+	}
+	st, err := e.store()
+	if err != nil {
+		return control.TunnelResult{}, err
+	}
+	if err := tunnel.Import(st, &tc); err != nil {
+		return control.TunnelResult{}, err
+	}
+	res := control.TunnelResult{Name: tc.Name, Started: true}
+	if err := tunnel.Apply(tc); err != nil {
+		res.Started, res.StartError = false, err.Error()
+	}
+	return res, nil
+}
+
+func (e *TunnelExecutor) find(name string) (*catalog.Store, catalog.TunnelConfig, error) {
+	st, err := e.store()
+	if err != nil {
+		return nil, catalog.TunnelConfig{}, err
+	}
+	tc, ok := st.Find(name)
+	if !ok {
+		return st, tc, fmt.Errorf("tunnel %q not found on this server", name)
+	}
+	return st, tc, nil
+}
+
+func (e *TunnelExecutor) Start(name string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	_, tc, err := e.find(name)
+	if err != nil {
+		return err
+	}
+	return tunnel.Apply(tc)
+}
+
+func (e *TunnelExecutor) Stop(name string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	_, tc, err := e.find(name)
+	if err != nil {
+		return err
+	}
+	return tunnel.Stop(tc)
+}
+
+// Remove deletes a tunnel; a tunnel that is already gone counts as removed.
+func (e *TunnelExecutor) Remove(name string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st, _, err := e.find(name)
+	if err != nil {
+		if st != nil {
+			return nil
+		}
+		return err
+	}
+	return tunnel.Remove(st, name)
+}
+
+func (e *TunnelExecutor) Status(name string) ([]control.TunnelStatus, error) {
+	st, err := e.store()
+	if err != nil {
+		return nil, err
+	}
+	var tcs []catalog.TunnelConfig
+	for _, tc := range st.Tunnels {
+		if name == "" || tc.Name == name {
+			tcs = append(tcs, tc)
+		}
+	}
+	if name != "" && len(tcs) == 0 {
+		return nil, fmt.Errorf("tunnel %q not found on this server", name)
+	}
+	states := tunnel.GetStatuses(tcs)
+	out := make([]control.TunnelStatus, len(tcs))
+	for i, tc := range tcs {
+		s := states[i]
+		out[i] = control.TunnelStatus{Name: tc.Name, Method: tc.Method, Role: tc.Role, Service: s.Service,
+			LinkUp: s.LinkUp, Up: s.Up(), RxBytes: s.RxBytes, TxBytes: s.TxBytes}
+	}
+	return out, nil
+}
+
+func (e *TunnelExecutor) Test(ctx context.Context, name string) (control.TestResult, error) {
+	_, tc, err := e.find(name)
+	if err != nil {
+		return control.TestResult{}, err
+	}
+	res := control.TestResult{Name: name}
+	s := tunnel.GetStatus(tc)
+	if !s.Up() {
+		res.Detail = fmt.Sprintf("service %s, link up %v", s.Service, s.LinkUp)
+		return res, nil
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if !tunnel.VerifiedPeer(tc, s) {
+			res.Detail = "peer not reachable through the tunnel yet"
+			return
+		}
+		p := tunnel.MeasurePing(tc)
+		res.OK, res.RTTms, res.Loss = true, p.RTTMs, p.LossPct
+	}()
+	select {
+	case <-done:
+		return res, nil
+	case <-ctx.Done():
+		return control.TestResult{Name: name, Detail: "test timed out"}, nil
+	}
+}

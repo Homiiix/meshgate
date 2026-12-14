@@ -1,0 +1,374 @@
+package hub
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	_ "embed"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/scrypt"
+
+	"meshgate/pkg/catalog"
+)
+
+//go:embed ui/index.html
+var indexHTML []byte
+
+type ownerRec struct {
+	Salt []byte `json:"salt"`
+	Hash []byte `json:"hash"`
+}
+
+func hashPassword(pw string, salt []byte) []byte {
+	// N=2^14, r=8 needs 16 MiB transiently; return it to the OS right away so
+	// the hub's idle footprint stays small on 512 MB servers.
+	h, _ := scrypt.Key([]byte(pw), salt, 1<<14, 8, 1, 32)
+	debug.FreeOSMemory()
+	return h
+}
+
+// SetPassword sets the owner password (min 10 characters).
+func (h *Hub) SetPassword(pw string) error {
+	if len(pw) < 10 {
+		return errors.New("password must be at least 10 characters")
+	}
+	salt := make([]byte, 16)
+	_, _ = rand.Read(salt)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.st.Owner = &ownerRec{Salt: salt, Hash: hashPassword(pw, salt)}
+	return h.saveLocked()
+}
+
+// HasPassword reports whether an owner password is set.
+func (h *Hub) HasPassword() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.st.Owner != nil
+}
+
+func (h *Hub) checkPassword(pw string) bool {
+	h.mu.Lock()
+	o := h.st.Owner
+	h.mu.Unlock()
+	if o == nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(hashPassword(pw, o.Salt), o.Hash) == 1
+}
+
+// web is the owner-facing HTTP side: login, JSON API and the embedded UI.
+type web struct {
+	h          *Hub
+	sessionKey []byte
+	fails      sync.Map // ip -> *failWindow
+	bg         context.Context
+}
+
+type failWindow struct {
+	mu    sync.Mutex
+	n     int
+	start time.Time
+}
+
+const sessionTTL = 12 * time.Hour
+
+// Handler serves /v1/node for nodes and the owner UI/API on everything else.
+func (h *Hub) Handler() http.Handler {
+	w := &web{h: h, sessionKey: make([]byte, 32), bg: context.Background()}
+	_, _ = rand.Read(w.sessionKey)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/node", h.serveNode)
+	mux.HandleFunc("GET /{$}", w.index)
+	mux.HandleFunc("POST /api/login", w.login)
+	mux.HandleFunc("POST /api/logout", w.auth(w.logout))
+	mux.HandleFunc("GET /api/state", w.auth(w.state))
+	mux.HandleFunc("POST /api/join", w.auth(w.join))
+	mux.HandleFunc("PUT /api/nodes/{id}", w.auth(w.putNode))
+	mux.HandleFunc("DELETE /api/nodes/{id}", w.auth(w.deleteNode))
+	mux.HandleFunc("POST /api/pairs", w.auth(w.createPair))
+	mux.HandleFunc("POST /api/pairs/{id}/{action}", w.auth(w.pairAction))
+	mux.HandleFunc("DELETE /api/pairs/{id}", w.auth(w.deletePair))
+	return securityHeaders(mux)
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hd := w.Header()
+		hd.Set("X-Content-Type-Options", "nosniff")
+		hd.Set("X-Frame-Options", "DENY")
+		hd.Set("Referrer-Policy", "no-referrer")
+		hd.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+		hd.Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, err error) {
+	writeJSON(w, code, map[string]string{"error": err.Error()})
+}
+
+func decode(r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(nil, r.Body, 64<<10)
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	return d.Decode(v)
+}
+
+func (s *web) mac(parts ...string) string {
+	m := hmac.New(sha256.New, s.sessionKey)
+	m.Write([]byte(strings.Join(parts, "|")))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
+}
+
+func (s *web) session(r *http.Request) (string, bool) {
+	c, err := r.Cookie("mg_session")
+	if err != nil {
+		return "", false
+	}
+	exp, sig, ok := strings.Cut(c.Value, ".")
+	if !ok {
+		return "", false
+	}
+	n, err := strconv.ParseInt(exp, 10, 64)
+	if err != nil || time.Now().Unix() > n {
+		return "", false
+	}
+	if !hmac.Equal([]byte(sig), []byte(s.mac("session", exp))) {
+		return "", false
+	}
+	return c.Value, true
+}
+
+func (s *web) csrfFor(session string) string { return s.mac("csrf", session) }
+
+// auth requires a session; writes also need the CSRF header, JSON and same origin.
+func (s *web) auth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sess, ok := s.session(r)
+		if !ok {
+			writeErr(w, http.StatusUnauthorized, errors.New("login required"))
+			return
+		}
+		if r.Method != http.MethodGet {
+			if o := r.Header.Get("Origin"); o != "" && !sameOrigin(o, r.Host) {
+				writeErr(w, http.StatusForbidden, errors.New("cross-origin request refused"))
+				return
+			}
+			if !hmac.Equal([]byte(r.Header.Get("X-MG-CSRF")), []byte(s.csrfFor(sess))) {
+				writeErr(w, http.StatusForbidden, errors.New("missing or bad CSRF token"))
+				return
+			}
+			if r.ContentLength > 0 && !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+				writeErr(w, http.StatusUnsupportedMediaType, errors.New("JSON required"))
+				return
+			}
+		}
+		next(w, r)
+	}
+}
+
+func sameOrigin(origin, host string) bool {
+	o := strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
+	return o == host
+}
+
+func clientIP(r *http.Request) string {
+	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if p := net.ParseIP(ip); p != nil && p.To4() == nil {
+		return p.Mask(net.CIDRMask(64, 128)).String() // one IPv6 /64 is one client
+	}
+	return ip
+}
+
+func (s *web) index(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(indexHTML)
+}
+
+func (s *web) login(w http.ResponseWriter, r *http.Request) {
+	ip := clientIP(r)
+	v, _ := s.fails.LoadOrStore(ip, &failWindow{start: time.Now()})
+	fw := v.(*failWindow)
+	fw.mu.Lock()
+	if time.Since(fw.start) > 5*time.Minute {
+		fw.n, fw.start = 0, time.Now()
+	}
+	blocked := fw.n >= 5
+	fw.mu.Unlock()
+	if blocked {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many failed logins; wait 5 minutes"))
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := decode(r, &req); err != nil || !s.h.checkPassword(req.Password) {
+		fw.mu.Lock()
+		fw.n++
+		fw.mu.Unlock()
+		time.Sleep(300 * time.Millisecond)
+		writeErr(w, http.StatusUnauthorized, errors.New("wrong password"))
+		return
+	}
+	exp := strconv.FormatInt(time.Now().Add(sessionTTL).Unix(), 10)
+	val := exp + "." + s.mac("session", exp)
+	http.SetCookie(w, &http.Cookie{Name: "mg_session", Value: val, Path: "/", HttpOnly: true, Secure: r.TLS != nil,
+		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
+	writeJSON(w, http.StatusOK, map[string]string{"csrf": s.csrfFor(val)})
+}
+
+func (s *web) logout(w http.ResponseWriter, r *http.Request) {
+	http.SetCookie(w, &http.Cookie{Name: "mg_session", Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+type methodView struct {
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Family  string `json:"family"`
+	Summary string `json:"summary,omitempty"`
+}
+
+func methodViews() []methodView {
+	var out []methodView
+	for _, m := range catalog.Methods {
+		if !m.Legacy {
+			out = append(out, methodView{Name: m.Name, Title: m.Title, Family: string(m.Family), Summary: m.Summary})
+		}
+	}
+	return out
+}
+
+func (s *web) state(w http.ResponseWriter, r *http.Request) {
+	sess, _ := s.session(r)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"nodes":   s.h.Nodes(),
+		"pairs":   s.h.Pairs(),
+		"methods": methodViews(),
+		"csrf":    s.csrfFor(sess),
+	})
+}
+
+func (s *web) join(w http.ResponseWriter, r *http.Request) {
+	tok, err := s.h.NewJoinToken(time.Hour)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{
+		"token":   tok,
+		"command": "meshgate node join '" + tok + "'",
+		"expires": time.Now().Add(time.Hour).Format(time.RFC3339),
+	})
+}
+
+func (s *web) putNode(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Address string `json:"address"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.h.SetNodeAddress(r.PathValue("id"), strings.TrimSpace(req.Address)); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *web) deleteNode(w http.ResponseWriter, r *http.Request) {
+	if err := s.h.RemoveNode(r.PathValue("id")); err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// background runs a long pair operation after the HTTP response; the UI polls /api/state.
+func (s *web) background(f func(ctx context.Context)) {
+	go func() {
+		ctx, cancel := context.WithTimeout(s.bg, 5*time.Minute)
+		defer cancel()
+		f(ctx)
+	}()
+}
+
+func (s *web) createPair(w http.ResponseWriter, r *http.Request) {
+	var spec PairSpec
+	if err := decode(r, &spec); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	p, err := s.h.PutPair(spec)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.background(func(ctx context.Context) { _, _ = s.h.Deploy(ctx, p.ID) })
+	writeJSON(w, http.StatusAccepted, p)
+}
+
+func (s *web) pairAction(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	p, ok := s.h.Pair(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("unknown pair %q", id))
+		return
+	}
+	var run func(ctx context.Context)
+	switch r.PathValue("action") {
+	case "deploy":
+		run = func(ctx context.Context) { _, _ = s.h.Deploy(ctx, id) }
+	case "test":
+		run = func(ctx context.Context) { _, _ = s.h.Test(ctx, id) }
+	case "start":
+		run = func(ctx context.Context) { _, _ = s.h.StartPair(ctx, id); _, _ = s.h.Test(ctx, id) }
+	case "stop":
+		run = func(ctx context.Context) { _, _ = s.h.StopPair(ctx, id) }
+	default:
+		writeErr(w, http.StatusNotFound, errors.New("unknown action"))
+		return
+	}
+	s.background(run)
+	writeJSON(w, http.StatusAccepted, p)
+}
+
+func (s *web) deletePair(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	var err error
+	if r.URL.Query().Get("force") == "1" {
+		err = s.h.ForceRemovePair(ctx, r.PathValue("id"))
+	} else {
+		err = s.h.RemovePair(ctx, r.PathValue("id"))
+	}
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+var _ = hex.EncodeToString

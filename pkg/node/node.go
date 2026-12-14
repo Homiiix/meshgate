@@ -1,0 +1,329 @@
+// Package node is the server-side half of MeshGate Hub: it enrolls this server
+// with a hub, keeps one outbound TLS WebSocket to it, and executes the hub's
+// signed, typed operations through an Executor. Tunnels keep running when the
+// hub or the connection is down; the node only changes state when told to.
+package node
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/control"
+	"meshgate/pkg/version"
+)
+
+// Executor performs operations on this server's tunnels.
+type Executor interface {
+	Create(tc catalog.TunnelConfig) (control.TunnelResult, error)
+	Import(p control.ImportPayload) (control.TunnelResult, error)
+	Start(name string) error
+	Stop(name string) error
+	Remove(name string) error
+	Status(name string) ([]control.TunnelStatus, error)
+	Test(ctx context.Context, name string) (control.TestResult, error)
+}
+
+// Identity is this node's enrollment, stored 0600 in <dir>/node.json.
+type Identity struct {
+	Node       string             `json:"node"`
+	Key        ed25519.PrivateKey `json:"key"`
+	Hub        string             `json:"hub"`
+	CertSHA256 string             `json:"cert"`
+	HubKey     ed25519.PublicKey  `json:"hub_key"`
+	PublicIP   string             `json:"public_ip,omitempty"`
+}
+
+const identityFile = "node.json"
+
+func LoadIdentity(dir string) (Identity, error) {
+	var id Identity
+	b, err := os.ReadFile(filepath.Join(dir, identityFile))
+	if err != nil {
+		return id, err
+	}
+	if err := json.Unmarshal(b, &id); err != nil {
+		return id, fmt.Errorf("corrupt %s: %w", identityFile, err)
+	}
+	if id.Node == "" || len(id.Key) != ed25519.PrivateKeySize || len(id.HubKey) != ed25519.PublicKeySize {
+		return id, fmt.Errorf("incomplete %s", identityFile)
+	}
+	return id, nil
+}
+
+func saveIdentity(dir string, id Identity) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(id, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(filepath.Join(dir, identityFile), b, 0o600)
+}
+
+// pinnedDialer accepts only the hub certificate whose SHA-256 matches pin.
+func pinnedDialer(pin string) *websocket.Dialer {
+	want, _ := hex.DecodeString(pin)
+	return &websocket.Dialer{
+		HandshakeTimeout: 15 * time.Second,
+		Proxy:            nil, // never route the control channel through an env proxy
+		TLSClientConfig: &tls.Config{
+			MinVersion:         tls.VersionTLS13,
+			InsecureSkipVerify: true, // replaced by the exact-certificate pin below
+			VerifyConnection: func(cs tls.ConnectionState) error {
+				if len(cs.PeerCertificates) == 0 {
+					return errors.New("hub presented no certificate")
+				}
+				sum := sha256.Sum256(cs.PeerCertificates[0].Raw)
+				if len(want) != 32 || !equal(sum[:], want) {
+					return errors.New("hub certificate does not match the pinned fingerprint")
+				}
+				return nil
+			},
+		},
+	}
+}
+
+func equal(a, b []byte) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	var v byte
+	for i := range a {
+		v |= a[i] ^ b[i]
+	}
+	return v == 0
+}
+
+var _ = x509.Certificate{} // keep crypto/x509 linked for clearer TLS errors
+
+func readFrame(c *websocket.Conn, timeout time.Duration) (control.Frame, error) {
+	var f control.Frame
+	if timeout > 0 {
+		_ = c.SetReadDeadline(time.Now().Add(timeout))
+	} else {
+		_ = c.SetReadDeadline(time.Time{})
+	}
+	err := c.ReadJSON(&f)
+	return f, err
+}
+
+// Join enrolls this server with the hub named in token and stores the identity
+// in dir. publicIP may be empty; the hub then uses the address it sees.
+func Join(ctx context.Context, token, dir, name, publicIP string) (Identity, error) {
+	j, err := control.ParseJoinToken(token)
+	if err != nil {
+		return Identity{}, err
+	}
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return Identity{}, err
+	}
+	c, _, err := pinnedDialer(j.CertSHA256).DialContext(ctx, j.Hub, http.Header{"User-Agent": {"meshgate-node/" + version.Version}})
+	if err != nil {
+		return Identity{}, fmt.Errorf("connect to hub: %w", err)
+	}
+	defer c.Close()
+	ch, err := readFrame(c, 15*time.Second)
+	if err != nil || ch.Type != control.FrameChallenge {
+		return Identity{}, fmt.Errorf("hub handshake failed: %v", err)
+	}
+	if err := c.WriteJSON(control.Frame{Type: control.FrameEnroll, Secret: j.Secret, PubKey: pub, Name: name,
+		PublicIP: publicIP, Software: version.Version, Sig: control.SignHello(priv, "enroll", ch.Nonce)}); err != nil {
+		return Identity{}, err
+	}
+	w, err := readFrame(c, 15*time.Second)
+	if err != nil {
+		return Identity{}, fmt.Errorf("hub handshake failed: %w", err)
+	}
+	if w.Type != control.FrameWelcome || w.Node == "" {
+		return Identity{}, fmt.Errorf("hub refused enrollment: %s", w.Error)
+	}
+	id := Identity{Node: w.Node, Key: priv, Hub: j.Hub, CertSHA256: j.CertSHA256, HubKey: j.HubKey, PublicIP: publicIP}
+	return id, saveIdentity(dir, id)
+}
+
+// Run keeps the control channel to the hub open until ctx ends, reconnecting
+// with backoff. It never returns early because of hub or network failures.
+func Run(ctx context.Context, dir string, ex Executor) error {
+	id, err := LoadIdentity(dir)
+	if err != nil {
+		return fmt.Errorf("not joined to a hub (run: meshgate node join <token>): %w", err)
+	}
+	guard := control.NewGuard()
+	backoff := time.Second
+	for {
+		start := time.Now()
+		err := session(ctx, id, ex, guard)
+		if ctx.Err() != nil {
+			return nil
+		}
+		if time.Since(start) > time.Minute {
+			backoff = time.Second
+		}
+		log.Printf("hub connection lost (%v); retrying in %s", err, backoff)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, 30*time.Second)
+	}
+}
+
+func session(ctx context.Context, id Identity, ex Executor, guard *control.Guard) error {
+	c, _, err := pinnedDialer(id.CertSHA256).DialContext(ctx, id.Hub, http.Header{"User-Agent": {"meshgate-node/" + version.Version}})
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	ch, err := readFrame(c, 15*time.Second)
+	if err != nil || ch.Type != control.FrameChallenge || len(ch.Nonce) < 16 {
+		return fmt.Errorf("bad challenge: %v", err)
+	}
+	if err := c.WriteJSON(control.Frame{Type: control.FrameHello, Node: id.Node, Software: version.Version,
+		PublicIP: id.PublicIP, Sig: control.SignHello(id.Key, id.Node, ch.Nonce)}); err != nil {
+		return err
+	}
+	w, err := readFrame(c, 15*time.Second)
+	if err != nil {
+		return err
+	}
+	if w.Type != control.FrameWelcome {
+		return fmt.Errorf("hub refused this node: %s", w.Error)
+	}
+	log.Printf("connected to hub %s as %s", id.Hub, id.Node)
+
+	var wmu sync.Mutex
+	send := func(r control.Report) error {
+		r.Node = id.Node
+		control.SignReport(id.Key, &r)
+		wmu.Lock()
+		defer wmu.Unlock()
+		_ = c.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		return c.WriteJSON(control.Frame{Type: control.FrameReport, Report: &r})
+	}
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() { <-sctx.Done(); _ = c.Close() }()
+	// Keepalive: the hub answers pings; a dead path is noticed within ~90 s.
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-sctx.Done():
+				return
+			case <-t.C:
+				wmu.Lock()
+				err := c.WriteControl(websocket.PingMessage, nil, time.Now().Add(10*time.Second))
+				wmu.Unlock()
+				if err != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	c.SetPongHandler(func(string) error { return c.SetReadDeadline(time.Now().Add(90 * time.Second)) })
+
+	var exMu sync.Mutex // one tunnel operation at a time on this server
+	for {
+		f, err := readFrame(c, 90*time.Second)
+		if err != nil {
+			return err
+		}
+		if f.Type != control.FrameOp || f.Op == nil {
+			continue
+		}
+		op := *f.Op
+		if err := guard.Check(id.HubKey, op, id.Node, time.Now()); err != nil {
+			log.Printf("rejected operation %q: %v", op.OpID, err)
+			_ = send(control.Report{OpID: op.OpID, Error: err.Error()})
+			continue
+		}
+		go func() {
+			exMu.Lock()
+			defer exMu.Unlock()
+			_ = send(execute(sctx, ex, op))
+		}()
+	}
+}
+
+func execute(ctx context.Context, ex Executor, op control.Envelope) control.Report {
+	r := control.Report{OpID: op.OpID}
+	fail := func(err error) control.Report { r.Error = err.Error(); return r }
+	var result any
+	switch op.Action {
+	case control.ActCreate:
+		var p control.CreatePayload
+		if err := json.Unmarshal(op.Payload, &p); err != nil {
+			return fail(err)
+		}
+		res, err := ex.Create(p.Tunnel)
+		if err != nil {
+			return fail(err)
+		}
+		result = res
+	case control.ActImport:
+		var p control.ImportPayload
+		if err := json.Unmarshal(op.Payload, &p); err != nil {
+			return fail(err)
+		}
+		res, err := ex.Import(p)
+		if err != nil {
+			return fail(err)
+		}
+		result = res
+	case control.ActStart, control.ActStop, control.ActRemove, control.ActStatus, control.ActTest:
+		var p control.NamePayload
+		if len(op.Payload) > 0 {
+			if err := json.Unmarshal(op.Payload, &p); err != nil {
+				return fail(err)
+			}
+		}
+		var err error
+		switch op.Action {
+		case control.ActStart:
+			err = ex.Start(p.Name)
+		case control.ActStop:
+			err = ex.Stop(p.Name)
+		case control.ActRemove:
+			err = ex.Remove(p.Name)
+		case control.ActStatus:
+			result, err = ex.Status(p.Name)
+		case control.ActTest:
+			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			result, err = ex.Test(tctx, p.Name)
+			cancel()
+		}
+		if err != nil {
+			return fail(err)
+		}
+	default:
+		return fail(fmt.Errorf("unsupported action %q", op.Action))
+	}
+	r.OK = true
+	if result != nil {
+		r.Result = control.MustJSON(result)
+	}
+	return r
+}

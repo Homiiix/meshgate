@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MeshGate Hub</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--fg:#e6e8ee;--mut:#8b93a7;--acc:#4f8cff;--ok:#2fbf71;--warn:#e5a50a;--bad:#e5484d;--bd:#262a33}
+@media(prefers-color-scheme:light){:root{--bg:#f5f6f8;--card:#fff;--fg:#1b1e24;--mut:#667085;--bd:#e4e7ec}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--bd)}
+header b{font-size:16px}header .sp{flex:1}
+main{max-width:1000px;margin:0 auto;padding:20px;display:grid;gap:20px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px}
+h2{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}h2 .sp{flex:1}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}
+button.g{background:transparent;color:var(--fg);border:1px solid var(--bd)}button.r{background:var(--bad)}
+button:disabled{opacity:.5;cursor:default}
+input,select{background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:7px 9px;font:inherit;width:100%}
+label{display:grid;gap:4px;color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 6px;border-top:1px solid var(--bd);vertical-align:middle}
+th{color:var(--mut);font-weight:500;font-size:12px;border-top:0}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px}.dot.on{background:var(--ok)}
+.b{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:var(--bd)}
+.b.healthy{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok)}
+.b.degraded,.b.deploying,.b.pending{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
+.b.failed{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
+.mut{color:var(--mut)}.err{color:var(--bad);font-size:12px}.row{display:flex;gap:6px;flex-wrap:wrap}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:8px 0}
+#login{max-width:340px;margin:12vh auto}#login .card{display:grid;gap:10px}
+.hide{display:none!important}.small{font-size:12px}
+</style>
+</head>
+<body>
+<div id="login" class="hide"><div class="card">
+  <b>MeshGate Hub</b>
+  <label>Password<input id="pw" type="password" autocomplete="current-password"></label>
+  <button id="loginBtn">Sign in</button><div id="loginErr" class="err"></div>
+</div></div>
+
+<div id="app" class="hide">
+<header><b>MeshGate Hub</b><span class="sp"></span><span id="sum" class="mut small"></span><button class="g" id="logout">Sign out</button></header>
+<main>
+  <section class="card">
+    <h2>Servers<span class="sp"></span><button id="addSrv">+ Add server</button></h2>
+    <div id="joinBox" class="hide">
+      <div class="small mut">1) Install MeshGate on the server. 2) Run this command there (valid 1 hour, works once):</div>
+      <pre id="joinCmd"></pre><div class="row"><button class="g" id="copyJoin">Copy</button><button class="g" id="closeJoin">Done</button></div>
+    </div>
+    <table><thead><tr><th>Name</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
+  </section>
+
+  <section class="card">
+    <h2>Tunnels<span class="sp"></span><button id="newT">+ New tunnel</button></h2>
+    <div id="form" class="hide">
+      <div class="grid">
+        <label>Name<input id="fName" placeholder="web" maxlength="15"></label>
+        <label>Iran server<select id="fIran"></select></label>
+        <label>Kharej server<select id="fKharej"></select></label>
+        <label>Method<select id="fMethod"></select></label>
+        <label>Forward ports (Iran)<input id="fPorts" placeholder="443, 2053=8443"></label>
+        <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
+      </div>
+      <div class="row"><button id="create">Create, deploy &amp; test</button><button class="g" id="cancel">Cancel</button></div>
+      <div id="formErr" class="err"></div>
+    </div>
+    <table><thead><tr><th>Tunnel</th><th>Servers</th><th>Method</th><th>State</th><th>Latency</th><th></th></tr></thead><tbody id="pairs"></tbody></table>
+  </section>
+</main>
+</div>
+
+<script>
+let csrf="",S={nodes:[],pairs:[],methods:[]};const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+async function api(method,path,body){
+  const r=await fetch(path,{method,headers:body?{"Content-Type":"application/json","X-MG-CSRF":csrf}:{"X-MG-CSRF":csrf},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});
+  if(r.status===401){show(false);throw new Error("login required")}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j;
+}
+function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app)$("pw").focus()}
+async function load(){try{S=await api("GET","/api/state");csrf=S.csrf;show(true);render()}catch(e){}}
+const nodeName=id=>(S.nodes.find(n=>n.id===id)||{name:"?"}).name;
+function render(){
+  const on=S.nodes.filter(n=>n.online).length,ok=S.pairs.filter(p=>p.state==="healthy").length;
+  $("sum").textContent=`${on}/${S.nodes.length} servers online · ${ok}/${S.pairs.length} tunnels healthy`;
+  $("nodes").innerHTML=S.nodes.map(n=>`<tr><td><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</td>
+   <td><input value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td class="mut small">${esc(n.software||"")}</td>
+   <td><button class="g" data-delnode="${esc(n.id)}">Remove</button></td></tr>`).join("")||`<tr><td colspan=4 class="mut">No servers yet. Click “Add server”.</td></tr>`;
+  $("pairs").innerHTML=S.pairs.map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${t.rtt_ms.toFixed(1)} ms`:"–",busy=p.state==="deploying";
+   return `<tr><td><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
+   <td>${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td>${esc(p.method)}<div class="mut small">${esc(p.profile)}</div></td>
+   <td><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.last_error)}</div>`:""}</td><td>${rtt}</td>
+   <td><div class="row"><button class="g" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}">Redeploy</button>
+   <button class="g" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
+   ||`<tr><td colspan=6 class="mut">No tunnels yet.</td></tr>`;
+}
+function fillForm(){
+  const opts=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("");
+  $("fIran").innerHTML=opts;$("fKharej").innerHTML=opts;if(S.nodes[1])$("fKharej").value=S.nodes[1].id;
+  const fam={};S.methods.forEach(m=>(fam[m.family]=fam[m.family]||[]).push(m));
+  $("fMethod").innerHTML=Object.entries(fam).map(([f,ms])=>`<optgroup label="${esc(f)}">${ms.map(m=>`<option value="${esc(m.name)}" title="${esc(m.summary||m.title)}">${esc(m.name)} — ${esc(m.title)}</option>`).join("")}</optgroup>`).join("");
+  if(S.methods.some(m=>m.name==="gre"))$("fMethod").value="gre";
+}
+$("loginBtn").onclick=async()=>{$("loginErr").textContent="";try{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("pw").value})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error);csrf=j.csrf;$("pw").value="";load()}catch(e){$("loginErr").textContent=e.message}};
+$("pw").onkeydown=e=>{if(e.key==="Enter")$("loginBtn").click()};
+$("logout").onclick=async()=>{await api("POST","/api/logout").catch(()=>{});show(false)};
+$("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");$("joinCmd").textContent=j.command;$("joinBox").classList.remove("hide")}catch(e){alert(e.message)}};
+$("copyJoin").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("joinCmd").textContent);
+$("closeJoin").onclick=()=>$("joinBox").classList.add("hide");
+$("newT").onclick=()=>{fillForm();$("form").classList.remove("hide");$("fName").focus()};
+$("cancel").onclick=()=>$("form").classList.add("hide");
+$("create").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts").value.split(/[\s,]+/).filter(Boolean);
+  try{await api("POST","/api/pairs",{name:$("fName").value,iran:$("fIran").value,kharej:$("fKharej").value,method:$("fMethod").value,ports,profile:$("fProfile").value});
+  $("form").classList.add("hide");load()}catch(e){$("formErr").textContent=e.message}};
+document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
+  try{if(b.dataset.act){await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);load()}
+  else if(b.dataset.del){if(!confirm("Delete this tunnel on both servers?"))return;
+    try{await api("DELETE",`/api/pairs/${b.dataset.del}`)}catch(err){if(confirm(err.message+"\n\nForget it in the hub anyway?"))await api("DELETE",`/api/pairs/${b.dataset.del}?force=1`)}load()}
+  else if(b.dataset.delnode){if(confirm("Remove this server from the hub?")){await api("DELETE",`/api/nodes/${b.dataset.delnode}`);load()}}}
+  catch(err){alert(err.message)}});
+document.addEventListener("change",async e=>{const id=e.target.dataset.addr;if(!id)return;try{await api("PUT",`/api/nodes/${id}`,{address:e.target.value.trim()});load()}catch(err){alert(err.message)}});
+load().then(()=>{if($("app").classList.contains("hide"))show(false)});setInterval(()=>{if(!$("app").classList.contains("hide")&&!document.activeElement.matches("input,select"))load()},3000);
+</script>
+</body>
+</html>

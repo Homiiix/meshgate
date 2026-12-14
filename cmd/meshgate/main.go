@@ -156,6 +156,9 @@ func main() {
 		defer stop()
 		agent.Run(ctx, cli.StoreDir)
 
+	case "node":
+		nodeCommand(args)
+
 	case "proxy-serve":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -191,6 +194,9 @@ func main() {
   panel [-port N]              run the web panel in the foreground
   restart-all                  restart every tunnel (Auto Refresh runs this)
   agent                        benchmark responder and failover (its service runs this)
+  node join '<token>' [-name N] [-ip A]   connect this server to a MeshGate Hub
+  node run                     hub control channel (its service, meshgate-node, runs this)
+  node status                  show the hub this server is joined to
   proxy-serve                  run the built-in SOCKS5/HTTP proxy (its service runs this)
   optimize                     apply BBR and buffer tuning
   catalog                      list tunnel methods
