@@ -215,6 +215,11 @@ var Methods = []MethodSpec{
 	{ID: 102, Name: "chisel", Title: "chisel (SSH over WebSocket, reverse)", Summary: "Kharej dials Iran over WebSocket carrying SSH; looks like web traffic, host key pinned.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 103, Name: "gost", Title: "gost v3 (relay over TLS, reverse)", Summary: "Kharej dials Iran over TLS with a pinned certificate; TCP and UDP.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 104, Name: "hysteria2", Title: "Hysteria 2 (QUIC with Brutal congestion control)", Summary: "Iran dials Kharej over QUIC/UDP; fastest on lossy long-distance links. Needs UDP from Iran to Kharej.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 105, Name: "backpack", Title: "BackPack TCP + Stealth (Noise, no fingerprint)", Summary: "Kharej dials Iran; Noise-encrypted TCP that looks like random bytes. Best default under heavy filtering.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 106, Name: "backpack-kcp", Title: "BackPack UDP + KCP + FEC", Summary: "Kharej dials Iran over UDP; forward error correction repairs loss instantly. For lossy routes and gaming.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 107, Name: "backpack-pck", Title: "BackPack TCP + PCK (no kernel TCP stack)", Summary: "Hand-built TCP segments that bypass conntrack and netfilter. For links where plain TCP connects then stalls.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 108, Name: "backpack-wss", Title: "BackPack WSS Mux (WebSocket over TLS)", Summary: "Looks like HTTPS WebSocket traffic; works where only web ports pass, CDN-capable.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 109, Name: "backpack-icmp", Title: "BackPack xDi (tunnel inside ICMP ping)", Summary: "Last resort when TCP and UDP are filtered but ping is not. Slow.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 21, Name: "game-dtls", Title: "Gaming DTLS 1.3 (Encrypted Stealth UDP · Anti-DPI Low-Jitter)", Summary: "Best when plain game UDP is throttled by DPI. Real DTLS 1.3 ciphertext framing + AES-256-GCM + DSCP EF QoS with zero batching.", Family: FamilyGaming, Overhead: 66, NeedsPort: true, Userspace: true},
 }
 
