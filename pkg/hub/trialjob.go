@@ -100,8 +100,8 @@ func (h *Hub) StartTrial(req TrialRequest) error {
 		return errors.New("pick two different servers")
 	}
 	req.Iran, req.Kharej = iran, kharej
-	if !h.trialRun.TryLock() { // shared with the CLI's Trial
-		return errTrialRunning
+	if err := h.beginTrial(); err != nil { // shared with the CLI and admin socket
+		return err
 	}
 	// Each phase is bounded (install, probe window, removal), so no overall deadline.
 	ctx, cancel := context.WithCancel(context.Background())
@@ -109,10 +109,8 @@ func (h *Hub) StartTrial(req TrialRequest) error {
 	h.tmu.Lock()
 	h.job = j
 	h.tmu.Unlock()
-	h.trialWG.Add(1)
 	go func() {
-		defer h.trialWG.Done()
-		defer h.trialRun.Unlock() // released only after the result is saved
+		defer h.endTrial() // released only after the result is saved
 		defer cancel()
 		err := h.runTrial(ctx, req, func(r TrialResult) {
 			h.tmu.Lock()

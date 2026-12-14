@@ -35,7 +35,30 @@ const (
 	probeCount   = 5
 )
 
-var echoes sync.Map // "tcp|udp host:port" -> struct{} while a responder is up
+// echoes holds the running responders: "tcp|udp host:port" -> *responder.
+var echoes sync.Map
+
+type responder struct {
+	key  []byte
+	stop func()
+}
+
+// claim reports whether a responder for this key already runs on id. One
+// started for another tunnel (another key) is stopped so this tunnel's
+// responder can take the port; its probe would fail against our key anyway.
+func claim(id string, key []byte) (running bool) {
+	v, ok := echoes.Load(id)
+	if !ok {
+		return false
+	}
+	r := v.(*responder)
+	if hmac.Equal(r.key, key) {
+		return true
+	}
+	r.stop()
+	echoes.CompareAndDelete(id, v)
+	return false
+}
 
 func isAddon(tc catalog.TunnelConfig) bool {
 	m, ok := catalog.LookupMethod(tc.Method)
@@ -107,14 +130,14 @@ func kharejEcho(tc catalog.TunnelConfig) (string, bool, error) {
 func isAddrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
 func startTCPEcho(addr string, key []byte, life time.Duration) error {
-	if _, busy := echoes.Load("tcp " + addr); busy {
+	id := "tcp " + addr
+	if claim(id, key) {
 		return nil
 	}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	echoes.Store("tcp "+addr, struct{}{})
 	var mu sync.Mutex
 	conns := map[net.Conn]struct{}{}
 	stop := func() {
@@ -127,8 +150,10 @@ func startTCPEcho(addr string, key []byte, life time.Duration) error {
 	}
 	deadline := time.Now().Add(life)
 	timer := time.AfterFunc(life, stop)
+	me := &responder{key: key, stop: stop}
+	echoes.Store(id, me)
 	go func() {
-		defer echoes.Delete("tcp " + addr)
+		defer echoes.CompareAndDelete(id, me)
 		defer timer.Stop()
 		defer stop()
 		for {
@@ -163,16 +188,18 @@ func startTCPEcho(addr string, key []byte, life time.Duration) error {
 }
 
 func startUDPEcho(addr string, key []byte, life time.Duration) error {
-	if _, busy := echoes.Load("udp " + addr); busy {
+	id := "udp " + addr
+	if claim(id, key) {
 		return nil
 	}
 	pc, err := net.ListenPacket("udp", addr)
 	if err != nil {
 		return err
 	}
-	echoes.Store("udp "+addr, struct{}{})
+	me := &responder{key: key, stop: func() { _ = pc.Close() }}
+	echoes.Store(id, me)
 	go func() {
-		defer echoes.Delete("udp " + addr)
+		defer echoes.CompareAndDelete(id, me)
 		defer pc.Close()
 		_ = pc.SetDeadline(time.Now().Add(life))
 		buf := make([]byte, 512)

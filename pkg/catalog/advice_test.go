@@ -46,4 +46,14 @@ func TestExplainFailure(t *testing.T) {
 	if r, _ := ExplainFailure("gre", "saved on both servers but not started: RTNETLINK answers: File exists (systemctl restart meshgate@trial.service: Job failed)"); !strings.Contains(r, "already runs between these two servers") {
 		t.Fatalf("%q", r)
 	}
+	// Forge re-review A: text whose lowercase form is longer must not panic,
+	// and a package name that is not one is never put into a command.
+	_, _ = ExplainFailure("wireguard", strings.Repeat("Ⱥ", 20)+" is not installed")
+	if _, a := ExplainFailure("wireguard", "x; rm -rf / is not installed"); strings.Contains(a, "rm") {
+		t.Fatalf("%q", a)
+	}
+	// A non-local target is not an occupied port.
+	if r, _ := ExplainFailure("rathole", "target 192.0.2.9 is not local; the far end cannot be verified"); !strings.Contains(r, "another machine") {
+		t.Fatalf("%q", r)
+	}
 }

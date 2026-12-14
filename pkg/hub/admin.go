@@ -2,6 +2,7 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"time"
 )
@@ -42,13 +43,15 @@ func (h *Hub) AdminHandler() http.Handler {
 			return
 		}
 		// Take the single-trial slot before answering, so a busy hub says 409.
-		if !h.trialRun.TryLock() {
-			writeErr(w, http.StatusConflict, errTrialRunning)
+		if err := h.beginTrial(); err != nil {
+			code := http.StatusConflict
+			if errors.Is(err, errHubClosing) {
+				code = http.StatusServiceUnavailable
+			}
+			writeErr(w, code, err)
 			return
 		}
-		defer h.trialRun.Unlock()
-		h.trialWG.Add(1)
-		defer h.trialWG.Done()
+		defer h.endTrial()
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		enc := json.NewEncoder(w)
 		fl, _ := w.(http.Flusher)

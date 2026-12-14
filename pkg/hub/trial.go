@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -35,13 +36,34 @@ type TrialRequest struct {
 // It is the measurement half of picking the best method.
 // Only one trial runs per hub, whichever entry point started it.
 func (h *Hub) Trial(ctx context.Context, req TrialRequest, emit func(TrialResult)) error {
+	if err := h.beginTrial(); err != nil {
+		return err
+	}
+	defer h.endTrial()
+	return h.runTrial(ctx, req, emit)
+}
+
+var errHubClosing = errors.New("the hub is shutting down")
+
+// beginTrial takes the single trial slot, unless the hub is closing. The
+// WaitGroup is joined under tmu, so once Close has set trialShut no trial can
+// start and Close's wait covers every trial that did.
+func (h *Hub) beginTrial() error {
+	h.tmu.Lock()
+	defer h.tmu.Unlock()
+	if h.trialShut {
+		return errHubClosing
+	}
 	if !h.trialRun.TryLock() {
 		return errTrialRunning
 	}
-	defer h.trialRun.Unlock()
 	h.trialWG.Add(1)
-	defer h.trialWG.Done()
-	return h.runTrial(ctx, req, emit)
+	return nil
+}
+
+func (h *Hub) endTrial() {
+	h.trialRun.Unlock()
+	h.trialWG.Done()
 }
 
 // waitTrial waits up to d for a running trial to finish its cleanup.
@@ -55,6 +77,12 @@ func (h *Hub) waitTrial(d time.Duration) {
 }
 
 func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialResult)) error {
+	// Close ends every trial, whatever context its caller passed.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if h.trialStop != nil {
+		defer context.AfterFunc(h.trialStop, cancel)()
+	}
 	iran, err := h.resolveNode(req.Iran)
 	if err != nil {
 		return err
@@ -130,7 +158,7 @@ func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialRes
 
 // trialInstallBudget bounds creating and starting one method on both servers,
 // including a first-time add-on download.
-const trialInstallBudget = 3 * time.Minute
+var trialInstallBudget = 3 * time.Minute // a variable for tests
 
 // retireTrialPair renames a test tunnel that could not be removed, so it stays
 // visible (it may still run on a server) without blocking the next trial.

@@ -6,6 +6,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func udpForwarder(t *testing.T, listen, target int) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { up.Close() })
-	var client net.Addr
+	var client atomic.Value // net.Addr, shared by both directions
 	go func() {
 		buf := make([]byte, 512)
 		for {
@@ -76,7 +77,7 @@ func udpForwarder(t *testing.T, listen, target int) {
 			if err != nil {
 				return
 			}
-			client = from
+			client.Store(from)
 			_, _ = up.Write(buf[:n])
 		}
 	}()
@@ -87,8 +88,8 @@ func udpForwarder(t *testing.T, listen, target int) {
 			if err != nil {
 				return
 			}
-			if client != nil {
-				_, _ = pc.WriteTo(buf[:n], client)
+			if c, ok := client.Load().(net.Addr); ok {
+				_, _ = pc.WriteTo(buf[:n], c)
 			}
 		}
 	}()
@@ -214,5 +215,25 @@ func TestProbeRefusesNonLocalTargets(t *testing.T) {
 func TestMedianAveragesTheMiddlePair(t *testing.T) {
 	if m := median([]float64{4, 1, 3, 2}); m != 2.5 {
 		t.Fatalf("median = %v", m)
+	}
+}
+
+// Forge re-review A: a responder left by another tunnel on the same target
+// must not make this tunnel's Kharej side report OK while answering with the
+// other tunnel's key.
+func TestResponderOfAnotherTunnelIsReplaced(t *testing.T) {
+	listen, target := freePort(t), freePort(t)
+	k, i := pair(listen, target)
+	other := k
+	other.Token = strings.Repeat("cd", 32)
+	if _, ok, err := kharejEcho(other); err != nil || !ok {
+		t.Fatal("first responder")
+	}
+	if _, ok, err := kharejEcho(k); err != nil || !ok {
+		t.Fatalf("second tunnel: ok=%v err=%v", ok, err)
+	}
+	tcpForwarder(t, listen, target, false)
+	if _, _, d, ok := iranProbe(context.Background(), i); !ok {
+		t.Fatalf("probe answered with the other tunnel's key: %q", d)
 	}
 }

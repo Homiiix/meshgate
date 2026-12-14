@@ -1,6 +1,8 @@
 package node
 
 import (
+	"bufio"
+	"encoding/json"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -10,38 +12,81 @@ import (
 	"meshgate/pkg/tunnel"
 )
 
-// journalTail returns the unit's log lines since a moment (a variable for tests).
-var journalTail = func(unit string, since time.Time) string {
-	out, _ := exec.Command("journalctl", "-u", unit, "--since", "@"+strconv.FormatInt(since.Unix()-1, 10),
-		"-n", "60", "-o", "cat", "--no-pager").Output()
-	return string(out)
+// journalLine is one log record of a tunnel unit.
+type journalLine struct {
+	At    time.Time
+	Ident string // SYSLOG_IDENTIFIER: which program wrote it
+	Msg   string
 }
 
-// failureMarkers find the line that explains a failed start, most specific
-// first. Lines from systemd itself ("Failed with result", "Failed to start")
-// only repeat the generic error and are skipped.
+// journalTail returns the unit's records from shortly before since (a
+// variable for tests); startFailure filters them precisely.
+var journalTail = func(unit string, since time.Time) []journalLine {
+	out, _ := exec.Command("journalctl", "-u", unit, "--since", "@"+strconv.FormatInt(since.Unix()-1, 10),
+		"-n", "80", "-o", "json", "--no-pager").Output()
+	var lines []journalLine
+	sc := bufio.NewScanner(strings.NewReader(string(out)))
+	sc.Buffer(make([]byte, 64<<10), 1<<20)
+	for sc.Scan() {
+		var r struct {
+			TS    string `json:"__REALTIME_TIMESTAMP"`
+			Ident string `json:"SYSLOG_IDENTIFIER"`
+			Msg   any    `json:"MESSAGE"` // a byte array when not valid UTF-8
+		}
+		if json.Unmarshal(sc.Bytes(), &r) != nil {
+			continue
+		}
+		us, _ := strconv.ParseInt(r.TS, 10, 64)
+		msg, _ := r.Msg.(string)
+		lines = append(lines, journalLine{At: time.UnixMicro(us), Ident: r.Ident, Msg: msg})
+	}
+	return lines
+}
+
+// Only MeshGate's own programs are quoted. A third-party add-on can print its
+// config on a bad-config error (xray echoes JSON holding the tunnel UUID and
+// REALITY key), and the reason lands in hub.json and on the dashboard.
+var trustedIdents = map[string]bool{"meshgate-kernel": true, "meshgate-engine": true, "meshgate": true}
+
+// failureMarkers find the line that explains a failed start, most specific first.
 var failureMarkers = []string{"error:", "rtnetlink answers", "fatal", "address already in use", "permission denied", "no such file", "failed to", "cannot "}
 
-// startFailure turns systemd's generic "Job ... failed" into the reason the
-// helper or engine logged during this start attempt (e.g. "wireguard-tools is
-// not installed; run: ..."), so the dashboard shows something actionable.
+const maxReason = 240
+
+// startFailure turns systemd's generic "Job ... failed" into the reason
+// MeshGate's helper or engine logged during this start attempt (e.g.
+// "wireguard-tools is not installed; run: ..."), so the dashboard shows
+// something actionable.
 func startFailure(tc catalog.TunnelConfig, err error, since time.Time) string {
 	msg := err.Error()
-	lines := strings.Split(journalTail(tunnel.Unit(tc), since), "\n")
+	lines := journalTail(tunnel.Unit(tc), since)
 	for _, mark := range failureMarkers {
 		for i := len(lines) - 1; i >= 0; i-- {
-			l := strings.TrimSpace(lines[i])
-			low := strings.ToLower(l)
-			if strings.HasPrefix(low, "failed to start") || strings.Contains(low, "failed with result") || strings.Contains(low, ".service:") {
+			l := lines[i]
+			if l.At.Before(since) || !trustedIdents[l.Ident] { // earlier attempts; other programs
+				continue
+			}
+			text := strings.TrimSpace(l.Msg)
+			low := strings.ToLower(text)
+			// An add-on is exec'd by the engine and inherits its log stream, so
+			// its own output is also tagged meshgate-engine: for add-ons quote
+			// only MeshGate's add-on messages.
+			if isAddon(tc) && !strings.Contains(low, "add-on") {
 				continue
 			}
 			j := strings.Index(low, mark)
-			if j < 0 {
+			if j < 0 || len(low) != len(text) { // case-folding changed offsets: skip rather than mis-slice
 				continue
 			}
-			reason := l
+			reason := text
 			if mark == "error:" {
-				reason = strings.TrimSpace(l[j+len(mark):])
+				reason = strings.TrimSpace(text[j+len(mark):])
+			}
+			if k := strings.IndexByte(reason, '{'); k >= 0 { // never quote structured config
+				reason = strings.TrimSpace(reason[:k])
+			}
+			if len(reason) > maxReason {
+				reason = reason[:maxReason] + "…"
 			}
 			if reason != "" {
 				return reason + " (" + msg + ")"

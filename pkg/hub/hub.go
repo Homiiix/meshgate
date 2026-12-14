@@ -139,23 +139,26 @@ func (c *conn) close() {
 
 // Hub holds state and live node connections.
 type Hub struct {
-	opt      Options
-	mu       sync.Mutex // guards st and saves
-	st       state
-	key      ed25519.PrivateKey
-	cmu      sync.Mutex
-	conns    map[string]*conn
-	pairMu   sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
-	nodeMu   sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
-	upgrade  websocket.Upgrader
-	smu      sync.Mutex           // guards sessions
-	sessions map[string]time.Time // dashboard session token -> expiry (memory only)
-	handlers sync.WaitGroup       // live node connection handlers
-	closing  bool                 // set by Close (guarded by cmu)
-	tmu      sync.Mutex           // guards job
-	trialRun sync.Mutex           // held while any trial (dashboard or CLI) runs
-	trialWG  sync.WaitGroup
-	job      *trialJob // the dashboard's current or last trial
+	opt       Options
+	mu        sync.Mutex // guards st and saves
+	st        state
+	key       ed25519.PrivateKey
+	cmu       sync.Mutex
+	conns     map[string]*conn
+	pairMu    sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
+	nodeMu    sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
+	upgrade   websocket.Upgrader
+	smu       sync.Mutex           // guards sessions
+	sessions  map[string]time.Time // dashboard session token -> expiry (memory only)
+	handlers  sync.WaitGroup       // live node connection handlers
+	closing   bool                 // set by Close (guarded by cmu)
+	tmu       sync.Mutex           // guards job
+	trialRun  sync.Mutex           // held while any trial (dashboard or CLI) runs
+	trialWG   sync.WaitGroup
+	trialShut bool            // set by Close under tmu: no new trials
+	trialStop context.Context // canceled by Close: ends every running trial
+	trialEnd  context.CancelFunc
+	job       *trialJob // the dashboard's current or last trial
 }
 
 func New(opt Options) (*Hub, error) {
@@ -211,6 +214,7 @@ func New(opt Options) (*Hub, error) {
 			p.State, p.LastError = StateDegraded, "left over from an interrupted test; delete it"
 		}
 	}
+	h.trialStop, h.trialEnd = context.WithCancel(context.Background())
 	return h, h.saveLocked()
 }
 
@@ -539,6 +543,9 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod}
 	r, err := h.Call(ictx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if err != nil {
+		if ictx.Err() != nil { // cut off: the node may still finish the create
+			h.rollback(id, p.Iran, tc.Name, "", "")
+		}
 		return h.fail(id, fmt.Errorf("%s (iran): %w", iranN.Name, err))
 	}
 	created, err := decodeResult[control.TunnelResult](r)
@@ -549,12 +556,16 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 
 	r, err = h.Call(ictx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
 	if err != nil {
-		h.rollback(ictx, id, p.Iran, created.Name, "", "")
+		kharejName := ""
+		if ictx.Err() != nil { // cut off: the import may still complete there
+			kharejName = created.Name
+		}
+		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejName)
 		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
 	}
 	imported, err := decodeResult[control.TunnelResult](r)
 	if err != nil {
-		h.rollback(ictx, id, p.Iran, created.Name, "", "")
+		h.rollback(id, p.Iran, created.Name, "", "")
 		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
@@ -642,7 +653,12 @@ func (h *Hub) fail(id string, err error) (Pair, error) {
 	return p, err
 }
 
-func (h *Hub) rollback(ctx context.Context, pairID, iranNode, iranTunnel, kharejNode, kharejTunnel string) {
+// rollback removes what a failed deploy may have left, best effort. It runs on
+// its own bounded context: the deploy's context has often just expired, which
+// is exactly when something may be left behind.
+func (h *Hub) rollback(pairID, iranNode, iranTunnel, kharejNode, kharejTunnel string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
 	if iranTunnel != "" {
 		_, _ = h.Call(ctx, iranNode, pairID, control.ActRemove, control.NamePayload{Name: iranTunnel})
 	}
@@ -748,8 +764,16 @@ func (h *Hub) StopPair(ctx context.Context, id string) (Pair, error) {
 // for their handlers to finish saving state. Call it on shutdown: hijacked
 // WebSockets are not closed by http.Server.Shutdown.
 func (h *Hub) Close() {
-	h.StopTrial()
-	h.waitTrial(70 * time.Second) // let the trial remove its test tunnel first
+	// Close the trial gate first, then cancel every trial (dashboard, CLI,
+	// admin socket) and give it time to remove its test tunnel while the node
+	// connections are still open.
+	h.tmu.Lock()
+	h.trialShut = true
+	h.tmu.Unlock()
+	if h.trialEnd != nil {
+		h.trialEnd()
+	}
+	h.waitTrial(90 * time.Second)
 	h.cmu.Lock()
 	h.closing = true
 	for id, c := range h.conns {

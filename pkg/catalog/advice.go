@@ -1,6 +1,9 @@
 package catalog
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Advice is plain-language guidance for picking a method: what it is good at,
 // what to watch out for, and whether it encrypts. Shown after a trial.
@@ -89,6 +92,10 @@ func BackupCompatible(primary, backup string) bool {
 	return pm.L4() == bm.L4()
 }
 
+// aptName is a plausible Debian package name; anything else is not echoed
+// into a copy-paste command.
+var aptName = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]{1,62}$`)
+
 // ExplainFailure turns a raw deploy/test error into a plain reason and a next
 // step. Unknown errors are returned as they are.
 func ExplainFailure(method, err string) (reason, action string) {
@@ -96,15 +103,18 @@ func ExplainFailure(method, err string) (reason, action string) {
 	switch {
 	case strings.Contains(low, "is not installed"):
 		pkg := "the missing package"
-		if i := strings.Index(low, " is not installed"); i > 0 {
+		// Index the original text: lowercasing can change byte lengths.
+		if i := strings.Index(err, " is not installed"); i > 0 {
 			if f := strings.Fields(err[:i]); len(f) > 0 {
 				pkg = f[len(f)-1]
 			}
 		}
-		if pkg == "the missing package" {
+		if pkg == "the missing package" || !aptName.MatchString(pkg) {
 			return "A required package is missing on a server", "See the error text for the package name and install it with apt-get"
 		}
 		return pkg + " is missing on a server", "Install it on that server: apt-get update && apt-get install -y " + pkg
+	case strings.Contains(low, "is not local"):
+		return "The forwarded target is another machine, so MeshGate cannot check the far end of this tunnel", "Check your service through the tunnel yourself, or forward to a port on the Kharej server"
 	case strings.Contains(low, "cannot be verified"):
 		return "The forwarded target port is used by your own service, so MeshGate could not check the far end", "Test with a free target port, or check your service through the tunnel yourself"
 	case strings.Contains(low, "file exists"):
