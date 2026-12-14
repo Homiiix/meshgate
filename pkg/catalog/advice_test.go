@@ -35,4 +35,11 @@ func TestExplainFailure(t *testing.T) {
 	if r, a := ExplainFailure("gre", "weird"); r != "weird" || a != "" {
 		t.Fatalf("%q %q", r, a)
 	}
+	// Whitespace before "is not installed" must not panic.
+	if r, _ := ExplainFailure("wireguard", "   is not installed"); !strings.Contains(r, "package is missing") {
+		t.Fatalf("%q", r)
+	}
+	if r, a := ExplainFailure("rathole", "no answer from the far end through port 40080 yet (tcp and udp)"); !strings.Contains(r, "did not get through") || a == "" {
+		t.Fatalf("%q %q", r, a)
+	}
 }

@@ -97,15 +97,21 @@ func ExplainFailure(method, err string) (reason, action string) {
 	case strings.Contains(low, "is not installed"):
 		pkg := "the missing package"
 		if i := strings.Index(low, " is not installed"); i > 0 {
-			f := strings.Fields(err[:i])
-			pkg = f[len(f)-1]
+			if f := strings.Fields(err[:i]); len(f) > 0 {
+				pkg = f[len(f)-1]
+			}
+		}
+		if pkg == "the missing package" {
+			return "A required package is missing on a server", "See the error text for the package name and install it with apt-get"
 		}
 		return pkg + " is missing on a server", "Install it on that server: apt-get update && apt-get install -y " + pkg
+	case strings.Contains(low, "cannot be verified"):
+		return "The forwarded target port is used by your own service, so MeshGate could not check the far end", "Test with a free target port, or check your service through the tunnel yourself"
 	case strings.Contains(low, "iptables is required"):
 		return "iptables is missing on a server", "Install it: apt-get update && apt-get install -y iptables"
 	case strings.Contains(low, "carries only ipv6"):
 		return "This method carries IPv6 only, so IPv4 ports cannot be forwarded", "Use 6to4 or another method"
-	case strings.Contains(low, "end-to-end probe failed") || strings.Contains(low, "peer not reachable"):
+	case strings.Contains(low, "end-to-end probe failed") || strings.Contains(low, "peer not reachable") || strings.Contains(low, "no answer from the far end"):
 		if m, ok := LookupMethod(method); ok && (m.Family == FamilyKernelL3 || m.Family == FamilyKernelL2) {
 			return "The tunnel came up but no traffic crossed it: the network between the servers drops this packet type", "Pick a working method; this is the path, not MeshGate"
 		}

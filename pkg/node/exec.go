@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"meshgate/pkg/addon"
 	"meshgate/pkg/catalog"
@@ -66,8 +67,9 @@ func (e *TunnelExecutor) Create(tc catalog.TunnelConfig) (control.TunnelResult, 
 		return control.TunnelResult{}, err
 	}
 	res := control.TunnelResult{Name: tc.Name, Link: link, Started: true}
+	started := time.Now()
 	if err := tunnel.Apply(tc); err != nil {
-		res.Started, res.StartError = false, startFailure(tc, err)
+		res.Started, res.StartError = false, startFailure(tc, err, started)
 	}
 	return res, nil
 }
@@ -96,8 +98,9 @@ func (e *TunnelExecutor) Import(p control.ImportPayload) (control.TunnelResult, 
 		return control.TunnelResult{}, err
 	}
 	res := control.TunnelResult{Name: tc.Name, Started: true}
+	started := time.Now()
 	if err := tunnel.Apply(tc); err != nil {
-		res.Started, res.StartError = false, startFailure(tc, err)
+		res.Started, res.StartError = false, startFailure(tc, err, started)
 	}
 	return res, nil
 }
