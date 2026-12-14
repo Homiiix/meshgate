@@ -146,14 +146,21 @@ func TestReportSignature(t *testing.T) {
 func TestHelloSignatureIsDomainSeparated(t *testing.T) {
 	pub, priv := keys(t)
 	nonce := []byte("0123456789abcdef0123456789abcdef")
-	sig := SignHello(priv, "n1", nonce)
-	if !VerifyHello(pub, "n1", nonce, sig) {
+	sig := SignHello(priv, "n1", "203.0.113.7", nonce)
+	if !VerifyHello(pub, "n1", "203.0.113.7", nonce, sig) {
 		t.Fatal("valid hello rejected")
 	}
-	if VerifyHello(pub, "n2", nonce, sig) {
+	if VerifyHello(pub, "n2", "203.0.113.7", nonce, sig) {
 		t.Fatal("hello accepted for another node id")
 	}
-	// A hello signature must not verify as an envelope or report signature.
+	// The reported public IP is what the peer dials: it must be signed.
+	if VerifyHello(pub, "n1", "198.51.100.66", nonce, sig) {
+		t.Fatal("hello accepted with a substituted public IP")
+	}
+	// Fields are length-prefixed: shifting bytes between them must not verify.
+	if VerifyHello(pub, "n1203.0.113.7", "", nonce, sig) {
+		t.Fatal("hello fields are ambiguous")
+	}
 	if ed25519.Verify(pub, nonce, sig) {
 		t.Fatal("hello signature not domain separated")
 	}

@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -51,6 +53,7 @@ func (h *Hub) SetPassword(pw string) error {
 	defer h.mu.Unlock()
 	h.st.Owner = &ownerRec{Salt: salt, Hash: hashPassword(pw, salt)}
 	h.endAllSessions()
+	_ = os.Remove(filepath.Join(h.opt.Dir, "initial-password")) // the generated one is no longer valid
 	return h.saveLocked()
 }
 

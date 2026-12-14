@@ -740,7 +740,7 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 		ws.Close()
 	case control.FrameHello:
 		n, ok := h.node(f.Node)
-		if !ok || !control.VerifyHello(n.PubKey, f.Node, nonce, f.Sig) {
+		if !ok || !control.VerifyHello(n.PubKey, f.Node, f.PublicIP, nonce, f.Sig) {
 			refuse("unknown node or bad signature")
 			return
 		}
@@ -773,7 +773,7 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Hub) enroll(f control.Frame, nonce []byte, seen string) (string, error) {
-	if len(f.PubKey) != ed25519.PublicKeySize || !control.VerifyHello(f.PubKey, "enroll", nonce, f.Sig) {
+	if len(f.PubKey) != ed25519.PublicKeySize || !control.VerifyHello(f.PubKey, "enroll", f.PublicIP, nonce, f.Sig) {
 		return "", errors.New("bad enrollment signature")
 	}
 	sum := sha256.Sum256([]byte(f.Secret))

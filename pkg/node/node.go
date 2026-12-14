@@ -147,7 +147,7 @@ func Join(ctx context.Context, token, dir, name, publicIP string) (Identity, err
 		return Identity{}, fmt.Errorf("hub handshake failed: %v", err)
 	}
 	if err := c.WriteJSON(control.Frame{Type: control.FrameEnroll, Secret: j.Secret, PubKey: pub, Name: name,
-		PublicIP: publicIP, Software: version.Version, Sig: control.SignHello(priv, "enroll", ch.Nonce)}); err != nil {
+		PublicIP: publicIP, Software: version.Version, Sig: control.SignHello(priv, "enroll", publicIP, ch.Nonce)}); err != nil {
 		return Identity{}, err
 	}
 	w, err := readFrame(c, 15*time.Second)
@@ -200,7 +200,7 @@ func session(ctx context.Context, id Identity, ex Executor, guard *control.Guard
 		return fmt.Errorf("bad challenge: %v", err)
 	}
 	if err := c.WriteJSON(control.Frame{Type: control.FrameHello, Node: id.Node, Software: version.Version,
-		PublicIP: id.PublicIP, Sig: control.SignHello(id.Key, id.Node, ch.Nonce)}); err != nil {
+		PublicIP: id.PublicIP, Sig: control.SignHello(id.Key, id.Node, id.PublicIP, ch.Nonce)}); err != nil {
 		return err
 	}
 	w, err := readFrame(c, 15*time.Second)

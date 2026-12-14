@@ -13,6 +13,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -148,23 +149,30 @@ func VerifyReport(pub ed25519.PublicKey, r Report) error {
 	return nil
 }
 
-func helloBytes(node string, nonce []byte) []byte {
+// helloBytes is unambiguous: every variable field is length-prefixed. The
+// public IP the node reports is signed too, since the hub uses it as the
+// address the peer server dials.
+func helloBytes(node, publicIP string, nonce []byte) []byte {
 	var b bytes.Buffer
-	b.WriteString("meshgate/hello/v1\x00")
-	b.WriteString(node)
-	b.WriteByte(0)
-	b.Write(nonce)
+	b.WriteString("meshgate/hello/v2\x00")
+	for _, f := range [][]byte{[]byte(node), []byte(publicIP), nonce} {
+		var n [4]byte
+		binary.BigEndian.PutUint32(n[:], uint32(len(f)))
+		b.Write(n[:])
+		b.Write(f)
+	}
 	return b.Bytes()
 }
 
-// SignHello proves possession of the node key for the hub's challenge nonce.
-func SignHello(priv ed25519.PrivateKey, node string, nonce []byte) []byte {
-	return ed25519.Sign(priv, helloBytes(node, nonce))
+// SignHello proves possession of the node key for the hub's challenge nonce
+// and binds the public IP the node reports.
+func SignHello(priv ed25519.PrivateKey, node, publicIP string, nonce []byte) []byte {
+	return ed25519.Sign(priv, helloBytes(node, publicIP, nonce))
 }
 
-func VerifyHello(pub ed25519.PublicKey, node string, nonce, sig []byte) bool {
+func VerifyHello(pub ed25519.PublicKey, node, publicIP string, nonce, sig []byte) bool {
 	return len(pub) == ed25519.PublicKeySize && len(sig) == ed25519.SignatureSize &&
-		ed25519.Verify(pub, helloBytes(node, nonce), sig)
+		ed25519.Verify(pub, helloBytes(node, publicIP, nonce), sig)
 }
 
 // NewID returns a random 128-bit hex id.

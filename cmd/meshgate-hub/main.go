@@ -110,7 +110,12 @@ Flags:
 		if err := h.SetPassword(pw); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("\n  First start: dashboard password is  %s\n  Change it with: meshgate-hub passwd\n\n", pw)
+		// Not printed: under systemd stdout is the journal, kept for months.
+		pwFile := filepath.Join(*dir, "initial-password")
+		if err := os.WriteFile(pwFile, []byte(pw+"\n"), 0o600); err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("\n  First start: the dashboard password is in %s (root only).\n  Change it with: meshgate-hub passwd  (that also deletes the file)\n\n", pwFile)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
