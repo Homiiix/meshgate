@@ -28,7 +28,12 @@ func TestImportSubnetGuardOwnVersusForeignInterfaces(t *testing.T) {
 		refused bool
 	}{
 		{func(own string) []string { return []string{own} }, false},
+		{func(own string) []string {
+			return []string{own, own + "-r", own + ".7", own + "-x", own + "-x.2", own + "-6"}
+		}, false},
 		{func(own string) []string { return []string{own, "eth1"} }, true},
+		{func(own string) []string { return []string{own + "-z"} }, true},
+		{func(own string) []string { return []string{own + ".x"} }, true},
 		{func(string) []string { return []string{"ct-old"} }, true},
 	} {
 		kh := kernelLink(t, 5)
@@ -44,8 +49,8 @@ func TestImportSubnetGuardOwnVersusForeignInterfaces(t *testing.T) {
 		err = Import(st, &kh)
 		subnetOwners = orig
 		refused := err != nil && strings.Contains(err.Error(), "already used on this server")
-		if refused != c.refused {
-			t.Fatalf("owners %v: err=%v, want refused=%v", owners, err, c.refused)
+		if refused != c.refused || (!c.refused && err != nil) {
+			t.Fatalf("owners %v: err=%v, want refused=%v (and success when not refused)", owners, err, c.refused)
 		}
 	}
 }
