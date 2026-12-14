@@ -398,7 +398,13 @@ atomic_binary() {
 }
 atomic_binary "${WORK}/meshgate-linux-${ARCH}" /usr/local/bin/meshgate
 atomic_binary "${WORK}/meshgate-engine-linux-${ARCH}" /usr/local/bin/meshgate-engine
-ln -sf /usr/local/bin/meshgate /usr/local/bin/c-tunnel
+# The c-tunnel alias is only for servers without c-tunnel: never replace a real
+# c-tunnel install (its own services would start running MeshGate on restart).
+if [[ ! -e /usr/local/bin/c-tunnel || "$(readlink /usr/local/bin/c-tunnel 2>/dev/null)" == /usr/local/bin/meshgate ]]; then
+    ln -sfn /usr/local/bin/meshgate /usr/local/bin/c-tunnel
+else
+    warn "c-tunnel is installed here; leaving /usr/local/bin/c-tunnel untouched (use the meshgate command)"
+fi
 install -d -m 0755 /usr/local/lib/meshgate
 sed 's/\r$//' "${WORK}/meshgate-kernel.sh" > "${WORK}/kernel-normalized"
 atomic_binary "${WORK}/kernel-normalized" /usr/local/lib/meshgate/meshgate-kernel

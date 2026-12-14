@@ -1458,13 +1458,20 @@ func uninstallScreen() {
 	}
 	_ = systemctlRun("disable", "--now", "meshgate-panel.service")
 	_ = systemctlRun("disable", "--now", "meshgate-agent.service")
+	_ = systemctlRun("disable", "--now", "meshgate-node.service")
 	localproxy.Remove()
 	_ = schedule.SetAutoRefresh(0)
+	// /usr/local/bin/c-tunnel is ours only when it is the alias install.sh
+	// made; on a server that also runs c-tunnel it is c-tunnel itself.
+	if l, err := os.Readlink("/usr/local/bin/c-tunnel"); err == nil && l == "/usr/local/bin/meshgate" {
+		_ = os.Remove("/usr/local/bin/c-tunnel")
+	}
 	for _, p := range []string{
 		StoreDir, "/etc/sysctl.d/99-meshgate.conf", "/usr/local/lib/meshgate",
 		"/etc/systemd/system/meshgate@.service", "/etc/systemd/system/meshgate-engine@.service",
 		"/etc/systemd/system/meshgate-panel.service", "/etc/systemd/system/meshgate-agent.service",
-		"/usr/local/bin/meshgate-engine", "/usr/local/bin/c-tunnel", "/usr/local/bin/meshgate",
+		"/etc/systemd/system/meshgate-node.service",
+		"/usr/local/bin/meshgate-engine", "/usr/local/bin/meshgate",
 	} {
 		_ = os.RemoveAll(p)
 	}

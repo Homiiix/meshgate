@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	MaxNameLen  = 10 // "ct-" + name + ".7" or "-r" must fit Linux's 15-char interface names
+	MaxNameLen  = 10 // "mg-" + name + ".7" or "-r" must fit Linux's 15-char interface names
 	MaxIndex    = 250
 	DefaultPad  = 16
 	maxPadding  = 64
@@ -41,7 +41,9 @@ var (
 )
 
 // Dev is the Linux interface name of a tunnel.
-func Dev(name string) string { return "ct-" + name }
+// Dev is the tunnel's network interface. "mg-", not c-tunnel's "ct-": MeshGate
+// can run next to c-tunnel, and its helper deletes DEV before creating it.
+func Dev(name string) string { return "mg-" + name }
 
 // DefaultName is <side>-<port>: ir or kh for this server's role, then the
 // tunnel's own port, or for a portless kernel tunnel the first forwarded port,
@@ -92,11 +94,16 @@ func SanitizeName(s string) string {
 	return b.String()
 }
 
-// NextIndex returns the smallest subnet index not used by existing tunnels.
+// NextIndex returns the smallest subnet index not used by existing tunnels,
+// nor by any address already on this host (c-tunnel or another tool may own
+// 10.77.N.0/24 too; reusing it would break that tunnel's routing).
 func NextIndex(existing []catalog.TunnelConfig) int {
 	used := map[int]bool{}
 	for _, t := range existing {
 		used[t.Index] = true
+	}
+	for i := range hostSubnets() {
+		used[i] = true
 	}
 	for i := 1; i <= MaxIndex; i++ {
 		if !used[i] {

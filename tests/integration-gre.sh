@@ -63,7 +63,7 @@ config() {
     cat > "$work/$peer/tunnels/t1.env" <<ENV
 NAME="t1"
 INDEX="1"
-DEV="ct-t1"
+DEV="mg-t1"
 KIND="gre"
 ROLE="$peer"
 LOCAL_IP="$local_ip"
@@ -84,8 +84,8 @@ ENV
 up() { ip netns exec "$1" env CT_DIR="$work/$1" bash "$helper" up t1; }
 down() { ip netns exec "$1" env CT_DIR="$work/$1" bash "$helper" down t1; }
 probe() {
-    ip netns exec iran ping -q -c 3 -W 1 -I ct-t1 10.77.1.2
-    ip netns exec kharej ping -q -c 3 -W 1 -I ct-t1 10.77.1.1
+    ip netns exec iran ping -q -c 3 -W 1 -I mg-t1 10.77.1.2
+    ip netns exec kharej ping -q -c 3 -W 1 -I mg-t1 10.77.1.1
 }
 
 # DIRECT GRE must work independently of the userspace engine.
@@ -112,7 +112,7 @@ sleep 2
 for pid in "${pids[@]}"; do kill -0 "$pid"; done
 connected=0
 for attempt in {1..6}; do
-    if ip netns exec iran ping -q -c 1 -W 1 -I ct-t1 10.77.1.2; then
+    if ip netns exec iran ping -q -c 1 -W 1 -I mg-t1 10.77.1.2; then
         connected=1
         break
     fi

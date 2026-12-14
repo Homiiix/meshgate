@@ -109,7 +109,7 @@ for m in "${methods[@]}"; do
     for ns in iran kharej; do ip netns exec "$ns" env CT_DIR="$work/$ns" bash "$helper" down t1 >/dev/null 2>&1; done
     # Teardown must leave nothing behind: no device, no xfrm state or policy.
     for ns in iran kharej; do
-        if ip -n "$ns" link show ct-t1 >/dev/null 2>&1 || [[ -n "$(ip -n "$ns" xfrm state)$(ip -n "$ns" xfrm policy)" ]]; then
+        if ip -n "$ns" link show mg-t1 >/dev/null 2>&1 || [[ -n "$(ip -n "$ns" xfrm state)$(ip -n "$ns" xfrm policy)" ]]; then
             ok=0 detail+="; teardown left state behind in $ns"
         fi
     done

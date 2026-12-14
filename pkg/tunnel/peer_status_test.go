@@ -17,7 +17,7 @@ func TestPeerStatusNeedsAReplyOnTheTunnel(t *testing.T) {
 	t.Cleanup(func() { Run = oldRun })
 	online := false
 	Run = func(cmd string, args ...string) (string, error) {
-		if cmd != "ping" || !strings.Contains(strings.Join(args, " "), "-I ct-example") {
+		if cmd != "ping" || !strings.Contains(strings.Join(args, " "), "-I mg-example") {
 			t.Fatalf("probe not bound to the tunnel: %s %v", cmd, args)
 		}
 		if !online {

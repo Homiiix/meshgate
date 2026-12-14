@@ -139,7 +139,7 @@ func route4() string {
 	return ""
 }
 
-var notForTunnels = []string{"ct-", "docker", "br-", "veth", "virbr", "lxc", "cni"}
+var notForTunnels = []string{"mg-", "ct-", "docker", "br-", "veth", "virbr", "lxc", "cni"}
 
 // UsableForTunnels reports whether a tunnel can be bound to an address of ifc.
 func UsableForTunnels(ifc net.Interface) bool {

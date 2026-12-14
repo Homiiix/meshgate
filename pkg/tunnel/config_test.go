@@ -267,7 +267,7 @@ func TestEnvRoundTripAndKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if env["DEV"] != "ct-"+tc.Name || env["REMOTE_IP"] != tc.RemoteIP || env["SECRET"] != tc.Token {
+	if env["DEV"] != "mg-"+tc.Name || env["REMOTE_IP"] != tc.RemoteIP || env["SECRET"] != tc.Token {
 		t.Fatalf("env mismatch: %v", env)
 	}
 	_, kharejPub := WireGuardKeys(tc.Token, "kharej")
@@ -419,7 +419,7 @@ func TestDefaultNameCarriesSideAndPort(t *testing.T) {
 		if tc.Name != c.want {
 			t.Errorf("name = %q, want %q", tc.Name, c.want)
 		}
-		if len("ct-"+tc.Name+".7") > 15 {
+		if len(Dev(tc.Name)+".7") > 15 {
 			t.Errorf("%s overflows the interface name limit", tc.Name)
 		}
 	}
