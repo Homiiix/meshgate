@@ -58,7 +58,7 @@ func TestAddonSecretsStayOutOfArgv(t *testing.T) {
 		spec, _ := Lookup(name)
 		for _, role := range []string{"iran", "kharej"} {
 			p, err := spec.Render(Side{Tunnel: "t", Role: role, LocalIP: "192.0.2.1", RemoteIP: "192.0.2.2", Port: 3000,
-				Secret: sec, Forwards: []Forward{{443, 443}}, ForwardHost: "127.0.0.1"})
+				Secret: sec, Forwards: []Forward{{443, 443}}, ForwardHost: "127.0.0.1", SNI: "www.example.com"})
 			if err != nil {
 				t.Fatalf("%s/%s: %v", name, role, err)
 			}

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -65,6 +66,8 @@ func TestReviewMirrorSerializesUnrelatedDownloads(t *testing.T) {
 
 	slowEntered := make(chan struct{}, 1)
 	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if strings.HasSuffix(req.URL.Path, "/slow") {
 			select {
@@ -77,9 +80,8 @@ func TestReviewMirrorSerializesUnrelatedDownloads(t *testing.T) {
 		}
 		_, _ = w.Write([]byte("fast-body"))
 	}))
-	// Release before Close: httptest.Server.Close waits for the blocked handler.
 	defer up.Close()
-	defer close(release)
+	defer unblock() // before Close: httptest.Server.Close waits for the blocked handler
 
 	addon.Register(addon.Spec{Name: "reviewmirror-serial", Assets: map[string]addon.Asset{
 		"linux/amd64": {URL: up.URL + "/slow", SHA256: shaOf("slow-body"), Format: addon.FormatRaw},
@@ -112,6 +114,7 @@ func TestReviewMirrorSerializesUnrelatedDownloads(t *testing.T) {
 	if d := time.Since(start); d > time.Second {
 		t.Fatalf("second add-on fetch took %s behind an unrelated download", d)
 	}
+	unblock()
 	<-slowDone
 }
 

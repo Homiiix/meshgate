@@ -416,7 +416,7 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		if tc.SNI != "" && !sniRe.MatchString(tc.SNI) {
 			return fmt.Errorf("SNI %q is not a host name", tc.SNI)
 		}
-		if !strings.HasPrefix(tc.Method, "ws") {
+		if !strings.HasPrefix(tc.Method, "ws") && !m.TakesSNI {
 			tc.SNI = ""
 		}
 		tc.MTU, tc.Lanes = 0, 1

@@ -136,6 +136,7 @@ type MethodSpec struct {
 	Userspace     bool // carried by meshgate-engine instead of a kernel driver
 	MikroTik      bool // RouterOS commands can be generated for the peer
 	Legacy        bool // deprecated for new tunnels; existing tunnels remain manageable
+	TakesSNI      bool // the SNI field is meaningful (kept by Normalize, shown in UIs)
 }
 
 const MethodQUICDatagram = "quic-datagram"
@@ -220,6 +221,8 @@ var Methods = []MethodSpec{
 	{ID: 107, Name: "backpack-pck", Title: "BackPack TCP + PCK (no kernel TCP stack)", Summary: "Hand-built TCP segments that bypass conntrack and netfilter. For links where plain TCP connects then stalls.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 108, Name: "backpack-wss", Title: "BackPack WSS Mux (WebSocket over TLS)", Summary: "Looks like HTTPS WebSocket traffic; works where only web ports pass, CDN-capable.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 109, Name: "backpack-icmp", Title: "BackPack xDi (tunnel inside ICMP ping)", Summary: "Last resort when TCP and UDP are filtered but ping is not. Slow.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 110, Name: "xray", Title: "Xray VLESS + Vision + TLS (reverse)", Summary: "Kharej dials Iran with VLESS/XTLS-Vision over TLS 1.3, certificate pinned. The classic Iran setup; TCP and UDP.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 111, Name: "xray-reality", Title: "Xray VLESS + Vision + REALITY (reverse)", Summary: "Like xray, but the handshake impersonates a real website (set SNI to a TLS 1.3 site reachable from Iran). Hardest to fingerprint.", Family: FamilyAddon, NeedsPort: true, Userspace: true, TakesSNI: true},
 	{ID: 21, Name: "game-dtls", Title: "Gaming DTLS 1.3 (Encrypted Stealth UDP · Anti-DPI Low-Jitter)", Summary: "Best when plain game UDP is throttled by DPI. Real DTLS 1.3 ciphertext framing + AES-256-GCM + DSCP EF QoS with zero batching.", Family: FamilyGaming, Overhead: 66, NeedsPort: true, Userspace: true},
 }
 

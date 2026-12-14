@@ -37,6 +37,7 @@ type Side struct {
 	Secret      string // 64 hex chars shared by both sides
 	Forwards    []Forward
 	ForwardHost string // where Kharej reaches the service; default 127.0.0.1
+	SNI         string // TLS server name for tools that borrow a real site (xray-reality)
 	Dir         string // private directory for rendered config files
 }
 
@@ -131,7 +132,7 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 		return Side{}, err
 	}
 	s := Side{Tunnel: env["NAME"], Role: env["ROLE"], LocalIP: env["LOCAL_IP"], RemoteIP: env["REMOTE_IP"],
-		Port: port, Secret: env["SECRET"], Forwards: fw, ForwardHost: env["FORWARD_HOST"], Dir: dir}
+		Port: port, Secret: env["SECRET"], Forwards: fw, ForwardHost: env["FORWARD_HOST"], SNI: env["SNI"], Dir: dir}
 	if s.ForwardHost == "" {
 		s.ForwardHost = "127.0.0.1"
 	}
@@ -151,6 +152,9 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 	}
 	if net.ParseIP(s.ForwardHost) == nil && !hostRe.MatchString(s.ForwardHost) {
 		return s, fmt.Errorf("bad forward host %q", s.ForwardHost)
+	}
+	if s.SNI != "" && !hostRe.MatchString(s.SNI) {
+		return s, fmt.Errorf("bad SNI %q", s.SNI)
 	}
 	if !hexRe.MatchString(s.Secret) {
 		return s, errors.New("tunnel secret must be hex")

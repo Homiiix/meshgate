@@ -13,21 +13,20 @@ import (
 
 // BUG (low, defence in depth): SideFromEnv validates role, secret length and
 // port, but not the fields that are interpolated raw into the rendered tool
-// configs (ForwardHost, LocalIP, RemoteIP, Tunnel). tunnel.Normalize does check
-// them today, so no path reaches here with a hostile value — but the add-on
-// entry point is what writes config files as root, and any value that reaches
-// it unescaped turns into TOML/YAML structure.
+// configs (ForwardHost, LocalIP, RemoteIP, Tunnel). Fixed in 6ec2084 (F2):
+// SideFromEnv now validates all of them at this root-privileged boundary.
+// These tests pin that they stay refused.
 func TestReviewRenderedConfigsRejectHostileForwardHost(t *testing.T) {
 	const marker = "review-injected"
 	env := map[string]string{
-		"KIND":    "rathole",
-		"NAME":    "web",
-		"ROLE":    "kharej",
+		"KIND":     "rathole",
+		"NAME":     "web",
+		"ROLE":     "kharej",
 		"LOCAL_IP": "198.51.100.2", "REMOTE_IP": "203.0.113.1",
-		"PORT":    "7000",
-		"SECRET":  strings.Repeat("ab", 32),
+		"PORT":     "7000",
+		"SECRET":   strings.Repeat("ab", 32),
 		"FORWARDS": "443",
-		// Not an IP: tunnel.Normalize refuses this, SideFromEnv does not.
+		// Not an IP: refused here since 6ec2084 (F2); this pins that it stays refused.
 		"FORWARD_HOST": "127.0.0.1\"\n[client.services." + marker + "]\ntoken = \"pwned",
 	}
 	side, err := SideFromEnv(env, t.TempDir())
@@ -50,18 +49,18 @@ func TestReviewRenderedConfigsRejectHostileForwardHost(t *testing.T) {
 }
 
 // Same class, the other direction: the peer address is interpolated into gost's
-// YAML. Normalize validates it as an IP; SideFromEnv does not.
+// YAML. Fixed in 6ec2084 (F2); pinned here so it cannot regress.
 func TestReviewRenderedConfigsRejectHostileRemoteIP(t *testing.T) {
 	const marker = "review-injected"
 	env := map[string]string{
-		"KIND":    "gost",
-		"NAME":    "web",
-		"ROLE":    "kharej",
-		"LOCAL_IP": "198.51.100.2",
+		"KIND":      "gost",
+		"NAME":      "web",
+		"ROLE":      "kharej",
+		"LOCAL_IP":  "198.51.100.2",
 		"REMOTE_IP": "203.0.113.1\"\n      " + marker + ": \"x",
-		"PORT":    "7000",
-		"SECRET":  strings.Repeat("ab", 32),
-		"FORWARDS": "443",
+		"PORT":      "7000",
+		"SECRET":    strings.Repeat("ab", 32),
+		"FORWARDS":  "443",
 	}
 	side, err := SideFromEnv(env, t.TempDir())
 	if err != nil {
@@ -82,11 +81,9 @@ func TestReviewRenderedConfigsRejectHostileRemoteIP(t *testing.T) {
 	}
 }
 
-// BUG (low): readLimited bounds the bytes handed back, but for tar.gz it is
-// applied per member — every member *skipped* on the way to the wanted one is
-// decompressed without any budget. A pinned archive can therefore expand
-// without bound (CPU/time), which is what the download limit is supposed to
-// prevent.
+// Fixed in 6ec2084 (F3): a budgetReader wraps the gzip stream, so skipped
+// members are bounded too. Pinned here: readLimited alone only bounded the
+// member that was kept, letting a pinned archive expand without limit.
 func TestReviewTarGzSkippedMembersUnbounded(t *testing.T) {
 	old := MaxDownload
 	MaxDownload = 1024

@@ -30,6 +30,7 @@ func main() {
 	reverse := flag.Bool("reverse", false, "reverse (frp+) mode")
 	list := flag.Bool("list", false, "print every method that creates a tunnel interface, then exit")
 	ports := flag.String("ports", "", "forwarded ports for L4/add-on methods, e.g. \"2053=8443 443\"")
+	sni := flag.String("sni", "", "SNI for methods that take one (xray-reality)")
 	prefetch := flag.Bool("prefetch", false, "download and verify add-on binaries into each side's store (needs internet)")
 	flag.Parse()
 	if *list {
@@ -58,7 +59,7 @@ func main() {
 		fail(err)
 	}
 	tc := catalog.TunnelConfig{Name: "t1", Role: "iran", Method: m.Name, LocalIP: *iranIP, RemoteIP: *kharejIP, MTU: 1400, Reverse: *reverse,
-		Ports: strings.Fields(*ports)}
+		Ports: strings.Fields(*ports), SNI: *sni}
 	if err := tunnel.Save(ist, &tc); err != nil {
 		fail(fmt.Errorf("iran save: %w", err))
 	}
