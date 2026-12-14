@@ -120,4 +120,26 @@ for proto in ${protos//+/ }; do
         for ns in iran kharej; do echo "--- $ns log"; tail -n 15 "$work/$ns.log"; done
     fi
 done
+
+# Raw-packet tools: the firewall exemption must exist while the tunnel runs
+# and be removed when the engine is stopped (SIGTERM, as systemd does).
+if [[ "$method" == paqet ]]; then
+    for ns in iran kharej; do
+        if ip netns exec "$ns" nft list table inet meshgate_raw_t1 >/dev/null 2>&1; then
+            echo "PASS $method $ns: raw-port nftables table present while running"
+        else
+            echo "FAIL $method $ns: no raw-port nftables table while running"; rc=1
+        fi
+    done
+    n=${#pids[@]}
+    for p in "${pids[@]:n-2}"; do kill -TERM "$p" 2>/dev/null; done
+    for p in "${pids[@]:n-2}"; do wait "$p" 2>/dev/null; done
+    for ns in iran kharej; do
+        if ip netns exec "$ns" nft list table inet meshgate_raw_t1 >/dev/null 2>&1; then
+            echo "FAIL $method $ns: nftables table left behind after stop"; rc=1
+        else
+            echo "PASS $method $ns: nftables table removed on stop"
+        fi
+    done
+fi
 exit $rc

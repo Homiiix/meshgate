@@ -224,6 +224,7 @@ var Methods = []MethodSpec{
 	{ID: 110, Name: "xray", Title: "Xray VLESS + Vision + TLS (reverse)", Summary: "Kharej dials Iran with VLESS/XTLS-Vision over TLS 1.3, certificate pinned. The classic Iran setup; TCP and UDP.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 111, Name: "xray-reality", Title: "Xray VLESS + Vision + REALITY (reverse)", Summary: "Like xray, but the handshake impersonates a real website (set SNI to a TLS 1.3 site reachable from Iran). Hardest to fingerprint.", Family: FamilyAddon, NeedsPort: true, Userspace: true, TakesSNI: true},
 	{ID: 112, Name: "pingtunnel", Title: "pingtunnel (TCP/UDP inside ICMP ping)", Summary: "Iran sends ICMP echo to Kharej; for links where TCP and UDP are blocked but ping works. Encrypted, slow-ish.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
+	{ID: 113, Name: "paqet", Title: "paqet (KCP over raw crafted TCP packets)", Summary: "Iran dials Kharej; looks like TCP but bypasses both kernels' TCP stacks and conntrack. For links that throttle or reset real TCP. Upstream is alpha.", Family: FamilyAddon, NeedsPort: true, Userspace: true},
 	{ID: 21, Name: "game-dtls", Title: "Gaming DTLS 1.3 (Encrypted Stealth UDP · Anti-DPI Low-Jitter)", Summary: "Best when plain game UDP is throttled by DPI. Real DTLS 1.3 ciphertext framing + AES-256-GCM + DSCP EF QoS with zero batching.", Family: FamilyGaming, Overhead: 66, NeedsPort: true, Userspace: true},
 }
 

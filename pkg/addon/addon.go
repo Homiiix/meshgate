@@ -56,6 +56,9 @@ type Plan struct {
 	// for tools that handle one forward or one protocol per process. The
 	// group lives and dies together.
 	More [][]string
+	// RawTCP lists ports the tool drives with crafted TCP packets; the kernel
+	// is told to ignore them for the tool's lifetime (see rawnet.go).
+	RawTCP []int
 }
 
 // Spec describes one third-party tool.
@@ -177,11 +180,13 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 
 // Prepared is a rendered add-on ready to exec.
 type Prepared struct {
-	Bin  string
-	Args []string
-	Env  []string
-	More [][]string // extra processes of the same binary (see Plan.More)
-	Dir  string
+	Bin    string
+	Args   []string
+	Env    []string
+	More   [][]string // extra processes of the same binary (see Plan.More)
+	RawTCP []int
+	Tunnel string
+	Dir    string
 }
 
 // Prepare renders the spec for env, writes its files (0600 in a 0700 dir) and
@@ -220,7 +225,7 @@ func Prepare(ctx context.Context, env map[string]string, baseDir string, fetcher
 			return Prepared{}, err
 		}
 	}
-	return Prepared{Bin: bin, Args: plan.Args, Env: plan.Env, More: plan.More, Dir: dir}, nil
+	return Prepared{Bin: bin, Args: plan.Args, Env: plan.Env, More: plan.More, RawTCP: plan.RawTCP, Tunnel: side.Tunnel, Dir: dir}, nil
 }
 
 // Exec replaces this process with the add-on so systemd supervises it directly.
@@ -229,6 +234,17 @@ func (p Prepared) Exec() error {
 		return err
 	}
 	env := append([]string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=" + p.Dir}, p.Env...)
+	if len(p.RawTCP) > 0 {
+		// Not exec: this process must survive the tool to remove the rules.
+		if err := installRawPorts(p.Tunnel, p.RawTCP); err != nil {
+			return err
+		}
+		err := superviseGroup(p.Bin, append([][]string{p.Args}, p.More...), p.Dir, env)
+		if rerr := removeRawPorts(p.Tunnel); rerr != nil && err == nil {
+			err = rerr
+		}
+		return err
+	}
 	if len(p.More) == 0 {
 		return syscall.Exec(p.Bin, append([]string{filepath.Base(p.Bin)}, p.Args...), env)
 	}
