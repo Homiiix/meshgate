@@ -76,6 +76,19 @@ func AdviceFor(name string) Advice {
 	return out
 }
 
+// BackupCompatible reports whether backup can be primary's automatic fallback
+// method (the engine swaps transports within the same mode: packet tunnels
+// back up packet tunnels, port forwards back up port forwards; add-ons are
+// separate programs and cannot be swapped in).
+func BackupCompatible(primary, backup string) bool {
+	pm, ok1 := LookupMethod(primary)
+	bm, ok2 := LookupMethod(backup)
+	if !ok1 || !ok2 || pm.Name == bm.Name || pm.Addon() || bm.Addon() || pm.IPv6Underlay != bm.IPv6Underlay {
+		return false
+	}
+	return pm.L4() == bm.L4()
+}
+
 // ExplainFailure turns a raw deploy/test error into a plain reason and a next
 // step. Unknown errors are returned as they are.
 func ExplainFailure(method, err string) (reason, action string) {

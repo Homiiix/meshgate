@@ -23,6 +23,7 @@ type TrialRequest struct {
 	Iran    string   `json:"iran"`
 	Kharej  string   `json:"kharej"`
 	Methods []string `json:"methods"`
+	Scope   string   `json:"scope,omitempty"` // "all" or the default shortlist
 	Ports   []string `json:"ports,omitempty"`
 	// PerTry is how long a running tunnel gets to answer (default 15 s).
 	// Installing (first-time tool downloads) has its own, longer budget.

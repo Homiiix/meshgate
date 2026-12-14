@@ -107,6 +107,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /api/pairs", w.auth(w.createPair))
 	mux.HandleFunc("POST /api/pairs/{id}/{action}", w.auth(w.pairAction))
 	mux.HandleFunc("DELETE /api/pairs/{id}", w.auth(w.deletePair))
+	mux.HandleFunc("PUT /api/pairs/{id}/backup", w.auth(w.setBackup))
 	mux.HandleFunc("POST /api/trial", w.auth(w.startTrial))
 	mux.HandleFunc("POST /api/trial/stop", w.auth(w.stopTrial))
 	return securityHeaders(mux)
@@ -282,17 +283,25 @@ func (h *Hub) endAllSessions() {
 }
 
 type methodView struct {
-	Name    string `json:"name"`
-	Title   string `json:"title"`
-	Family  string `json:"family"`
-	Summary string `json:"summary,omitempty"`
+	Name      string   `json:"name"`
+	Title     string   `json:"title"`
+	Family    string   `json:"family"`
+	Summary   string   `json:"summary,omitempty"`
+	Encrypted bool     `json:"encrypted"`
+	Backups   []string `json:"backups,omitempty"` // valid automatic fallback methods
 }
 
 func methodViews() []methodView {
 	var out []methodView
 	for _, m := range catalog.Methods {
 		if !m.Legacy {
-			out = append(out, methodView{Name: m.Name, Title: m.Title, Family: string(m.Family), Summary: m.Summary})
+			v := methodView{Name: m.Name, Title: m.Title, Family: string(m.Family), Summary: m.Summary, Encrypted: catalog.AdviceFor(m.Name).Encrypted}
+			for _, b := range catalog.Methods {
+				if !b.Legacy && catalog.BackupCompatible(m.Name, b.Name) {
+					v.Backups = append(v.Backups, b.Name)
+				}
+			}
+			out = append(out, v)
 		}
 	}
 	return out
@@ -301,11 +310,13 @@ func methodViews() []methodView {
 func (s *web) state(w http.ResponseWriter, r *http.Request) {
 	sess, _ := s.session(r)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"nodes":   s.h.Nodes(),
-		"pairs":   s.h.Pairs(),
-		"methods": methodViews(),
-		"trial":   s.h.TrialStatus(),
-		"csrf":    s.csrfFor(sess),
+		"nodes":           s.h.Nodes(),
+		"pairs":           s.h.Pairs(),
+		"methods":         methodViews(),
+		"trial":           s.h.TrialStatus(),
+		"last_trials":     s.h.LastTrials(),
+		"trial_shortlist": DefaultTrialMethods,
+		"csrf":            s.csrfFor(sess),
 	})
 }
 
@@ -416,6 +427,35 @@ func (s *web) pairAction(w http.ResponseWriter, r *http.Request) {
 	}
 	s.background(run)
 	writeJSON(w, http.StatusAccepted, p)
+}
+
+// setBackup sets or clears a pair's automatic fallback method, then
+// redeploys it in the background.
+func (s *web) setBackup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		BackupMethod string `json:"backup_method"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	id := r.PathValue("id")
+	p, ok := s.h.Pair(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("unknown pair %q", id))
+		return
+	}
+	spec := p.PairSpec
+	spec.BackupMethod = req.BackupMethod
+	s.h.mu.Lock()
+	err := s.h.validate(&spec, id)
+	s.h.mu.Unlock()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	s.background(func(ctx context.Context) { _, _ = s.h.SetBackupMethod(ctx, id, req.BackupMethod) })
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
 }
 
 func (s *web) deletePair(w http.ResponseWriter, r *http.Request) {

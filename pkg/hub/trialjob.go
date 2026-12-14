@@ -3,48 +3,89 @@ package hub
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
+
+	"meshgate/pkg/catalog"
 )
 
-// DefaultTrialMethods is the dashboard's "find best method" shortlist: the
-// methods that most often work between Iran and abroad, kernel first (no
-// download), then userspace and add-ons.
+// DefaultTrialMethods is the Testing page's shortlist: the methods that most
+// often work between Iran and abroad, kernel first (no download), then
+// MeshGate's own userspace transports, then add-ons.
 var DefaultTrialMethods = []string{
 	"gre", "gretap", "vxlan", "geneve", "xfrm-ipsec", "wireguard", "ipip", "eoip",
 	"tcp", "tcpmux", "ws", "wss", "udp", "game-kcp", "faketcp", "icmp", "quic-v1", "stealth-tcp",
 	"rathole", "frp", "gost", "chisel", "hysteria2", "backpack", "xray", "pingtunnel", "paqet", "udp2raw", "waterwall",
 }
 
-type trialJob struct {
-	req     TrialRequest
-	results []TrialResult
-	running bool
-	started time.Time
-	err     string
-	cancel  context.CancelFunc
+// allTrialMethods is every active method a plain IPv4 pair can try: methods
+// that need an IPv6 underlay or a real TLS site name (SNI) are left out.
+func allTrialMethods() []string {
+	var out []string
+	for _, m := range catalog.Methods {
+		if !m.Legacy && !m.IPv6Underlay && !m.TakesSNI {
+			out = append(out, m.Name)
+		}
+	}
+	return out
 }
 
-// TrialView is what the dashboard shows of the current or last trial.
+type trialJob struct {
+	req      TrialRequest
+	results  []TrialResult
+	running  bool
+	started  time.Time
+	finished time.Time
+	err      string
+	cancel   context.CancelFunc
+}
+
+// ResultView is one trial result plus what the dashboard explains about it.
+type ResultView struct {
+	TrialResult
+	Family string         `json:"family"`
+	Reason string         `json:"reason,omitempty"` // failures: plain-language cause
+	Action string         `json:"action,omitempty"` // failures: what to do next
+	Advice catalog.Advice `json:"advice"`
+}
+
+// Recommendation is the suggested primary method and an independent backup.
+type Recommendation struct {
+	Primary string `json:"primary,omitempty"`
+	Backup  string `json:"backup,omitempty"`
+	// BackupBuiltIn: the backup can be set as the primary's automatic
+	// fallback; otherwise run it as a second tunnel.
+	BackupBuiltIn bool     `json:"backup_builtin"`
+	Why           []string `json:"why"`
+}
+
+// TrialView is what the dashboard shows of a running or finished trial.
 type TrialView struct {
-	Running bool          `json:"running"`
-	Iran    string        `json:"iran"`
-	Kharej  string        `json:"kharej"`
-	Total   int           `json:"total"`
-	Current string        `json:"current,omitempty"`
-	Results []TrialResult `json:"results"`
-	Best    string        `json:"best,omitempty"`
-	Error   string        `json:"error,omitempty"`
-	Started time.Time     `json:"started"`
+	Running   bool            `json:"running"`
+	Iran      string          `json:"iran"`
+	Kharej    string          `json:"kharej"`
+	Total     int             `json:"total"`
+	Current   string          `json:"current,omitempty"`
+	Results   []ResultView    `json:"results"`
+	Best      string          `json:"best,omitempty"`
+	Recommend *Recommendation `json:"recommend,omitempty"`
+	Error     string          `json:"error,omitempty"`
+	Started   time.Time       `json:"started"`
+	Finished  time.Time       `json:"finished,omitempty"`
 }
 
 var errTrialRunning = errors.New("a trial is already running; stop it first")
 
 // StartTrial runs a trial in the background (one at a time per hub); the
-// dashboard follows it through TrialStatus.
+// dashboard follows it through TrialStatus. Scope "all" tries every method a
+// plain IPv4 pair can use; the default is the shortlist.
 func (h *Hub) StartTrial(req TrialRequest) error {
 	if len(req.Methods) == 0 {
 		req.Methods = DefaultTrialMethods
+		if req.Scope == "all" {
+			req.Methods = allTrialMethods()
+		}
 	}
 	iran, err := h.resolveNode(req.Iran)
 	if err != nil {
@@ -74,11 +115,13 @@ func (h *Hub) StartTrial(req TrialRequest) error {
 			h.tmu.Unlock()
 		})
 		h.tmu.Lock()
-		j.running = false
+		j.running, j.finished = false, time.Now()
 		if err != nil {
 			j.err = err.Error()
 		}
+		snap := viewOf(j)
 		h.tmu.Unlock()
+		h.saveLastTrial(snap)
 	}()
 	return nil
 }
@@ -92,26 +135,69 @@ func (h *Hub) StopTrial() {
 	}
 }
 
-// TrialStatus reports the current or last trial (nil if none ran).
+// TrialStatus reports the trial started in this hub process (nil if none).
 func (h *Hub) TrialStatus() *TrialView {
 	h.tmu.Lock()
 	defer h.tmu.Unlock()
-	j := h.job
-	if j == nil {
+	if h.job == nil {
 		return nil
 	}
+	return viewOf(h.job)
+}
+
+// LastTrials returns the last finished trial per server pair (persisted).
+func (h *Hub) LastTrials() map[string]*TrialView {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	out := make(map[string]*TrialView, len(h.st.LastTrials))
+	for k, v := range h.st.LastTrials {
+		out[k] = v
+	}
+	return out
+}
+
+func trialKey(iran, kharej string) string { return iran + "|" + kharej }
+
+func (h *Hub) saveLastTrial(v *TrialView) {
+	if v == nil || len(v.Results) == 0 {
+		return // nothing worth keeping (e.g. stopped before the first result)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.LastTrials == nil {
+		h.st.LastTrials = map[string]*TrialView{}
+	}
+	h.st.LastTrials[trialKey(v.Iran, v.Kharej)] = v
+	_ = h.saveLocked()
+}
+
+// viewOf builds the dashboard view; the caller holds h.tmu.
+func viewOf(j *trialJob) *TrialView {
 	v := &TrialView{Running: j.running, Iran: j.req.Iran, Kharej: j.req.Kharej, Total: len(j.req.Methods),
-		Results: append([]TrialResult(nil), j.results...), Error: j.err, Started: j.started}
+		Error: j.err, Started: j.started, Finished: j.finished}
+	for _, r := range j.results {
+		rv := ResultView{TrialResult: r, Advice: catalog.AdviceFor(r.Method)}
+		if m, ok := catalog.LookupMethod(r.Method); ok {
+			rv.Family = string(m.Family)
+		}
+		if !r.OK {
+			rv.Reason, rv.Action = catalog.ExplainFailure(r.Method, r.Error)
+		}
+		v.Results = append(v.Results, rv)
+	}
 	if j.running && len(j.results) < len(j.req.Methods) {
 		v.Current = j.req.Methods[len(j.results)]
 	}
-	if best := RankTrial(v.Results); len(best) > 0 {
-		v.Best = best[0].Method
+	ranked := RankTrial(j.results)
+	if len(ranked) > 0 {
+		v.Best = ranked[0].Method
+		v.Recommend = recommend(ranked)
 	}
 	return v
 }
 
-// RankTrial returns the working methods, best first: lowest loss, then RTT.
+// RankTrial returns the working methods, best first: lowest loss, then RTT,
+// then name (so ties are stable).
 func RankTrial(rs []TrialResult) []TrialResult {
 	var ok []TrialResult
 	for _, r := range rs {
@@ -123,7 +209,56 @@ func RankTrial(rs []TrialResult) []TrialResult {
 		if ok[i].Loss != ok[j].Loss {
 			return ok[i].Loss < ok[j].Loss
 		}
-		return ok[i].RTTms < ok[j].RTTms
+		if ok[i].RTTms != ok[j].RTTms {
+			return ok[i].RTTms < ok[j].RTTms
+		}
+		return ok[i].Method < ok[j].Method
 	})
 	return ok
+}
+
+// recommend picks the best method and a backup from a different family (so
+// one filter rarely takes out both), preferring an encrypted backup when the
+// primary is not encrypted.
+func recommend(ranked []TrialResult) *Recommendation {
+	p := ranked[0]
+	pm, _ := catalog.LookupMethod(p.Method)
+	pa := catalog.AdviceFor(p.Method)
+	rec := &Recommendation{Primary: p.Method}
+	rec.Why = append(rec.Why, fmt.Sprintf("%s had the lowest loss and latency (%.0f%% loss, %.1f ms).", p.Method, p.Loss, p.RTTms))
+	var pick *TrialResult
+	for i := range ranked[1:] {
+		r := &ranked[i+1]
+		rm, _ := catalog.LookupMethod(r.Method)
+		if rm.Family == pm.Family {
+			continue
+		}
+		if pick == nil {
+			pick = r
+		}
+		if !pa.Encrypted && catalog.AdviceFor(r.Method).Encrypted {
+			pick = r
+			break
+		}
+		if pa.Encrypted {
+			break
+		}
+	}
+	if pick == nil {
+		rec.Why = append(rec.Why, "No working method from a different family, so there is no independent backup on this path.")
+		return rec
+	}
+	rec.Backup = pick.Method
+	rec.BackupBuiltIn = catalog.BackupCompatible(p.Method, pick.Method)
+	bm, _ := catalog.LookupMethod(pick.Method)
+	rec.Why = append(rec.Why, fmt.Sprintf("%s is a different kind of tunnel (%s vs %s), so a filter that blocks one is unlikely to block both.", pick.Method, bm.Family, pm.Family))
+	if !pa.Encrypted && catalog.AdviceFor(pick.Method).Encrypted {
+		rec.Why = append(rec.Why, fmt.Sprintf("%s does not encrypt; %s does, so the backup also covers sensitive traffic.", p.Method, pick.Method))
+	}
+	if rec.BackupBuiltIn {
+		rec.Why = append(rec.Why, fmt.Sprintf("Set %s as the automatic backup method of the %s tunnel.", pick.Method, p.Method))
+	} else {
+		rec.Why = append(rec.Why, fmt.Sprintf("%s works differently from %s, so run it as a second tunnel on other ports.", pick.Method, p.Method))
+	}
+	return rec
 }

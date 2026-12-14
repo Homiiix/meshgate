@@ -86,6 +86,9 @@ type PairSpec struct {
 	Method  string   `json:"method"`
 	Ports   []string `json:"ports,omitempty"`
 	Profile string   `json:"profile,omitempty"`
+	// BackupMethod is the automatic fallback (same mode as Method; see
+	// catalog.BackupCompatible). Empty: no fallback.
+	BackupMethod string `json:"backup_method,omitempty"`
 }
 
 // Pair is a PairSpec plus what the hub observed while realising it.
@@ -108,11 +111,12 @@ type joinRec struct {
 }
 
 type state struct {
-	HubKeySeed []byte              `json:"hub_key_seed"`
-	Nodes      map[string]*NodeRec `json:"nodes"`
-	Joins      map[string]*joinRec `json:"joins"` // key: hex sha256(secret)
-	Pairs      map[string]*Pair    `json:"pairs"`
-	Owner      *ownerRec           `json:"owner,omitempty"`
+	HubKeySeed []byte                `json:"hub_key_seed"`
+	Nodes      map[string]*NodeRec   `json:"nodes"`
+	Joins      map[string]*joinRec   `json:"joins"` // key: hex sha256(secret)
+	Pairs      map[string]*Pair      `json:"pairs"`
+	Owner      *ownerRec             `json:"owner,omitempty"`
+	LastTrials map[string]*TrialView `json:"last_trials,omitempty"` // key: iran|kharej node ids
 }
 
 type conn struct {
@@ -321,6 +325,13 @@ func (h *Hub) validate(s *PairSpec, existingID string) error {
 		return fmt.Errorf("method %q is not available for new tunnels", s.Method)
 	}
 	s.Method = m.Name
+	if s.BackupMethod = strings.TrimSpace(s.BackupMethod); s.BackupMethod != "" {
+		if !catalog.BackupCompatible(s.Method, s.BackupMethod) {
+			return fmt.Errorf("%s cannot be the automatic backup of %s (it must work the same way: packet tunnel for packet tunnel, port forward for port forward; add-ons cannot be swapped in)", s.BackupMethod, s.Method)
+		}
+		bm, _ := catalog.LookupMethod(s.BackupMethod)
+		s.BackupMethod = bm.Name
+	}
 	if s.Profile == "" {
 		s.Profile = catalog.ProfileAuto
 	}
@@ -491,7 +502,7 @@ func (h *Hub) deployWithin(ctx context.Context, id string, window time.Duration)
 	}
 
 	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
-		Ports: append([]string(nil), p.Ports...), Profile: p.Profile}
+		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod}
 	r, err := h.Call(ctx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if err != nil {
 		return h.fail(id, fmt.Errorf("%s (iran): %w", iranN.Name, err))
