@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -311,6 +312,11 @@ func Remove(st *catalog.Store, name string) error {
 		return err
 	}
 	_ = os.Remove(EnvPath(st.Dir, name))
+	// The engine's upgrade pin is per-secret (a new tunnel of the same name
+	// ignores it), but it belongs to the removed tunnel: drop it, and clear
+	// systemd's memory of a failed unit so nothing named after it lingers.
+	_ = os.Remove(filepath.Join(EnvDir(st.Dir), name+".peerpin"))
+	_, _ = Run("systemctl", "reset-failed", Unit(tc))
 	forgetTraffic(name)
 	_ = setOnBackup(name, false)
 	ClearLiveProfile(name)
