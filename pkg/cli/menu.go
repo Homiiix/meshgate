@@ -158,10 +158,10 @@ var methodMenu = []methodFamily{
 				[]string{"quic-v1", "srtp-direct", "stun-turn", "dnscrypt-udp", "ntp-direct", "openvpn-dco", "gtp-u", "esp-udp"}},
 		}},
 	{catalog.FamilyAddon, "Add-ons (popular tools)",
-		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp, rathole, chisel, gost, hysteria2, BackPack, Xray, pingtunnel, paqet, udp2raw",
+		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp, rathole, chisel, gost, hysteria2, BackPack, Xray, pingtunnel, paqet, udp2raw, WaterWall",
 		"",
 		[]methodGroup{
-			{"Reverse port forward", "Kharej dials Iran: frp (TLS), rathole (Noise), chisel (SSH/WebSocket), gost (TLS relay)", []string{"frp", "rathole", "chisel", "gost"}},
+			{"Reverse port forward", "Kharej dials Iran: frp (TLS), rathole (Noise), chisel (SSH/WebSocket), gost (TLS relay), WaterWall (pooled, encrypted)", []string{"frp", "rathole", "chisel", "gost", "waterwall"}},
 			{"Direct QUIC", "Iran dials Kharej over UDP: hysteria2", []string{"hysteria2"}},
 			{"BackPack", "Kharej dials Iran: stealth TCP, KCP+FEC, PCK, WSS, ICMP", []string{"backpack", "backpack-kcp", "backpack-pck", "backpack-wss", "backpack-icmp"}},
 			{"Xray", "Kharej dials Iran: VLESS+Vision over pinned TLS, or REALITY (needs SNI)", []string{"xray", "xray-reality"}},
