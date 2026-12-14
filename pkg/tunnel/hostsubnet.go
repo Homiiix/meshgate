@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"net"
+	"strconv"
 	"strings"
 )
 
@@ -53,7 +54,7 @@ func ownInterface(name, ifc string) bool {
 	if !ok {
 		rest, ok = strings.CutPrefix(ifc, own+".")
 	}
-	if !ok || rest == "" {
+	if !ok || rest == "" || rest[0] == '0' { // the script numbers lanes 1..16, no leading zeros
 		return false
 	}
 	for _, c := range rest {
@@ -61,7 +62,8 @@ func ownInterface(name, ifc string) bool {
 			return false
 		}
 	}
-	return true
+	n, _ := strconv.Atoi(rest)
+	return n >= 1 && n <= 16
 }
 
 // subnetTakenByOthers reports whether 10.77.n is used on this host by any

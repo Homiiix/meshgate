@@ -27,6 +27,7 @@ import (
 	"meshgate/pkg/atomicfile"
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
+	"meshgate/pkg/tunnel"
 )
 
 // Pair states.
@@ -550,6 +551,8 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 	}
 	created, err := decodeResult[control.TunnelResult](r)
 	if err != nil || created.Link == "" {
+		// The node answered success, so the tunnel may exist there: remove it.
+		h.rollback(id, p.Iran, tc.Name, "", "")
 		return h.fail(id, fmt.Errorf("%s (iran) returned no setup link", iranN.Name))
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
@@ -558,14 +561,15 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 	if err != nil {
 		kharejName := ""
 		if ictx.Err() != nil { // cut off: the import may still complete there
-			kharejName = created.Name
+			kharejName = kharejTunnelName(created.Name)
 		}
 		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejName)
 		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
 	}
 	imported, err := decodeResult[control.TunnelResult](r)
 	if err != nil {
-		h.rollback(id, p.Iran, created.Name, "", "")
+		// Kharej answered success, so its tunnel (named from the link) may exist.
+		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejTunnelName(created.Name))
 		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
@@ -655,6 +659,13 @@ func (h *Hub) fail(id string, err error) (Pair, error) {
 
 // rollbackBudget bounds each server's rollback removal (a variable for tests).
 var rollbackBudget = 60 * time.Second
+
+// kharejTunnelName is the name the Kharej node gives a tunnel it imports from
+// a link carrying iranName (tunnel.Import mirrors an "ir-" prefix to "kh-").
+// Used when an import's result is unknown and the hub must remove it by name.
+func kharejTunnelName(iranName string) string {
+	return tunnel.SanitizeName(tunnel.MirrorName(iranName, "kharej"))
+}
 
 // rollback removes what a failed deploy may have left, best effort. Each
 // server gets its own bounded context, and both run at once, so a slow or

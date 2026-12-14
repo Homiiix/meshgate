@@ -18,6 +18,7 @@ import (
 	"meshgate/pkg/control"
 	"meshgate/pkg/hub"
 	"meshgate/pkg/node"
+	"meshgate/pkg/tunnel"
 )
 
 // fakeExec records what the hub asked a node to do.
@@ -58,6 +59,9 @@ func (f *fakeExec) Import(p control.ImportPayload) (control.TunnelResult, error)
 	}
 	if p.RemoteIP != "" {
 		tc.RemoteIP = p.RemoteIP
+	}
+	if f.role == "kharej" { // like tunnel.Import: the Kharej side mirrors "ir-" to "kh-"
+		tc.Name = tunnel.SanitizeName(tunnel.MirrorName(tc.Name, "kharej"))
 	}
 	f.imported = append(f.imported, tc)
 	f.running[tc.Name] = true

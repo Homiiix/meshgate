@@ -34,6 +34,9 @@ func TestImportSubnetGuardOwnVersusForeignInterfaces(t *testing.T) {
 		{func(own string) []string { return []string{own, "eth1"} }, true},
 		{func(own string) []string { return []string{own + "-z"} }, true},
 		{func(own string) []string { return []string{own + ".x"} }, true},
+		{func(own string) []string { return []string{own + ".0"} }, true},
+		{func(own string) []string { return []string{own + "-x.01"} }, true},
+		{func(own string) []string { return []string{own + ".17"} }, true},
 		{func(string) []string { return []string{"ct-old"} }, true},
 	} {
 		kh := kernelLink(t, 5)
