@@ -98,7 +98,10 @@ func main() {
 
 	// Add-on methods hand the process over to the pinned third-party tool.
 	if env, err := tunnel.ParseEnv(*cfgPath); err == nil && env["ADDON"] == "1" {
-		log.Fatal(runAddon(env, filepath.Dir(filepath.Dir(*cfgPath))))
+		if err := runAddon(env, filepath.Dir(filepath.Dir(*cfgPath))); err != nil {
+			log.Fatal(err)
+		}
+		return // clean stop (SIGTERM) of a supervised add-on
 	}
 
 	overrides := make(map[string]string)

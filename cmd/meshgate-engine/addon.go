@@ -11,8 +11,9 @@ import (
 	"meshgate/pkg/node"
 )
 
-// runAddon fetches (hub mirror first, then upstream), verifies and execs the
-// add-on for this tunnel. It only returns on error.
+// runAddon fetches (hub mirror first, then upstream), verifies and runs the
+// add-on for this tunnel. Exec'd tools never return; supervised ones return
+// nil on a clean SIGTERM.
 func runAddon(env map[string]string, storeDir string) error {
 	var fetchers []addon.Fetcher
 	if f, ok := node.HubFetcher(storeDir); ok {

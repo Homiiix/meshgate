@@ -167,10 +167,7 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 		return s, fmt.Errorf("bad SNI %q", s.SNI)
 	}
 	if !hexRe.MatchString(s.Secret) {
-		return s, errors.New("tunnel secret must be hex")
-	}
-	if len(s.Secret) < 32 {
-		return s, errors.New("missing tunnel secret")
+		return s, errors.New("tunnel secret must be 32-128 hex characters")
 	}
 	if s.Port < 1 || s.Port > 65535 {
 		return s, fmt.Errorf("bad port %d", s.Port)

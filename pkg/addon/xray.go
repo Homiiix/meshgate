@@ -61,6 +61,10 @@ func renderXray(reality bool) func(Side) (Plan, error) {
 		if reality && s.SNI == "" {
 			return Plan{}, errors.New("xray-reality needs SNI: a TLS 1.3 website reachable from the Iran server (its handshake is borrowed)")
 		}
+		// Kharej's egress allowlist is by IP; a hostname would silently widen it.
+		if net.ParseIP(s.ForwardHost) == nil {
+			return Plan{}, fmt.Errorf("xray needs an IP address as forward host, got %q", s.ForwardHost)
+		}
 		id := xrayUUID(s.Secret)
 		files := map[string][]byte{}
 		var stream obj
@@ -113,10 +117,7 @@ func renderXray(reality bool) func(Side) (Plan, error) {
 			for _, f := range s.Forwards {
 				ports = append(ports, fmt.Sprint(f.Target))
 			}
-			allow := obj{"action": "allow", "network": "tcp,udp", "port": strings.Join(ports, ",")}
-			if net.ParseIP(s.ForwardHost) != nil {
-				allow["ip"] = []string{s.ForwardHost}
-			}
+			allow := obj{"action": "allow", "network": "tcp,udp", "port": strings.Join(ports, ","), "ip": []string{s.ForwardHost}}
 			cfg["routing"] = obj{"rules": []obj{{"inboundTag": []string{"from-iran"}, "outboundTag": "service"}}}
 			cfg["outbounds"] = []obj{
 				{"tag": "block", "protocol": "blackhole"},

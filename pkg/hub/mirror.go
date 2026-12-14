@@ -55,28 +55,35 @@ func (h *Hub) serveAddon(w http.ResponseWriter, r *http.Request) {
 	}
 	path := filepath.Join(h.opt.Dir, "addons", sha)
 	if _, err := os.Stat(path); err != nil {
-		v, _ := mirrorLocks.LoadOrStore(sha, &sync.Mutex{})
-		mu := v.(*sync.Mutex)
-		mu.Lock()
-		if _, err := os.Stat(path); err != nil {
-			ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
-			raw, err := addon.Upstream(ctx, a)
-			cancel()
-			if err == nil {
-				raw, err = addon.Verify(a, raw)
-			}
-			if err == nil {
-				_ = os.MkdirAll(filepath.Dir(path), 0o700)
-				err = atomicfile.Write(path, raw, 0o600)
-			}
-			if err != nil {
-				mu.Unlock()
-				http.Error(w, "hub could not fetch this add-on: "+err.Error(), http.StatusBadGateway)
-				return
-			}
+		if err := h.fetchToMirror(r.Context(), sha, a, path); err != nil {
+			http.Error(w, "hub could not fetch this add-on: "+err.Error(), http.StatusBadGateway)
+			return
 		}
-		mu.Unlock()
 	}
 	w.Header().Set("Content-Type", "application/octet-stream")
 	http.ServeFile(w, r, path)
+}
+
+// fetchToMirror downloads and verifies one pinned asset into the cache, at
+// most once at a time per hash. The deferred unlock keeps the asset fetchable
+// even if this panics (net/http recovers handler panics).
+func (h *Hub) fetchToMirror(ctx context.Context, sha string, a addon.Asset, path string) error {
+	v, _ := mirrorLocks.LoadOrStore(sha, &sync.Mutex{})
+	mu := v.(*sync.Mutex)
+	mu.Lock()
+	defer mu.Unlock()
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	raw, err := addon.Upstream(ctx, a)
+	if err == nil {
+		raw, err = addon.Verify(a, raw)
+	}
+	if err == nil {
+		_ = os.MkdirAll(filepath.Dir(path), 0o700)
+		err = atomicfile.Write(path, raw, 0o600)
+	}
+	return err
 }

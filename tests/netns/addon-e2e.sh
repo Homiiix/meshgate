@@ -133,7 +133,10 @@ if [[ "$method" == paqet || "$method" == udp2raw ]]; then
     done
     n=${#pids[@]}
     for p in "${pids[@]:n-2}"; do kill -TERM "$p" 2>/dev/null; done
-    for p in "${pids[@]:n-2}"; do wait "$p" 2>/dev/null; done
+    for p in "${pids[@]:n-2}"; do
+        wait "$p"; st=$?
+        if [[ $st == 0 ]]; then echo "PASS $method: engine exited 0 on SIGTERM"; else echo "FAIL $method: engine exited $st on SIGTERM"; rc=1; fi
+    done
     for ns in iran kharej; do
         if ip netns exec "$ns" nft list table inet meshgate_raw_t1 >/dev/null 2>&1; then
             echo "FAIL $method $ns: nftables table left behind after stop"; rc=1
