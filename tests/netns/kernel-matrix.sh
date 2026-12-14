@@ -24,7 +24,7 @@ helper="$(realpath "${2:?kernel helper required}")"
 genpair="$(realpath "${3:?genpair binary required}")"
 shift 3
 methods=("$@")
-[[ ${#methods[@]} -gt 0 ]] || methods=(gre ipip 6to4 xgre xgre-ip gretap ip6gre ip6gretap ipip6 ip6ip6 sit 6to4-gre vxlan geneve bareudp fou-gre gue-ipip ecmp-lanes l2tpv3 wireguard xfrm-ipsec etherip eoip)
+[[ ${#methods[@]} -gt 0 ]] || mapfile -t methods < <("$genpair" -list)
 
 root="$(mktemp -d)"
 pids=()
@@ -52,7 +52,7 @@ stop_engines() {
 cleanup() { stop_engines; ip netns del iran 2>/dev/null; ip netns del kharej 2>/dev/null; rm -rf -- "$root"; }
 trap cleanup EXIT
 
-v6underlay() { case "$1" in ip6gre|ip6gretap|ipip6|ip6ip6) return 0 ;; esac; return 1; }
+v6underlay() { case "$1" in ip6gre|ip6gretap|ipip6|ip6ip6|ip6erspan|vti6|vxlan6|geneve6) return 0 ;; esac; return 1; }
 
 ping_both() { # family addr-iran addr-kharej
     local fam="$1" a="$2" b="$3" i
@@ -98,8 +98,21 @@ for m in "${methods[@]}"; do
             [[ $ENGINE == 1 ]] && detail+=" (engine: $(tail -n1 "$work/iran.engine.log" 2>/dev/null))"
         fi
     fi
+    if [[ $ok == 1 ]]; then
+        case "$m" in xfrm-ipsec|vti|vti6)
+            # Traffic must actually go through ESP, not around it.
+            esp="$(ip -n iran -s xfrm state | grep -A1 'lifetime current' | grep -o '[0-9]*(packets)' | tr -d '(packets)' | sort -n | tail -n1)"
+            if [[ -z "$esp" || "$esp" -eq 0 ]]; then ok=0 detail="ping worked but no packets went through ESP"; else detail+=", ${esp} ESP packets"; fi
+        esac
+    fi
     stop_engines
     for ns in iran kharej; do ip netns exec "$ns" env CT_DIR="$work/$ns" bash "$helper" down t1 >/dev/null 2>&1; done
+    # Teardown must leave nothing behind: no device, no xfrm state or policy.
+    for ns in iran kharej; do
+        if ip -n "$ns" link show ct-t1 >/dev/null 2>&1 || [[ -n "$(ip -n "$ns" xfrm state)$(ip -n "$ns" xfrm policy)" ]]; then
+            ok=0 detail+="; teardown left state behind in $ns"
+        fi
+    done
     if [[ $ok == 1 ]]; then echo "PASS $m ($detail)"; else echo "FAIL $m ($detail)"; fails=$((fails+1)); fi
 done
 exit $((fails > 0))

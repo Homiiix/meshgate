@@ -105,7 +105,8 @@ func Env(tc catalog.TunnelConfig) string {
 		_, peerPub := WireGuardKeys(tc.Token, catalog.PeerRole(tc.Role))
 		put("WG_PRIVATE", priv)
 		put("WG_PEER_PUBLIC", peerPub)
-	case "xfrm-ipsec":
+	}
+	if catalog.UsesIPsec(tc.Method) {
 		spiOut, keyOut := ipsecSA(tc.Token, tc.Role)
 		spiIn, keyIn := ipsecSA(tc.Token, catalog.PeerRole(tc.Role))
 		put("IPSEC_SPI_OUT", spiOut)

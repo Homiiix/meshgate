@@ -368,6 +368,11 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	if tc.Lanes > 1 || m.Name == "xgre" || m.Name == "xgre-ip" {
 		tc.GREKey = uint32(tc.Index) * 16
 	}
+	switch m.Name {
+	case "erspan", "ip6erspan", "vti", "vti6":
+		// ERSPAN session id (10 bits) / VTI xfrm mark: unique per server by index.
+		tc.GREKey = uint32(tc.Index)
+	}
 	if tc.Token == "" {
 		tc.Token = catalog.GenerateToken()
 	}
@@ -379,7 +384,7 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		tc.Token = t
 	}
 	tc.Token = strings.ToLower(tc.Token)
-	if tc.Method == "vxlan" || tc.Method == "geneve" {
+	if catalog.UsesVNI(tc.Method) {
 		if tc.VNI == 0 { // from the secret: a VXLAN packet without it never attaches
 			b, _ := hex.DecodeString(tc.Token[:6])
 			tc.VNI = 1000 + (uint32(b[0])<<16|uint32(b[1])<<8|uint32(b[2]))%16000000
@@ -581,9 +586,9 @@ func defaultPort(m catalog.MethodSpec, index int) int {
 	switch m.Name {
 	case "wireguard":
 		return baseWGPort + index
-	case "vxlan":
+	case "vxlan", "vxlan6":
 		return 4789
-	case "geneve":
+	case "geneve", "geneve6":
 		return 6081
 	case "fou-gre":
 		return 5555

@@ -722,7 +722,7 @@ func editMenu(st *catalog.Store, t catalog.TunnelConfig) {
 				break
 			}
 			t.Token = catalog.GenerateToken()
-			if t.Method == "vxlan" || t.Method == "geneve" {
+			if catalog.UsesVNI(t.Method) {
 				t.VNI = 0 // derived from the secret again
 			}
 		case realIPIndex:

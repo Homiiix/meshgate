@@ -24,7 +24,16 @@ func main() {
 	iranIP := flag.String("iran", "192.0.2.1", "Iran underlay address")
 	kharejIP := flag.String("kharej", "192.0.2.2", "Kharej underlay address")
 	reverse := flag.Bool("reverse", false, "reverse (frp+) mode")
+	list := flag.Bool("list", false, "print every method that creates a tunnel interface, then exit")
 	flag.Parse()
+	if *list {
+		for _, m := range catalog.Methods {
+			if !m.L4() {
+				fmt.Println(m.Name)
+			}
+		}
+		return
+	}
 	if *dir == "" {
 		fail(fmt.Errorf("-dir required"))
 	}

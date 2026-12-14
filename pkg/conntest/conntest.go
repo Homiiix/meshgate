@@ -986,8 +986,11 @@ func probes() []probe {
 			}
 		case "l2tpv3":
 			p.proto, p.header = 115, func() []byte { return []byte{0, 0, 0, 100} }
-		case "xfrm-ipsec":
+		case "xfrm-ipsec", "vti":
 			p.proto, p.header = 50, func() []byte { return []byte{0, 0, 0x10, 0, 0, 0, 0, 1} }
+		case "erspan":
+			// GRE (ERSPAN type II ethertype) + 8-byte ERSPAN header + an Ethernet header.
+			p.proto, p.header = 47, func() []byte { return append(greHeader(0x88be), make([]byte, 8+14)...) }
 		case "wireguard":
 			p.header = func() []byte { return []byte{1, 0, 0, 0} }
 		case "vxlan":

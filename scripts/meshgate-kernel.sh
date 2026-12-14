@@ -194,10 +194,40 @@ ipsec_up() {
 
 ipsec_down() {
     [[ -n "${IPSEC_SPI_OUT:-}" ]] || return 0
+    local mark=()
+    if [[ "${KIND}" == vti || "${KIND}" == vti6 ]]; then
+        # VTI states and policies carry the interface mark; delete needs it too.
+        mark=(mark "${GRE_KEY}")
+        ip xfrm policy delete dir out src "$(any_net)" dst "$(any_net)" "${mark[@]}" 2>/dev/null || true
+        ip xfrm policy delete dir in src "$(any_net)" dst "$(any_net)" "${mark[@]}" 2>/dev/null || true
+    fi
     ip xfrm policy delete src "${LOCAL_IP}/32" dst "${REMOTE_IP}/32" proto gre dir out 2>/dev/null || true
     ip xfrm policy delete src "${REMOTE_IP}/32" dst "${LOCAL_IP}/32" proto gre dir in 2>/dev/null || true
-    ip xfrm state delete src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp spi "${IPSEC_SPI_OUT}" 2>/dev/null || true
-    ip xfrm state delete src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp spi "${IPSEC_SPI_IN}" 2>/dev/null || true
+    ip xfrm state delete src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp spi "${IPSEC_SPI_OUT}" "${mark[@]}" 2>/dev/null || true
+    ip xfrm state delete src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp spi "${IPSEC_SPI_IN}" "${mark[@]}" 2>/dev/null || true
+}
+
+# Inner selector of a VTI policy: IPv4 inside (the tunnel addresses are IPv4).
+any_net() { echo "0.0.0.0/0"; }
+
+# VTI: ESP tunnel mode bound to the interface by the xfrm mark (= GRE_KEY, the
+# vti ikey/okey). Only packets routed into this interface match, so the
+# server's other traffic is never touched.
+vti_up() {
+    local ktype="$1"
+    ipsec_down
+    modload ip_vti ip6_vti xfrm_interface
+    ip link add name "${DEV}" type "${ktype}" local "${LOCAL_IP}" remote "${REMOTE_IP}" ikey "${GRE_KEY}" okey "${GRE_KEY}"
+    sysctl -qw "net.ipv4.conf.${DEV}.disable_policy=1" 2>/dev/null || true
+    ip xfrm state add src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp spi "${IPSEC_SPI_OUT}" reqid "${IPSEC_SPI_OUT}" \
+        mode tunnel aead 'rfc4106(gcm(aes))' "${IPSEC_KEY_OUT}" 128 replay-window 1024 flag af-unspec mark "${GRE_KEY}"
+    ip xfrm state add src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp spi "${IPSEC_SPI_IN}" reqid "${IPSEC_SPI_IN}" \
+        mode tunnel aead 'rfc4106(gcm(aes))' "${IPSEC_KEY_IN}" 128 replay-window 1024 flag af-unspec mark "${GRE_KEY}"
+    ip xfrm policy add dir out src "$(any_net)" dst "$(any_net)" mark "${GRE_KEY}" \
+        tmpl src "${LOCAL_IP}" dst "${REMOTE_IP}" proto esp reqid "${IPSEC_SPI_OUT}" mode tunnel
+    ip xfrm policy add dir in src "$(any_net)" dst "$(any_net)" mark "${GRE_KEY}" \
+        tmpl src "${REMOTE_IP}" dst "${LOCAL_IP}" proto esp reqid "${IPSEC_SPI_IN}" mode tunnel
+    tune_dev "${DEV}"; addr4 "${DEV}"
 }
 
 links_down() {
@@ -342,6 +372,23 @@ cmd_up() {
         gretap) gre_up gretap ;;
         ip6gre) gre_up ip6gre ;;
         ip6gretap) gre_up ip6gretap ;;
+        erspan|ip6erspan)
+            # Version 1 (type II) ERSPAN; the session id travels in the key.
+            ip link add name "${DEV}" type "${KIND}" local "${LOCAL_IP}" remote "${REMOTE_IP}" seq key "${GRE_KEY}" \
+                erspan_ver 1 erspan "${INDEX}" || die "${KIND} is not supported by this kernel"
+            tune_dev "${DEV}"; addr4 "${DEV}"
+            ;;
+        vti|vti6) vti_up "${KIND}" ;;
+        vxlan6)
+            modload vxlan
+            ip link add "${DEV}" type vxlan id "${VNI}" local "${LOCAL_IP}" remote "${REMOTE_IP}" dstport "${PORT}" nolearning
+            tune_dev "${DEV}"; addr4 "${DEV}"
+            ;;
+        geneve6)
+            modload geneve
+            ip link add "${DEV}" type geneve id "${VNI}" remote "${REMOTE_IP}" dstport "${PORT}"
+            tune_dev "${DEV}"; addr4 "${DEV}"
+            ;;
         ipip6)
             ip -6 tunnel add "${DEV}" mode ipip6 local "${LOCAL_IP}" remote "${REMOTE_IP}" encaplimit none
             tune_dev "${DEV}"; addr4 "${DEV}"
