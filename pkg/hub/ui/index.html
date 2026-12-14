@@ -5,31 +5,46 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MeshGate Hub</title>
 <style>
-:root{--bg:#0f1115;--card:#181b22;--fg:#e6e8ee;--mut:#8b93a7;--acc:#4f8cff;--ok:#2fbf71;--warn:#e5a50a;--bad:#e5484d;--bd:#262a33}
-@media(prefers-color-scheme:light){:root{--bg:#f5f6f8;--card:#fff;--fg:#1b1e24;--mut:#667085;--bd:#e4e7ec}}
+:root{--bg:#0e1014;--card:#171a21;--card2:#1d212a;--fg:#e7e9ef;--mut:#8b93a7;--acc:#4f8cff;--ok:#2fbf71;--warn:#e5a50a;--bad:#e5484d;--bd:#262b35}
+:root.light{--bg:#f4f5f8;--card:#fff;--card2:#f7f8fa;--fg:#1b1e24;--mut:#667085;--bd:#e3e6eb}
+@media(prefers-color-scheme:light){:root:not(.dark){--bg:#f4f5f8;--card:#fff;--card2:#f7f8fa;--fg:#1b1e24;--mut:#667085;--bd:#e3e6eb}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--bd)}
-header b{font-size:16px}header .sp{flex:1}
-main{max-width:1000px;margin:0 auto;padding:20px;display:grid;gap:20px}
+header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--bd);background:var(--bg);flex-wrap:wrap}
+header b{font-size:16px}.sp{flex:1}
+nav{display:flex;gap:4px}nav button{background:transparent;color:var(--mut);border:0;padding:7px 12px;border-radius:8px}
+nav button.on{background:var(--card2);color:var(--fg);font-weight:600}
+main{max-width:1060px;margin:0 auto;padding:18px;display:grid;gap:16px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px}
-h2{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}h2 .sp{flex:1}
-button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}
-button.g{background:transparent;color:var(--fg);border:1px solid var(--bd)}button.r{background:var(--bad)}
+h2{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
+button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer;white-space:nowrap}
+button.g{background:transparent;color:var(--fg);border:1px solid var(--bd)}button.r{background:var(--bad)}button.s{padding:4px 9px;font-size:12px}
 button:disabled{opacity:.5;cursor:default}
 input,select{background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:7px 9px;font:inherit;width:100%}
 label{display:grid;gap:4px;color:var(--mut);font-size:12px}
-table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 6px;border-top:1px solid var(--bd);vertical-align:middle}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 6px;border-top:1px solid var(--bd);vertical-align:top}
 th{color:var(--mut);font-weight:500;font-size:12px;border-top:0}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px}.dot.on{background:var(--ok)}
-.b{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:var(--bd)}
-.b.healthy{background:color-mix(in srgb,var(--ok) 20%,transparent);color:var(--ok)}
-.b.degraded,.b.deploying,.b.pending{background:color-mix(in srgb,var(--warn) 20%,transparent);color:var(--warn)}
-.b.failed{background:color-mix(in srgb,var(--bad) 20%,transparent);color:var(--bad)}
-.mut{color:var(--mut)}.err{color:var(--bad);font-size:12px}.row{display:flex;gap:6px;flex-wrap:wrap}
+.b{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--bd);color:var(--fg);white-space:nowrap}
+td[data-l=Latency]{white-space:nowrap}
+.b.healthy,.b.works{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
+.b.degraded,.b.deploying,.b.pending{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.b.failed,.b.stopped{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.b.fam{background:var(--card2);color:var(--mut);border:1px solid var(--bd)}.b.lock{background:transparent;color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 40%,transparent)}
+.mut{color:var(--mut)}.err{color:var(--bad);font-size:12px}.small{font-size:12px}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stat{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:12px}.stat b{display:block;font-size:20px}
 pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:8px 0}
+.rec{border:1px solid color-mix(in srgb,var(--acc) 45%,var(--bd));background:color-mix(in srgb,var(--acc) 7%,var(--card))}
+.pill{display:inline-flex;gap:6px;align-items:center;background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin:4px 6px 4px 0;flex-wrap:wrap}
+.bar{height:6px;background:var(--bd);border-radius:99px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--acc);transition:width .4s}
+ul.pc{margin:4px 0 0;padding-left:18px}ul.pc li{margin:1px 0}ul.pc.pro li::marker{content:"+ ";color:var(--ok)}ul.pc.con li::marker{content:"– ";color:var(--warn)}
+details summary{cursor:pointer;color:var(--acc);font-size:12px}
 #login{max-width:340px;margin:12vh auto}#login .card{display:grid;gap:10px}
-.hide{display:none!important}.small{font-size:12px}
+.hide{display:none!important}
+@media(max-width:700px){table.cards thead{display:none}table.cards tr{display:block;border-top:1px solid var(--bd);padding:6px 0}
+ table.cards td{display:flex;justify-content:space-between;gap:10px;border:0;padding:4px 2px}table.cards td[data-l]::before{content:attr(data-l);color:var(--mut);font-size:12px}
+ main{padding:10px}header{padding:8px 10px}}
 </style>
 </head>
 <body>
@@ -40,42 +55,64 @@ pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10
 </div></div>
 
 <div id="app" class="hide">
-<header><b>MeshGate Hub</b><span class="sp"></span><span id="sum" class="mut small"></span><button class="g" id="logout">Sign out</button></header>
+<header><b>MeshGate Hub</b>
+  <nav><button data-tab="overview" class="on">Overview</button><button data-tab="testing">Testing</button><button data-tab="tunnels">Tunnels</button></nav>
+  <span class="sp"></span><span id="sum" class="mut small"></span>
+  <button class="g s" id="theme" title="Switch theme">Theme</button><button class="g s" id="logout">Sign out</button></header>
+<div id="lost" class="hide" style="background:var(--bad);color:#fff;padding:6px 18px">Connection to the hub lost — retrying…</div>
 <main>
-  <section class="card">
-    <h2>Servers<span class="sp"></span><button id="addSrv">+ Add server</button></h2>
-    <div id="joinBox" class="hide">
-      <div class="small mut">1) Install MeshGate on the server. 2) Run this command there (valid 1 hour, works once):</div>
-      <pre id="joinCmd"></pre><div class="row"><button class="g" id="copyJoin">Copy</button><button class="g" id="closeJoin">Done</button></div>
-    </div>
-    <table><thead><tr><th>Name</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
-  </section>
+<section data-page="overview" class="card"><h2>Status</h2><div class="stats" id="stats"></div></section>
+<section data-page="overview" class="card">
+  <h2>Servers<span class="sp"></span><button id="addSrv">+ Add server</button></h2>
+  <div id="joinBox" class="hide">
+    <div class="small mut">1) Install MeshGate on the server. 2) Run this command there (valid 1 hour, works once):</div>
+    <pre id="joinCmd"></pre><div class="row"><button class="g" id="copyJoin">Copy</button><button class="g" id="closeJoin">Done</button></div>
+  </div>
+  <table class="cards"><thead><tr><th>Name</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
+</section>
 
-  <section class="card">
-    <h2>Tunnels<span class="sp"></span><button id="newT">+ New tunnel</button></h2>
-    <div id="form" class="hide">
-      <div class="grid">
-        <label>Name<input id="fName" placeholder="web" maxlength="15"></label>
-        <label>Iran server<select id="fIran"></select></label>
-        <label>Kharej server<select id="fKharej"></select></label>
-        <label>Method<select id="fMethod"></select></label>
-        <label>Forward ports (Iran)<input id="fPorts" placeholder="443, 2053=8443"></label>
-        <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
-      </div>
-      <div class="row"><button id="create">Create, deploy &amp; test</button><button class="g" id="findBest" title="Try the common methods between these two servers (about 15 s each) and rank them">Find best method</button><button class="g" id="cancel">Cancel</button></div>
-      <div id="formErr" class="err"></div>
+<section data-page="testing" class="card hide">
+  <h2>Find the best tunnel</h2>
+  <div class="small mut" style="margin-bottom:10px">MeshGate builds each method between the two servers, sends real traffic through it, then removes it. Only one test tunnel exists at a time; your own tunnels are not touched.</div>
+  <div class="grid">
+    <label>Iran server<select id="tIran"></select></label>
+    <label>Kharej server<select id="tKharej"></select></label>
+    <label>Methods<select id="tScope"><option value="shortlist">Shortlist (recommended, ~6 min)</option><option value="all">All methods (slow)</option></select></label>
+    <label>Test through port<input id="tPort" value="40080" inputmode="numeric"></label>
+  </div>
+  <div class="row"><button id="tStart">Start test</button><button class="g" id="tStop">Stop</button><span id="tErr" class="err"></span></div>
+  <div id="tProg" class="hide"><div class="bar"><i id="tBar" style="width:0"></i></div><div id="tNow" class="small mut"></div></div>
+</section>
+<section data-page="testing" id="recCard" class="card rec hide"></section>
+<section data-page="testing" id="resCard" class="card hide">
+  <h2 id="resHead">Results</h2>
+  <table class="cards"><thead><tr><th>Method</th><th>Result</th><th>Latency</th><th>Loss</th><th>Pros &amp; caveats</th><th></th></tr></thead><tbody id="tRows"></tbody></table>
+</section>
+
+<section data-page="tunnels" class="card hide">
+  <h2>Tunnels<span class="sp"></span><button id="newT">+ New tunnel</button></h2>
+  <div id="form" class="hide" style="margin-bottom:12px">
+    <div class="grid">
+      <label>Name<input id="fName" placeholder="web" maxlength="15"></label>
+      <label>Iran server<select id="fIran"></select></label>
+      <label>Kharej server<select id="fKharej"></select></label>
+      <label>Method<select id="fMethod"></select></label>
+      <label>Automatic backup method<select id="fBackup"></select></label>
+      <label>Forward ports (Iran)<input id="fPorts" placeholder="443, 2053=8443"></label>
+      <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
     </div>
-    <div id="trial" class="hide" style="margin:12px 0">
-      <div class="row" style="align-items:center"><b id="trialHead"></b><span class="sp" style="flex:1"></span><button class="g" id="trialStop">Stop</button><button class="g" id="trialClose">Close</button></div>
-      <table><thead><tr><th>Method</th><th>Result</th><th>Latency</th><th>Loss</th><th></th></tr></thead><tbody id="trialRows"></tbody></table>
-    </div>
-    <table><thead><tr><th>Tunnel</th><th>Servers</th><th>Method</th><th>State</th><th>Latency</th><th></th></tr></thead><tbody id="pairs"></tbody></table>
-  </section>
+    <div id="fHint" class="small mut" style="margin-bottom:8px"></div>
+    <div class="row"><button id="create">Create, deploy &amp; test</button><button class="g" id="cancel">Cancel</button></div>
+    <div id="formErr" class="err"></div>
+  </div>
+  <table class="cards"><thead><tr><th>Tunnel</th><th>Servers</th><th>Method</th><th>Backup</th><th>State</th><th>Latency</th><th></th></tr></thead><tbody id="pairs"></tbody></table>
+  <div class="small mut" style="margin-top:10px"><b>Redundancy:</b> an automatic backup method takes over on the same servers when the main method stops passing traffic. It must work the same way (packet tunnel for packet tunnel, port forward for port forward). Tools that cannot be swapped in run as a second tunnel on other ports. The Testing page suggests a backup from a different family.</div>
+</section>
 </main>
 </div>
 
 <script>
-let csrf="",S={nodes:[],pairs:[],methods:[]};const $=id=>document.getElementById(id);
+let csrf="",S={nodes:[],pairs:[],methods:[],last_trials:{}},tab="overview",fails=0;const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(method,path,body){
   const r=await fetch(path,{method,headers:body?{"Content-Type":"application/json","X-MG-CSRF":csrf}:{"X-MG-CSRF":csrf},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});
@@ -83,69 +120,104 @@ async function api(method,path,body){
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j;
 }
 function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app)$("pw").focus()}
-async function load(){try{S=await api("GET","/api/state");csrf=S.csrf;show(true);render()}catch(e){}}
+async function load(){try{S=await api("GET","/api/state");csrf=S.csrf;fails=0;$("lost").classList.add("hide");show(true);render()}
+  catch(e){if(e.message!=="login required"&&++fails>1)$("lost").classList.remove("hide")}}
 const nodeName=id=>(S.nodes.find(n=>n.id===id)||{name:"?"}).name;
+const M=name=>S.methods.find(m=>m.name===name)||{name,family:"",encrypted:false,backups:[]};
+const fam=f=>f?`<span class="b fam">${esc(f)}</span>`:"";
+const lock=m=>M(m).encrypted?'<span class="b lock" title="Encrypted">encrypted</span>':"";
+const openDetails=new Set(); // pros/caveats the owner expanded survive the 3 s refresh
+document.addEventListener("toggle",e=>{const m=e.target.dataset&&e.target.dataset.m;if(m)e.target.open?openDetails.add(m):openDetails.delete(m)},true);
+function setTab(t){tab=t;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
+  document.querySelectorAll("[data-page]").forEach(s=>s.classList.toggle("hide",s.dataset.page!==t));render()}
+function opts(sel){$(sel).innerHTML=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("")}
 function render(){
   const on=S.nodes.filter(n=>n.online).length,ok=S.pairs.filter(p=>p.state==="healthy").length;
   $("sum").textContent=`${on}/${S.nodes.length} servers online · ${ok}/${S.pairs.length} tunnels healthy`;
-  $("nodes").innerHTML=S.nodes.map(n=>`<tr><td><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</td>
-   <td><input value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td class="mut small">${esc(n.software||"")}</td>
-   <td><button class="g" data-delnode="${esc(n.id)}">Remove</button></td></tr>`).join("")||`<tr><td colspan=4 class="mut">No servers yet. Click “Add server”.</td></tr>`;
-  $("pairs").innerHTML=S.pairs.filter(p=>!(p.name==="trial"&&S.trial&&S.trial.running)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${t.rtt_ms.toFixed(1)} ms`:"–",busy=p.state==="deploying";
-   return `<tr><td><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
-   <td>${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td>${esc(p.method)}<div class="mut small">${esc(p.profile)}</div></td>
-   <td><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.last_error)}</div>`:""}</td><td>${rtt}</td>
-   <td><div class="row"><button class="g" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
-   <button class="g" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
-   ||`<tr><td colspan=6 class="mut">No tunnels yet.</td></tr>`;
-  renderTrial();
+  const lt=Object.values(S.last_trials||{}).sort((a,b)=>new Date(b.finished)-new Date(a.finished))[0];
+  $("stats").innerHTML=[["Servers online",`${on}/${S.nodes.length}`],["Tunnels healthy",`${ok}/${S.pairs.length}`],
+    ["Best tested method",lt&&lt.best?esc(lt.best):"–"],["Last test",lt?esc(new Date(lt.finished).toLocaleString()):"never"]]
+    .map(([k,v])=>`<div class="stat"><span class="mut small">${k}</span><b>${v}</b></div>`).join("");
+  $("nodes").innerHTML=S.nodes.map(n=>`<tr><td data-l="Name"><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</td>
+   <td data-l="Address"><input value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"")}</td>
+   <td><button class="g s" data-delnode="${esc(n.id)}">Remove</button></td></tr>`).join("")||`<tr><td colspan=4 class="mut">Add both servers to get started: click “Add server”.</td></tr>`;
+  const trialRunning=S.trial&&S.trial.running;
+  $("pairs").innerHTML=S.pairs.filter(p=>!(p.name==="trial"&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${t.rtt_ms.toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
+   const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
+   return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
+   <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
+   <td data-l="Backup">${(m.backups||[]).length?`<select data-backup="${esc(p.id)}" ${busy?"disabled":""} style="max-width:130px">${bopts}</select>`:'<span class="mut small">n/a</span>'}</td>
+   <td data-l="State"><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.hint||p.last_error)}</div>${p.hint_action?`<div class="small mut">→ ${esc(p.hint_action)}</div>`:""}`:""}</td><td data-l="Latency">${rtt}</td>
+   <td><div class="row"><button class="g s" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
+   <button class="g s" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r s" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
+   ||`<tr><td colspan=7 class="mut">No tunnels yet. Run a test on the Testing page, or click “New tunnel”.</td></tr>`;
+  renderTesting();
 }
-let trialHidden=false;
-function renderTrial(){const t=S.trial;$("trial").classList.toggle("hide",!t||trialHidden);if(!t)return;
-  const done=t.results.length;
-  $("trialHead").textContent=t.running?`Finding best method: ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${done}/${t.total}${t.current?` · trying ${t.current}…`:""}`
-    :`Best method for ${nodeName(t.iran)} → ${nodeName(t.kharej)}: ${t.best||"none worked"} (${t.results.filter(r=>r.ok).length}/${done} worked)${t.error?" · "+t.error:""}`;
-  $("trialStop").classList.toggle("hide",!t.running);
-  const rows=[...t.results].sort((a,b)=>(b.ok-a.ok)||(a.loss_pct-b.loss_pct)||(a.rtt_ms-b.rtt_ms));
-  $("trialRows").innerHTML=rows.map(r=>`<tr><td><b>${esc(r.method)}</b>${r.method===t.best?' <span class="b healthy">best</span>':""}</td>
-   <td>${r.ok?'<span class="b healthy">works</span>':`<span class="b failed">failed</span><div class="err">${esc((r.error||"").slice(0,140))}</div>`}</td>
-   <td>${r.ok?r.rtt_ms.toFixed(1)+" ms":"–"}</td><td>${r.ok?r.loss_pct.toFixed(0)+"%":"–"}</td>
-   <td>${r.ok&&!t.running?`<button class="g" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`).join("")
-   ||`<tr><td colspan=5 class="mut">Starting…</td></tr>`;
+function currentTrial(){const k=`${$("tIran").value}|${$("tKharej").value}`;
+  if(S.trial&&(S.trial.running||`${S.trial.iran}|${S.trial.kharej}`===k))return S.trial;return (S.last_trials||{})[k]}
+function renderTesting(){
+  if(!$("tIran").options.length&&S.nodes.length){opts("tIran");opts("tKharej");if(S.nodes[1])$("tKharej").value=S.nodes[1].id}
+  const t=currentTrial(),run=!!(S.trial&&S.trial.running);
+  $("tStart").disabled=run;$("tStop").classList.toggle("hide",!run);$("tProg").classList.toggle("hide",!run);
+  if(run){const d=S.trial.results.length;$("tBar").style.width=(100*d/Math.max(1,S.trial.total))+"%";
+    $("tNow").textContent=`${nodeName(S.trial.iran)} → ${nodeName(S.trial.kharej)} · ${d}/${S.trial.total} done${S.trial.current?` · testing ${S.trial.current}…`:""}`}
+  $("resCard").classList.toggle("hide",tab!=="testing"||!t);$("recCard").classList.toggle("hide",tab!=="testing"||!t||!t.recommend||t.running);
+  if(!t)return;
+  const res=t.results||[],okN=res.filter(r=>r.ok).length;
+  $("resHead").textContent=t.running?`Results so far (${okN}/${res.length} work)`:`Results · ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${okN}/${res.length} work · ${new Date(t.finished||t.started).toLocaleString()}`;
+  const rows=[...res].sort((a,b)=>(b.ok-a.ok)||(a.loss_pct-b.loss_pct)||(a.rtt_ms-b.rtt_ms)||a.method.localeCompare(b.method));
+  $("tRows").innerHTML=rows.map(r=>{const a=r.advice||{pros:[],cons:[]};return `<tr><td data-l="Method"><b>${esc(r.method)}</b> ${lock(r.method)}${r.method===t.best?' <span class="b works">best</span>':""}<div>${fam(r.family)}</div></td>
+   <td data-l="Result">${r.ok?'<span class="b works">works</span>':`<span class="b failed">failed</span><div class="small">${esc(r.reason||r.error)}</div>${r.action?`<div class="small mut">→ ${esc(r.action)}</div>`:""}`}</td>
+   <td data-l="Latency">${r.ok?r.rtt_ms.toFixed(1)+" ms":"–"}</td><td data-l="Loss">${r.ok?r.loss_pct.toFixed(0)+"%":"–"}</td>
+   <td data-l="Details"><details data-m="${esc(r.method)}" ${openDetails.has(r.method)?"open":""}><summary>${a.pros.length} pros · ${a.cons.length} caveats</summary><ul class="pc pro">${a.pros.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><ul class="pc con">${a.cons.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details></td>
+   <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=6 class="mut">Starting…</td></tr>`;
+  const rc=t.recommend;if(rc&&!t.running){
+    $("recCard").innerHTML=`<h2>Recommendation</h2>
+     <div><span class="pill">Main: <b>${esc(rc.primary)}</b> ${lock(rc.primary)} ${fam(M(rc.primary).family)}</span>${rc.backup?`<span class="pill">Backup: <b>${esc(rc.backup)}</b> ${lock(rc.backup)} ${fam(M(rc.backup).family)} <span class="small mut">${rc.backup_builtin?"automatic fallback":"second tunnel"}</span></span>`:""}</div>
+     <ul class="pc" style="margin:8px 0">${(rc.why||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
+     <div class="row"><button data-use="${esc(rc.primary)}" data-usebackup="${rc.backup_builtin?esc(rc.backup):""}">Create tunnel with ${esc(rc.primary)}${rc.backup_builtin?" + backup "+esc(rc.backup):""}</button>
+     ${rc.backup&&!rc.backup_builtin?`<button class="g" data-use="${esc(rc.backup)}">Create backup tunnel (${esc(rc.backup)})</button>`:""}</div>`}
 }
-function fillForm(){
-  const opts=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("");
-  $("fIran").innerHTML=opts;$("fKharej").innerHTML=opts;if(S.nodes[1])$("fKharej").value=S.nodes[1].id;
-  const fam={};S.methods.forEach(m=>(fam[m.family]=fam[m.family]||[]).push(m));
-  $("fMethod").innerHTML=Object.entries(fam).map(([f,ms])=>`<optgroup label="${esc(f)}">${ms.map(m=>`<option value="${esc(m.name)}" title="${esc(m.summary||m.title)}">${esc(m.name)} — ${esc(m.title)}</option>`).join("")}</optgroup>`).join("");
-  if(S.methods.some(m=>m.name==="gre"))$("fMethod").value="gre";
-}
+function fillForm(){opts("fIran");opts("fKharej");if(S.nodes[1])$("fKharej").value=S.nodes[1].id;
+  const g={};S.methods.forEach(m=>(g[m.family]=g[m.family]||[]).push(m));
+  $("fMethod").innerHTML=Object.entries(g).map(([f,ms])=>`<optgroup label="${esc(f)}">${ms.map(m=>`<option value="${esc(m.name)}" title="${esc(m.summary||m.title)}">${esc(m.name)} — ${esc(m.title)}</option>`).join("")}</optgroup>`).join("");
+  if(S.methods.some(m=>m.name==="gre"))$("fMethod").value="gre";fillBackup("")}
+function fillBackup(sel){const m=M($("fMethod").value);$("fBackup").innerHTML='<option value="">none</option>'+(m.backups||[]).map(b=>`<option>${esc(b)}</option>`).join("");
+  $("fBackup").disabled=!(m.backups||[]).length;$("fBackup").value=sel||"";$("fHint").textContent=m.summary||""}
+$("fMethod").onchange=()=>fillBackup("");
 $("loginBtn").onclick=async()=>{$("loginErr").textContent="";try{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("pw").value})});
   const j=await r.json();if(!r.ok)throw new Error(j.error);csrf=j.csrf;$("pw").value="";load()}catch(e){$("loginErr").textContent=e.message}};
 $("pw").onkeydown=e=>{if(e.key==="Enter")$("loginBtn").click()};
 $("logout").onclick=async()=>{await api("POST","/api/logout").catch(()=>{});show(false)};
+$("theme").onclick=()=>{const r=document.documentElement,n=r.classList.contains("light")?"dark":r.classList.contains("dark")?"":"light";r.classList.remove("light","dark");if(n)r.classList.add(n);try{localStorage.setItem("mg-theme",n)}catch(e){}};
+try{const t=localStorage.getItem("mg-theme");if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 $("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");$("joinCmd").textContent=j.command;$("joinBox").classList.remove("hide")}catch(e){alert(e.message)}};
 $("copyJoin").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("joinCmd").textContent);
-$("closeJoin").onclick=()=>$("joinBox").classList.add("hide");
+$("closeJoin").onclick=()=>{$("joinBox").classList.add("hide");$("joinCmd").textContent=""};
 $("newT").onclick=()=>{fillForm();$("form").classList.remove("hide");$("fName").focus()};
 $("cancel").onclick=()=>$("form").classList.add("hide");
-$("findBest").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts").value.split(/[\s,]+/).filter(Boolean);
-  try{await api("POST","/api/trial",{iran:$("fIran").value,kharej:$("fKharej").value,ports});trialHidden=false;load()}catch(e){$("formErr").textContent=e.message}};
-$("trialStop").onclick=async()=>{await api("POST","/api/trial/stop").catch(e=>alert(e.message));load()};
-$("trialClose").onclick=()=>{trialHidden=true;renderTrial()};
+$("tIran").onchange=$("tKharej").onchange=()=>renderTesting();
+$("tStart").onclick=async()=>{$("tErr").textContent="";const port=$("tPort").value.trim();
+  try{await api("POST","/api/trial",{iran:$("tIran").value,kharej:$("tKharej").value,scope:$("tScope").value,ports:port?[port]:[]});load()}catch(e){$("tErr").textContent=e.message}};
+$("tStop").onclick=async()=>{await api("POST","/api/trial/stop").catch(e=>alert(e.message));load()};
 $("create").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts").value.split(/[\s,]+/).filter(Boolean);
-  try{await api("POST","/api/pairs",{name:$("fName").value,iran:$("fIran").value,kharej:$("fKharej").value,method:$("fMethod").value,ports,profile:$("fProfile").value});
+  try{await api("POST","/api/pairs",{name:$("fName").value,iran:$("fIran").value,kharej:$("fKharej").value,method:$("fMethod").value,backup_method:$("fBackup").value,ports,profile:$("fProfile").value});
   $("form").classList.add("hide");load()}catch(e){$("formErr").textContent=e.message}};
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
-  try{if(b.dataset.use){const t=S.trial;if($("form").classList.contains("hide"))fillForm();$("form").classList.remove("hide");
-      $("fIran").value=t.iran;$("fKharej").value=t.kharej;$("fMethod").value=b.dataset.use;$("fName").focus();return}
+  try{if(b.dataset.use){const t=currentTrial();setTab("tunnels");fillForm();$("form").classList.remove("hide");
+      if(t){$("fIran").value=t.iran;$("fKharej").value=t.kharej}$("fMethod").value=b.dataset.use;fillBackup(b.dataset.usebackup||"");$("fName").focus();return}
   if(b.dataset.act){await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);load()}
   else if(b.dataset.del){if(!confirm("Delete this tunnel on both servers?"))return;
     try{await api("DELETE",`/api/pairs/${b.dataset.del}`)}catch(err){if(confirm(err.message+"\n\nForget it in the hub anyway?"))await api("DELETE",`/api/pairs/${b.dataset.del}?force=1`)}load()}
   else if(b.dataset.delnode){if(confirm("Remove this server from the hub?")){await api("DELETE",`/api/nodes/${b.dataset.delnode}`);load()}}}
   catch(err){alert(err.message)}});
-document.addEventListener("change",async e=>{const id=e.target.dataset.addr;if(!id)return;try{await api("PUT",`/api/nodes/${id}`,{address:e.target.value.trim()});load()}catch(err){alert(err.message)}});
-load().then(()=>{if($("app").classList.contains("hide"))show(false)});setInterval(()=>{if(!$("app").classList.contains("hide")&&!document.activeElement.matches("input,select"))load()},3000);
+document.addEventListener("change",async e=>{const id=e.target.dataset.addr,bk=e.target.dataset.backup;
+  try{if(id){await api("PUT",`/api/nodes/${id}`,{address:e.target.value.trim()});load()}
+  else if(bk){if(!confirm(`Set the automatic backup method to "${e.target.value||"none"}"? The tunnel is redeployed on both servers.`)){load();return}
+    await api("PUT",`/api/pairs/${bk}/backup`,{backup_method:e.target.value});load()}}catch(err){alert(err.message);load()}});
+load().then(()=>{if($("app").classList.contains("hide"))show(false)});
+setInterval(()=>{if(!$("app").classList.contains("hide")&&!document.activeElement.matches("input,select"))load()},3000);
 </script>
 </body>
 </html>

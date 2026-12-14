@@ -311,7 +311,7 @@ func (s *web) state(w http.ResponseWriter, r *http.Request) {
 	sess, _ := s.session(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"nodes":           s.h.Nodes(),
-		"pairs":           s.h.Pairs(),
+		"pairs":           pairViews(s.h.Pairs()),
 		"methods":         methodViews(),
 		"trial":           s.h.TrialStatus(),
 		"last_trials":     s.h.LastTrials(),
