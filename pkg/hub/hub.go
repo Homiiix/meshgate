@@ -167,6 +167,7 @@ type Hub struct {
 	testing     sync.Map  // pair id -> start time of a running test
 	testRefused sync.Map  // pair id -> testRefusal
 	mon         *monitor  // live metrics (see monitor.go)
+	certs       *CertManager
 }
 
 func New(opt Options) (*Hub, error) {

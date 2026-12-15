@@ -294,6 +294,8 @@ func (s *web) state(w http.ResponseWriter, r *http.Request) {
 		"last_trials":     s.h.LastTrials(),
 		"trial_shortlist": DefaultTrialMethods,
 		"groups":          s.h.Groups(),
+		"cert":            s.h.CertStatus(),
+		"user":            s.h.User(),
 		"csrf":            s.csrfFor(sess),
 	})
 }

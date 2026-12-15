@@ -87,7 +87,8 @@ func pinnedDialer(pin string) *websocket.Dialer {
 		Proxy:            nil, // never route the control channel through an env proxy
 		TLSClientConfig: &tls.Config{
 			MinVersion:         tls.VersionTLS13,
-			InsecureSkipVerify: true, // replaced by the exact-certificate pin below
+			ServerName:         control.NodeSNI, // selects the pinned certificate on hubs that also have a public one
+			InsecureSkipVerify: true,            // replaced by the exact-certificate pin below
 			VerifyConnection: func(cs tls.ConnectionState) error {
 				if len(cs.PeerCertificates) == 0 {
 					return errors.New("hub presented no certificate")

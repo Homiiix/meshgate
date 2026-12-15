@@ -183,12 +183,17 @@ document.addEventListener("toggle",e=>{const m=e.target.dataset&&e.target.datase
 function setTab(t){tab=t;$("tip").classList.add("hide");if(t==="live")setTimeout(loadLive,0);document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
   document.querySelectorAll("[data-page]").forEach(s=>s.classList.toggle("hide",s.dataset.page!==t));render()}
 function opts(sel){$(sel).innerHTML=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("")}
+function certText(){const c=S.cert||{};
+  if(c.mode==="letsencrypt")return `<span class="small" style="color:var(--ok)">Let's Encrypt ✓</span><div class="small mut">renews itself · valid until ${esc(new Date(c.expires).toLocaleDateString())}</div>`;
+  if(c.pending)return '<span class="small">requesting from Let\'s Encrypt…</span>';
+  if(c.error)return `<span class="small" style="color:var(--warn)">own certificate</span><div class="err" title="${esc(c.error)}">Let's Encrypt failed: ${esc(c.error.slice(0,90))}</div>`;
+  return '<span class="small">own certificate</span><div class="small mut">browser shows a warning; turn on the free one with install.sh --hub</div>'}
 function render(){
   const on=S.nodes.filter(n=>n.online).length,ok=S.pairs.filter(p=>p.state==="healthy").length;
   $("sum").textContent=`${on}/${S.nodes.length} servers online · ${ok}/${S.pairs.length} tunnels healthy`;
   const lt=Object.values(S.last_trials||{}).sort((a,b)=>new Date(b.finished)-new Date(a.finished))[0];
   $("stats").innerHTML=[["Servers online",`${on}/${S.nodes.length}`],["Tunnels healthy",`${ok}/${S.pairs.length}`],
-    ["Best tested method",lt&&lt.best?esc(lt.best):"–"],["Last test",lt?esc(new Date(lt.finished).toLocaleString()):"never"]]
+    ["Best tested method",lt&&lt.best?esc(lt.best):"–"],["Last test",lt?esc(new Date(lt.finished).toLocaleString()):"never"],["Certificate",certText()]]
     .map(([k,v])=>`<div class="stat"><span class="mut small">${k}</span><b>${v}</b></div>`).join("");
   $("nodes").innerHTML=S.nodes.map(n=>`<tr><td data-l="Name"><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</td>
    <td data-l="Address"><input value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"")}</td>

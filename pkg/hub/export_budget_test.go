@@ -2,6 +2,8 @@ package hub
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"time"
 )
 
@@ -26,3 +28,12 @@ func (h *Hub) DeployWithin(ctx context.Context, id string, install, window time.
 
 // SampleOnce runs one live-metrics poll (tests drive it instead of the loop).
 func (h *Hub) SampleOnce(ctx context.Context) { h.sampleOnce(ctx) }
+
+// SetPublicForTest installs a stand-in public certificate.
+func (m *CertManager) SetPublicForTest(c tls.Certificate) {
+	leaf, _ := x509.ParseCertificate(c.Certificate[0])
+	c.Leaf = leaf
+	m.mu.Lock()
+	m.pub = &c
+	m.mu.Unlock()
+}

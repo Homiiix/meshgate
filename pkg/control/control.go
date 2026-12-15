@@ -27,6 +27,11 @@ import (
 // Version is the protocol version carried in every envelope.
 const Version = 1
 
+// NodeSNI is the TLS server name a node sends to the hub, so a hub that also
+// has a public (browser) certificate hands the node its pinned certificate.
+// ".invalid" never resolves.
+const NodeSNI = "node.meshgate.invalid"
+
 // MaxTTL bounds how far in the future an operation may expire. It also bounds
 // how long the replay guard must remember an op id.
 const MaxTTL = 5 * time.Minute

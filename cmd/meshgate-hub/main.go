@@ -43,6 +43,9 @@ func main() {
 	tPer := fs.Int("per", 15, "trial: seconds a running tunnel gets to answer (installing is not counted)")
 	raw := fs.Bool("raw", false, "join: print only the token (for scripts)")
 	userFlag := fs.String("user", "", "passwd: new dashboard username (default: keep the current one)")
+	publicCert := fs.Bool("public-cert", envOr("MESHGATE_HUB_PUBLIC_CERT", "") == "1", "get a free browser-trusted certificate for the public IP from Let's Encrypt (TCP port 80 must be reachable)")
+	acmeDir := fs.String("acme-directory", hub.LetsEncrypt, "ACME directory URL (testing)")
+	acmeHTTP := fs.String("acme-http", ":80", "where the certificate check (http-01) is answered")
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `Usage: meshgate-hub [command] [flags]
 
@@ -161,12 +164,27 @@ Flags:
 		defer os.Remove(sock)
 	}
 
+	certIP := ""
+	if *publicCert {
+		if ip := net.ParseIP(pubHost); ip != nil && ip.To4() != nil && ip.IsGlobalUnicast() && !ip.IsPrivate() {
+			certIP = pubHost
+		} else {
+			log.Printf("public certificate: %q is not a public IPv4 address; the dashboard keeps its own certificate", pubHost)
+		}
+	}
+	cm, err := hub.NewCertManager(cert, certIP, *dir)
+	if err != nil {
+		log.Fatal(err)
+	}
+	cm.Directory, cm.HTTPAddr = *acmeDir, *acmeHTTP
+	h.SetCertManager(cm)
+	go cm.Run(ctx)
 	srv := &http.Server{
 		Addr:              *listen,
 		Handler:           h.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
-		TLSConfig:         &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		TLSConfig:         &tls.Config{GetCertificate: cm.GetCertificate, MinVersion: tls.VersionTLS12},
 		ErrorLog:          log.New(os.Stderr, "http: ", 0),
 	}
 	go func() {
