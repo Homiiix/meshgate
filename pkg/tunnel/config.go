@@ -375,6 +375,11 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	if tc.Lanes > 1 || m.Name == "xgre" || m.Name == "xgre-ip" {
 		tc.GREKey = uint32(tc.Index) * 16
 	}
+	if tc.GREKeyed && keyableGREKind(m.Name) != "" {
+		tc.GREKey = greKeyFor(tc.Index)
+	} else {
+		tc.GREKeyed = false
+	}
 	switch m.Name {
 	case "erspan", "ip6erspan", "vti", "vti6":
 		// ERSPAN session id (10 bits) / VTI xfrm mark: unique per server by index.

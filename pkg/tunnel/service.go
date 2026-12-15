@@ -58,10 +58,10 @@ func systemctl(args ...string) error {
 // Save normalizes tc against the store, then persists it to state.json and its env file.
 // An existing instance is stopped before its env file is replaced.
 func Save(st *catalog.Store, tc *catalog.TunnelConfig) error {
-	return save(st, tc, false)
+	return save(st, tc, false, false)
 }
 
-func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring bool) error {
+func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring, fresh bool) error {
 	name := SanitizeName(tc.Name)
 	var others []catalog.TunnelConfig
 	for _, t := range st.Tunnels {
@@ -71,6 +71,13 @@ func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring bool) error {
 	}
 	if err := Normalize(tc, others); err != nil {
 		return err
+	}
+	if fresh && tc.Role == "iran" {
+		// Only the side that creates the tunnel decides; the key reaches the
+		// other server in the setup link.
+		if err := decideGREKey(tc, others); err != nil {
+			return err
+		}
 	}
 	unlock, err := lockConfigChange(st.Dir, tc.Name)
 	if err != nil {
@@ -130,7 +137,7 @@ func Create(st *catalog.Store, tc *catalog.TunnelConfig) error {
 	if bm, ok := catalog.LookupMethod(tc.BackupMethod); tc.BackupMethod != "" && ok && bm.Legacy {
 		return fmt.Errorf("backup method %q is deprecated; choose an active protocol", bm.Name)
 	}
-	return Save(st, tc)
+	return save(st, tc, false, true)
 }
 
 // UpdateProfile changes only the performance profile (auto / eco / turbo / hyper) of

@@ -170,7 +170,7 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 				res.Failed = append(res.Failed, origName+": "+errStreamProtectionDowngrade.Error())
 				continue
 			}
-			if err := save(st, &tc, true); err != nil {
+			if err := save(st, &tc, true, false); err != nil {
 				res.Failed = append(res.Failed, origName+": "+err.Error())
 				continue
 			}
@@ -178,7 +178,7 @@ func RestoreBackup(storeDir string, data []byte, overwrite bool) (RestoreResult,
 		} else {
 			// Use Save (not Create) so older backups containing legacy methods or
 			// TUN-interface tunnels restore seamlessly without breaking existing peers.
-			if err := save(st, &tc, true); err != nil {
+			if err := save(st, &tc, true, false); err != nil {
 				res.Failed = append(res.Failed, origName+": "+err.Error())
 				continue
 			}

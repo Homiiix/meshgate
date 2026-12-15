@@ -319,17 +319,20 @@ type TunnelConfig struct {
 	MTU              int      `json:"mtu"`
 	Token            string   `json:"token"`
 	GREKey           uint32   `json:"gre_key,omitempty"`
-	VNI              uint32   `json:"vni,omitempty"`
-	TunnelID         uint16   `json:"tunnel_id,omitempty"`
-	Lanes            int      `json:"lanes,omitempty"`
-	RateMbps         int      `json:"rate_mbps,omitempty"`
-	Padding          int      `json:"padding,omitempty"`
-	Reverse          bool     `json:"reverse,omitempty"`      // kharej initiates the connection to iran
-	Carrier          bool     `json:"carrier,omitempty"`      // multi-stream BBR TCP carrier in Direct mode (enabled by TURBO/HYPER on core L3)
-	DirectL4         bool     `json:"direct_l4,omitempty"`    // Layer-4 in Direct mode (iran dials kharej)
-	NoInterface      bool     `json:"no_interface,omitempty"` // run supported userspace transport with zero TUN interface
-	Profile          string   `json:"profile,omitempty"`      // performance profile: "auto", "eco", "turbo", or "hyper"
-	Ports            []string `json:"ports,omitempty"`        // forwarded on the iran side: "443" or "2053=8443"
+	// GREKeyed: this plain GRE uses a key (Index*16) because another keyless
+	// GRE already joins the same two servers. Set at create, carried in the link.
+	GREKeyed    bool     `json:"gre_keyed,omitempty"`
+	VNI         uint32   `json:"vni,omitempty"`
+	TunnelID    uint16   `json:"tunnel_id,omitempty"`
+	Lanes       int      `json:"lanes,omitempty"`
+	RateMbps    int      `json:"rate_mbps,omitempty"`
+	Padding     int      `json:"padding,omitempty"`
+	Reverse     bool     `json:"reverse,omitempty"`      // kharej initiates the connection to iran
+	Carrier     bool     `json:"carrier,omitempty"`      // multi-stream BBR TCP carrier in Direct mode (enabled by TURBO/HYPER on core L3)
+	DirectL4    bool     `json:"direct_l4,omitempty"`    // Layer-4 in Direct mode (iran dials kharej)
+	NoInterface bool     `json:"no_interface,omitempty"` // run supported userspace transport with zero TUN interface
+	Profile     string   `json:"profile,omitempty"`      // performance profile: "auto", "eco", "turbo", or "hyper"
+	Ports       []string `json:"ports,omitempty"`        // forwarded on the iran side: "443" or "2053=8443"
 	// ForwardHost limits the forwarded-port listeners to one address. Empty
 	// binds every interface. A group member sets "127.0.0.1" so that only the
 	// group's port is reachable from outside and users cannot bypass it.

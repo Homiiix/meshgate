@@ -31,6 +31,7 @@ func main() {
 	list := flag.Bool("list", false, "print every method that creates a tunnel interface, then exit")
 	ports := flag.String("ports", "", "forwarded ports for L4/add-on methods, e.g. \"2053=8443 443\"")
 	sni := flag.String("sni", "", "SNI for methods that take one (xray-reality)")
+	greKeyed := flag.Bool("gre-keyed", false, "key a plain GRE as when another keyless GRE joins the same servers")
 	prefetch := flag.Bool("prefetch", false, "download and verify add-on binaries into each side's store (needs internet)")
 	flag.Parse()
 	if *list {
@@ -59,7 +60,7 @@ func main() {
 		fail(err)
 	}
 	tc := catalog.TunnelConfig{Name: "t1", Role: "iran", Method: m.Name, LocalIP: *iranIP, RemoteIP: *kharejIP, MTU: 1400, Reverse: *reverse,
-		Ports: strings.Fields(*ports), SNI: *sni}
+		Ports: strings.Fields(*ports), SNI: *sni, GREKeyed: *greKeyed}
 	if err := tunnel.Save(ist, &tc); err != nil {
 		fail(fmt.Errorf("iran save: %w", err))
 	}
