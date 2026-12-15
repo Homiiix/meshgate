@@ -12,6 +12,7 @@
 - **Login with username and password.** `meshgate-hub passwd` sets both.
 - **Free browser-trusted certificate.** Optional Let's Encrypt certificate for the dashboard's IP address, renewed automatically; servers keep using the pinned certificate.
 - **Simpler installer.** It asks what the server is (dashboard / join a dashboard / install only), the login and the certificate, then prints a summary with the address, login and next steps. `--hub`, `--join`, `--public-cert` and `--user` skip the questions.
+- **No sponsor ads.** The sponsor slot in the panel and the Telegram sponsor posts are removed.
 - **Server menu.** `sudo meshgate` now shows what runs on the server, the dashboard login, update, logs and uninstall. Tunnels are managed in the dashboard; the stand-alone menu moved to `sudo meshgate classic`.
 
 ### Fixed

@@ -12,7 +12,7 @@ package version
 var Version = "2.3.0"
 
 // RepoSlug is this fork's GitHub owner/repo. The install URL, the update check,
-// the self-update script and the sponsor manifest all derive from it.
+// and the self-update script derive from it.
 var RepoSlug = "Homiiix/meshgate"
 
 // RepoURL is the project's home page.

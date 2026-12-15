@@ -688,14 +688,6 @@ dialog{box-shadow:inset 0 1px var(--rim),0 6px 16px var(--edge-shadow),var(--lif
 }
 .workspace>#panel-content{grid-area:content}
 #panel-content #overview-heading{border-block-end:0;padding-block-end:0}
-.panel-sponsor,.panel-sponsor .sc-foot{min-inline-size:0}
-.panel-sponsor .sc-card{box-shadow:none}
-.panel-sponsor .sc-el{object-fit:contain}
-.panel-sponsor .sc-cta{min-block-size:44px;font-size:13px;line-height:1.35}
-.panel-sponsor .sc-cta span{white-space:normal;overflow:visible;overflow-wrap:anywhere}
-.panel-sponsor .sc-dot{display:none}
-.panel-sponsor .sc-next{inline-size:44px;block-size:44px}
-.panel-sponsor[hidden]{display:none}
 .rail-menu{display:grid;gap:12px;min-width:0;padding:8px;border:1px solid var(--ln);border-radius:var(--r-lg);background:var(--s2);box-shadow:inset 0 1px var(--rim),0 3px 9px -6px var(--edge-shadow)}
 .dock{position:relative;display:grid;justify-self:stretch;gap:4px;padding:0;background:none;border:0;box-shadow:none}
 .dock button{position:relative;min-height:44px;justify-content:flex-start;gap:10px;border-radius:8px}
@@ -789,9 +781,6 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   .workspace{display:block;padding-top:0}
   .rail{margin:8px 0 20px}
   .rail-menu{padding:4px 5px;gap:0}
-  .panel-sponsor .sc-card{flex-direction:row;align-items:stretch}
-  .panel-sponsor .sc-card>:is(.sc-link,.skel-sq){flex:0 0 clamp(128px,24vw,176px);align-self:center}
-  .panel-sponsor .sc-foot{flex:1;border:0;border-inline-start:1px solid var(--ln)}
   .dock{gap:2px}
   .dock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
   .dock button{justify-content:center;padding:0 3px;gap:5px}
@@ -922,7 +911,6 @@ dialog{overscroll-behavior:contain;scroll-padding-block:12px 80px}
   animation:panel-placeholder 1.4s var(--spring) infinite alternate;
 }
 #app[aria-busy=true] .foot-links{visibility:hidden}
-:root[data-live-paused] .panel-sponsor .skel::after{animation-play-state:paused}
 .tunnel-skeleton .name,.tunnel-skeleton .meth{inline-size:100%}
 .tunnel-skeleton .skel-name{display:inline-block;inline-size:7ch;block-size:.8em}
 .tunnel-skeleton .skel-meth{display:inline-block;inline-size:min(100%,24ch);block-size:.75em}
@@ -1029,7 +1017,6 @@ button.ov-message:hover{text-decoration:underline;text-underline-offset:3px}
   </nav>
   <span id="sync-status">Connecting…</span>
   </div>
-    <aside id="panel-sponsor" class="panel-sponsor" aria-label="Sponsored" hidden></aside>
   </aside>
   <main id="panel-content" tabindex="-1">
   <section id="view-overview" class="view" role="tabpanel" aria-labelledby="nav-overview">
@@ -1802,8 +1789,6 @@ if (persianLabels) {
   $("traffic-pills").dir = "rtl";
   $("traffic-pills").lang = labelLang;
   setText($("traffic-up-label"), "تونل متصل");
-  $("panel-sponsor").dir = "rtl";
-  $("panel-sponsor").lang = labelLang;
   setText($("traffic-heading"), "ترافیک تونل‌ها");
   $("traffic-header").lang = "fa";
   $("traffic-header").dir = "rtl";
@@ -1812,7 +1797,6 @@ if (persianLabels) {
   $("master-chart").setAttribute("lang", "fa");
   $("traffic-inspector").setAttribute("lang", "fa");
   $("traffic-inspector").setAttribute("aria-label", "بررسی تاریخچهٔ ترافیک تونل");
-  $("panel-sponsor").setAttribute("aria-label", "حامی مالی");
   setText($("traffic-window"), "در انتظار نمونه");
   const search = $("t-search");
   search.lang = "fa";
@@ -2977,8 +2961,6 @@ function showGate() {
   setTestMode("iran");
   for (const id of ["ar-status", "px-summary", "tg-summary"]) setFirstLoad($(id), true);
   hostIPs = null; hostIPRequest = null;
-  sponsorRequested = false; sponsorReqID++;
-  clearSponsor();
   $("boot").hidden = true; $("app").hidden = true; $("gate").hidden = false;
   for (const d of document.querySelectorAll("dialog[open]")) d.close();
   $("login-code").focus();
@@ -3030,7 +3012,6 @@ function stopLiveTimers() {
   stopManagePoll();
   stopLogPoll();
   clearTimeout(updatePoll); updatePoll = null;
-  syncSponsor();
 }
 
 function scheduleIdle() {
@@ -3064,7 +3045,6 @@ function restartLiveReads(generation = liveEpoch) {
   if (currentView === "manage") loadManageExtras();
   startLogPoll();
   pollUpdate();
-  syncSponsor();
 }
 
 function noteActivity(event) {
@@ -3254,7 +3234,6 @@ function setView(view) {
       { transform: "translateY(0px)", opacity: 1 },
     ], { duration: 200, easing: "cubic-bezier(.22,1,.36,1)" });
   }
-  syncSponsor();
   if (view === "manage") loadManageExtras(); else stopManagePoll();
   if (view === "test") setTestMode(testMode); else stopTestPoll();
 }
@@ -5189,7 +5168,7 @@ function deployFromRow(r) {
   $("f-method").value = base;
   setProfile((!rev && !l4 && (r.method || "").startsWith("turbo+")) ? "turbo" : "eco");
   const linkVal = $("t-link").value.trim();
-  const hostMatch = /^meshgate-test:\/\/([^:/?#]+)/i.exec(linkVal);
+  const hostMatch = /^ctunnel-test:\/\/([^:/?#]+)/i.exec(linkVal);
   if (hostMatch && hostMatch[1]) $("f-remote").value = hostMatch[1];
   $("f-local").value = $("t-local").value.trim();
   $("f-token").value = $("t-secret").value.trim();
@@ -5525,224 +5504,6 @@ $("t-deploy-reverse").onclick = () => deployBest("reverse");
 document.querySelectorAll("[data-filter]").forEach(b => { b.onclick = () => setTunnelFilter(b.dataset.filter); });
 $("t-search").addEventListener("input", () => { tunnelQuery = $("t-search").value; renderTunnels(); });
 
-/* ---------- sponsor space ---------- */
-// Served directly from this panel's own origin (/api/sponsor + /api/sponsor/image)
-// with multi-format support (PNG/JPG/WEBP/GIF + silent looping MP4/WEBM/MOV),
-// shimmer-to-media fade-in, automatic image fallback if a WebView cannot decode
-// video, tab-visibility pause/resume, and non-repeating random rotation.
-let sponsorRequested = false, sponsorKey = "", sponsorReqID = 0, sponsorVideoTimer = 0, sponsorFallback = null;
-let sponsorInView = false;
-const sponsorSlot = $("panel-sponsor");
-const sponsorMotion = matchMedia("(prefers-reduced-motion: reduce)");
-const sponsorObserver = new IntersectionObserver(([entry]) => {
-  sponsorInView = entry.isIntersecting;
-  syncSponsor();
-});
-sponsorObserver.observe(sponsorSlot);
-function clearSponsor() {
-  sponsorKey = "";
-  sponsorInView = false;
-  stopSponsorFallback();
-  sponsorFallback = null;
-  sponsorSlot.replaceChildren();
-  sponsorSlot.hidden = true;
-  sponsorSlot.removeAttribute("aria-busy");
-}
-function showSponsorSkeleton() {
-  if (!sponsorSlot.hidden) return;
-  const card = el("article", "sc-card"), foot = el("div", "sc-foot");
-  card.setAttribute("aria-hidden", "true");
-  foot.appendChild(el("span", "skel skel-sm"));
-  card.append(el("div", "skel skel-sq"), foot);
-  sponsorSlot.replaceChildren(card);
-  sponsorSlot.hidden = false;
-  sponsorSlot.setAttribute("aria-busy", "true");
-}
-function sponsorActive() {
-  return loaded && !changingSettings && !livePauseReason && !document.hidden;
-}
-function arrowUpRightSVG() {
-  const ns = "http://www.w3.org/2000/svg";
-  const ico = document.createElementNS(ns, "svg");
-  ico.setAttribute("viewBox", "0 0 24 24");
-  ico.setAttribute("aria-hidden", "true");
-  const p1 = document.createElementNS(ns, "path");
-  p1.setAttribute("d", "M7 17L17 7M8 7h9v9");
-  ico.appendChild(p1);
-  return ico;
-}
-async function showSponsor(opts = {}) {
-  const slot = sponsorSlot;
-  const previousReqID = sponsorReqID, reqID = ++sponsorReqID;
-  stopSponsorFallback();
-  sponsorFallback = null;
-  if (!opts.manual && !opts.fallback) showSponsorSkeleton();
-  try {
-    let exclude = opts.exclude || "";
-    if (!exclude) {
-      try { exclude = sessionStorage.getItem("ct_last_sponsor") || ""; } catch (_) {}
-    }
-    const qp = new URLSearchParams();
-    if (exclude) qp.set("exclude", exclude);
-    const prefer = opts.prefer || (!opts.manual && sponsorMotion.matches ? "image" : "");
-    if (prefer) qp.set("prefer", prefer);
-    const qs = qp.toString() ? "?" + qp.toString() : "";
-    const sc = await api("/api/sponsor" + qs);
-    if (reqID !== sponsorReqID) return;
-    if (!sc || !sc.v) { clearSponsor(); return; }
-    try { sessionStorage.setItem("ct_last_sponsor", sc.v); } catch (_) {}
-    const key = sc.v + "|" + (sc.kind || "") + "|" + (sc.link || "") + "|" + (sc.title || "") + "|" + (sc.button_text || "");
-    if (key === sponsorKey && !slot.hidden && !opts.manual) return;
-    sponsorKey = key;
-
-    const safeLink = (typeof sc.link === "string" && /^https?:\/\//i.test(sc.link)) ? sc.link : "";
-    const sponsorLabel = persianLabels ? "حامی مالی" : "Sponsored";
-    const labelText = (sc.title || sc.button_text || sponsorLabel).trim();
-    const card = el("article", "sc-card");
-
-    const mediaLink = document.createElement(safeLink ? "a" : "div");
-    mediaLink.className = "sc-link";
-    if (safeLink) {
-      mediaLink.href = safeLink;
-      mediaLink.target = "_blank";
-      mediaLink.rel = "noopener noreferrer";
-      mediaLink.setAttribute("aria-label", labelText);
-    }
-    mediaLink.title = labelText;
-
-    const mediaBox = el("div", "sc-media");
-    const shimmer = el("div", "skel sc-shimmer");
-    mediaBox.appendChild(shimmer);
-
-    const mediaURL = BASE_PATH + "/api/sponsor/image?v=" + encodeURIComponent(sc.v);
-    const isVideo = sc.kind === "video" || (typeof sc.mime === "string" && sc.mime.startsWith("video/"));
-    let nextBtn;
-    const markReady = () => {
-      if (reqID !== sponsorReqID) return;
-      stopSponsorFallback();
-      sponsorFallback = null;
-      mediaBox.classList.add("ready");
-      slot.removeAttribute("aria-busy");
-      if (nextBtn && !nextBtn.hasAttribute("aria-busy")) nextBtn.disabled = false;
-    };
-    const handleMediaError = () => {
-      if (reqID !== sponsorReqID) return;
-      stopSponsorFallback();
-      sponsorFallback = null;
-      if (!opts.fallback && (sc.count || 0) > 1) {
-        showSponsor({ exclude: sc.v, prefer: isVideo ? "image" : "video", fallback: true });
-        return;
-      }
-      clearSponsor();
-    };
-
-    if (isVideo) {
-      const vid = document.createElement("video");
-      vid.className = "sc-el";
-      vid.src = mediaURL;
-      vid.autoplay = sponsorActive() && sponsorInView && !sponsorMotion.matches;
-      vid.loop = true;
-      vid.muted = true;
-      vid.playsInline = true;
-      vid.preload = "auto";
-      vid.setAttribute("muted", "");
-      vid.setAttribute("playsinline", "");
-      vid.setAttribute("aria-label", labelText);
-      vid.onloadeddata = () => {
-        markReady();
-        if (sponsorActive() && sponsorInView && !sponsorMotion.matches) vid.play().catch(() => {});
-      };
-      vid.oncanplay = markReady;
-      vid.onerror = handleMediaError;
-      if (vid.readyState >= 2) markReady();
-      // Safety net: if a browser stalls decoding for 6s, fall back to image.
-      if (vid.readyState < 2) {
-        sponsorFallback = () => {
-          if (reqID === sponsorReqID && vid.readyState < 2) handleMediaError();
-        };
-        scheduleSponsorFallback();
-      }
-      mediaBox.appendChild(vid);
-    } else {
-      const img = document.createElement("img");
-      img.className = "sc-el";
-      img.src = mediaURL;
-      img.alt = labelText;
-      img.width = 512;
-      img.height = 512;
-      img.decoding = "async";
-      img.onload = markReady;
-      img.onerror = handleMediaError;
-      mediaBox.appendChild(img);
-      if (img.complete && img.naturalWidth > 0) markReady();
-    }
-
-    mediaLink.appendChild(mediaBox);
-
-    const foot = el("div", "sc-foot");
-    const cta = document.createElement(safeLink ? "a" : "span");
-    cta.className = "sc-cta";
-    if (safeLink) {
-      cta.href = safeLink;
-      cta.target = "_blank";
-      cta.rel = "noopener noreferrer";
-    }
-    const shortCTA = (sc.button_text && sc.button_text.length <= 28) ? sc.button_text : sponsorLabel;
-    cta.title = labelText;
-    const ctaText = el("span", "", shortCTA);
-    ctaText.dir = "auto";
-    cta.append(el("span", "sc-dot"), ctaText);
-    if (safeLink) cta.appendChild(arrowUpRightSVG());
-    foot.appendChild(cta);
-
-    if ((sc.count || 0) > 1) {
-      nextBtn = el("button", "sc-next");
-      nextBtn.type = "button";
-      nextBtn.disabled = !mediaBox.classList.contains("ready");
-      nextBtn.title = persianLabels ? "نمایش محتوای بعدی حامی مالی" : "Switch sponsor preview";
-      nextBtn.setAttribute("aria-label", nextBtn.title);
-      nextBtn.appendChild(icon("i-refresh"));
-      nextBtn.onclick = async () => {
-        setButtonPending(nextBtn, true);
-        try { await showSponsor({ exclude: sc.v, manual: true }); }
-        finally { setButtonPending(nextBtn, false); }
-      };
-      foot.appendChild(nextBtn);
-    }
-
-    card.append(mediaLink, foot);
-    slot.replaceChildren(card);
-    slot.hidden = false;
-    if (!mediaBox.classList.contains("ready")) slot.setAttribute("aria-busy", "true");
-  } catch (_) {
-    if (reqID !== sponsorReqID) return;
-    if (opts.manual) sponsorReqID = previousReqID;
-    else clearSponsor();
-  }
-}
-function syncSponsor() {
-  const active = sponsorActive();
-  if (active && !sponsorRequested) { sponsorRequested = true; showSponsor(); }
-  const vid = sponsorSlot.querySelector("video");
-  if (vid) {
-    vid.autoplay = active && sponsorInView && !sponsorMotion.matches;
-    if (vid.autoplay) vid.play().catch(() => {});
-    else vid.pause();
-  }
-  if (active && sponsorInView) scheduleSponsorFallback(); else stopSponsorFallback();
-}
-function stopSponsorFallback() {
-  clearTimeout(sponsorVideoTimer); sponsorVideoTimer = 0;
-}
-function scheduleSponsorFallback() {
-  if (sponsorVideoTimer || !sponsorFallback || !sponsorActive() || !sponsorInView) return;
-  sponsorVideoTimer = setTimeout(() => {
-    sponsorVideoTimer = 0;
-    if (sponsorActive() && sponsorInView) sponsorFallback?.();
-  }, 6000);
-}
-sponsorMotion.addEventListener("change", syncSponsor);
-
 /* ---------- this server's addresses ---------- */
 // The public IPv4 and the addresses on this server are both offered; the user
 // picks the one a tunnel should use. Nothing is filled in silently: a field left
@@ -5786,7 +5547,6 @@ function renderHostIPs() {
 }
 function preparePanelBoot() {
   const app = $("app");
-  showSponsorSkeleton();
   app.hidden = false;
   app.inert = true;
   setAttr(app, "aria-busy", "true");

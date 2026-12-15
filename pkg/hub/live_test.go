@@ -109,8 +109,14 @@ func TestLiveMetricsRatesLatencyAndServerUsage(t *testing.T) {
 	iranEx.mu.Lock()
 	pinged := append([]string(nil), iranEx.pinged...)
 	iranEx.mu.Unlock()
-	if len(pinged) != 2 || pinged[0] != p.IranTunnel {
+	// At least the two polls the test made; the monitor may add one more.
+	if len(pinged) < 2 {
 		t.Fatalf("latency asked for %v, want the Iran tunnel %q", pinged, p.IranTunnel)
+	}
+	for _, name := range pinged {
+		if name != p.IranTunnel {
+			t.Fatalf("latency asked for %v, want the Iran tunnel %q", pinged, p.IranTunnel)
+		}
 	}
 	for _, n := range live.Nodes {
 		switch n.Name {

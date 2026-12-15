@@ -21,36 +21,6 @@ const html = preview ? sourceHTML
 const hash = tag => "'sha256-" + createHash('sha256').update(html.split(`<${tag}>`)[1].split(`</${tag}>`)[0].replace(/\r\n?/g, '\n')).digest('base64') + "'";
 const fixtureCode = 'local-browser-fixture';
 const assetsDir = process.env.MESHGATE_PREVIEW_ASSETS || fileURLToPath(new URL('../assets/', import.meta.url));
-const manifest = JSON.parse(await readFile(resolve(assetsDir, 'sponsor.json'), 'utf8'));
-const [sponsorLink, sponsorLabel] = (await readFile(resolve(assetsDir, 'sponlink.txt'), 'utf8')).trim().split(/\r?\n/);
-const sponsorItems = await Promise.all([
- ['sponsor.png', 'image/png', 'image'],
- ['sponsor_promo.mp4', 'video/mp4', 'video']
-].filter(([name]) => manifest.media?.includes(name)).map(async ([name, mime, kind]) => {
- const bytes = await readFile(resolve(assetsDir, name));
- const v = createHash('sha256').update(bytes).digest('hex');
- return { bytes, info: { name, mime, kind, v } };
-}));
-function serveSponsor(req, res, url, send) {
- const query = url.searchParams;
- if (url.pathname === '/api/sponsor') {
-  const prefer = query.get('prefer'), exclude = query.get('exclude');
-  const pick = sponsorItems.find(({ info }) => info.v !== exclude && (!prefer || info.kind === prefer)) || sponsorItems[0];
-  send(200, pick ? { ...pick.info, present: true, count: sponsorItems.length, title: manifest.title, link: sponsorLink, button_text: sponsorLabel } : {});
-  return;
- }
- const item = sponsorItems.find(({ info }) => info.v === query.get('v'));
- if (!item) { send(404, {}); return; }
- const headers = { 'Content-Type': item.info.mime, 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes' };
- const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
- if (range) {
-  const start = Number(range[1]), end = range[2] ? Math.min(Number(range[2]), item.bytes.length - 1) : item.bytes.length - 1;
-  if (start > end) { res.writeHead(416, { 'Content-Range': 'bytes */' + item.bytes.length }); res.end(); return; }
-  res.writeHead(206, { ...headers, 'Content-Length': end - start + 1, 'Content-Range': 'bytes ' + start + '-' + end + '/' + item.bytes.length });
-  res.end(item.bytes.subarray(start, end + 1)); return;
- }
- res.writeHead(200, { ...headers, 'Content-Length': item.bytes.length }); res.end(item.bytes);
-}
 let state;
 function reset() { state = { path: '/panel-browser-test', tunnels: [], createCalls: 0, deployCalls: 0, restartCalls: 0, updateCalls: 0, stopCalls: 0, startCalls: 0, restoreCalls: 0, failStart: false, awaitPeer: false, lastCreate: null, lastUpdate: null, lastRestore: null, listener: false, jobStarted: false }; }
 reset();
@@ -132,7 +102,6 @@ const server = createServer(async (req, res) => {
   if (req.method !== 'GET' && req.headers['x-csrf-token'] !== 'fixture-csrf') { send(403, { error: 'invalid CSRF token' }); return; }
   if (route === '/api/overview') { send(200, overview()); return; }
   const requestURL = new URL(route, 'http://fixture.invalid');
-  if (['/api/sponsor', '/api/sponsor/image'].includes(requestURL.pathname)) { serveSponsor(req, res, requestURL, send); return; }
   if (route === '/api/hostips') { send(200, {}); return; }
   if (route === '/api/auto-refresh') {
    if (req.method === 'POST') state.restartHours = body.hours;
@@ -322,7 +291,7 @@ function watchPage(page) {
   const path = new URL(response.url()).pathname.replace(state.path, '');
   const method = response.request().method();
   const status = response.status();
-  const expectedAuth = status === 401 && ((method === 'POST' && path === '/api/login') || (method === 'GET' && ['/api/overview', '/api/hostips', '/api/sponsor'].includes(path)));
+  const expectedAuth = status === 401 && ((method === 'POST' && path === '/api/login') || (method === 'GET' && ['/api/overview', '/api/hostips'].includes(path)));
   const injectedProxyError = status === 503 && method === 'POST' && path === '/api/proxy';
   const description = `${status} ${method} ${path}`;
   if (expectedAuth || injectedProxyError) {
@@ -438,7 +407,6 @@ async function exerciseLoadingFeedback() {
   await page.goto(origin + '/#/tunnels');
   await page.locator('#login-code').fill(fixtureCode);
   const initial = await hold('**/api/overview');
-  const sponsorGet = await hold(/\/api\/sponsor(?:\?.*)?$/, 30000);
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
   const overview = await initial.request;
   await busy('#app').waitFor();
@@ -454,13 +422,6 @@ async function exerciseLoadingFeedback() {
   assert.equal(await page.locator('#app').evaluate(app => app.inert), false);
   assert.ok(Math.abs(await card.evaluate(positionInView) - initialPosition) <= 2);
   assert.equal(await page.locator('#tunnels .tunnel-skeleton').count(), 0);
-  const sponsor = await sponsorGet.request;
-  await busy('#panel-sponsor').waitFor();
-  assert.equal(await card.isVisible(), true, 'sponsor loading should not hide the current tab');
-  await sponsor.fulfill({ json: {} });
-  const sponsorSlot = page.locator('#panel-sponsor');
-  await sponsorSlot.waitFor({ state: 'hidden' });
-  assert.equal(await sponsorSlot.boundingBox(), null);
 
   const search = page.locator('#t-search');
   await page.locator('#t-extra-filter').selectOption('kharej');
@@ -723,152 +684,6 @@ async function exerciseTunnelControls(locale, viewport) {
   await page.locator('#nav-tunnels').click();
   await exercisePalette(page, fa);
  } finally { await context.close(); }
-}
-
-async function assertSponsorLayout(sponsor, tab, width, present) {
- const geometry = await sponsor.evaluate((slot, name) => {
-  const rail = document.querySelector('.rail'), menu = rail.querySelector('.rail-menu');
-  const main = document.getElementById('panel-content'), view = document.getElementById('view-' + name);
-  const chart = document.getElementById('overview-traffic'), heading = document.getElementById('overview-heading');
-  const resources = document.getElementById('overview-resources');
-  const media = slot.querySelector('.sc-media.ready :is(img,video)');
-  const box = node => {
-   if (!node) return null;
-   const { top, bottom, left, right, width, height } = node.getBoundingClientRect();
-   return { top, bottom, left, right, width, height };
-  };
-  const railStyle = getComputedStyle(rail);
-  return { nested:slot.parentElement === rail && menu.nextElementSibling === slot, rail:box(rail), menu:box(menu),
-   railEnd:parseFloat(railStyle.paddingBlockEnd) + parseFloat(railStyle.borderBlockEndWidth),
-   sponsor:box(slot), media:box(media), main:box(main), view:box(view), chart:box(chart),
-   resourceOrder:heading.nextElementSibling === resources && resources.nextElementSibling === chart, divider:getComputedStyle(heading).borderBlockEndWidth,
-   overflow:document.documentElement.scrollWidth > innerWidth + 1 };
- }, tab);
- assert.equal(geometry.nested, true);
- assert.equal(geometry.overflow, false);
- if (tab === 'overview') {
-  assert.equal(geometry.resourceOrder, true);
-  assert.equal(geometry.divider, '0px');
-  assert.ok(Math.abs(geometry.chart.left - geometry.view.left) <= 1 && Math.abs(geometry.chart.width - geometry.view.width) <= 1,
-   `Overview chart must fill the main view: ${JSON.stringify(geometry)}`);
- }
- if (!present) {
-  assert.equal(await sponsor.boundingBox(), null);
-  assert.ok(Math.abs(geometry.rail.bottom - geometry.menu.bottom - geometry.railEnd) <= 1,
-   `empty sponsor leaves a rail gap on ${tab}: ${JSON.stringify(geometry)}`);
-  return;
- }
- const menuGap = geometry.sponsor.top - geometry.menu.bottom;
- assert.ok(menuGap >= -1 && menuGap <= 24, `sponsor must sit immediately under the menu: ${JSON.stringify(geometry)}`);
- if (width > 850) {
-  assert.ok(geometry.sponsor.right <= geometry.main.left && geometry.sponsor.left >= geometry.rail.left);
-  assert.ok(Math.abs(geometry.media.width - geometry.sponsor.width) <= 4, `desktop creative must fill the rail: ${JSON.stringify(geometry)}`);
- } else {
-  assert.ok(geometry.sponsor.bottom <= geometry.main.top && geometry.sponsor.left >= geometry.rail.left && geometry.sponsor.right <= geometry.rail.right);
-  assert.ok(geometry.media.width > 0 && geometry.media.width < geometry.sponsor.width, `mobile sponsor must keep its horizontal layout: ${JSON.stringify(geometry)}`);
- }
-}
-
-async function exerciseMissingSponsor(page, sponsor, width) {
- const url = /\/api\/sponsor(?:\?.*)?$/;
- await page.route(url, route => route.fulfill({ json: {} }), { times: 1 });
- const [response] = await Promise.all([page.waitForResponse(url), page.reload()]);
- assert.equal(response.status(), 200);
- await sponsor.waitFor({state:'hidden'});
- for (const tab of ['manage', 'test', 'tunnels', 'overview']) {
-  await page.locator(`#nav-${tab}`).click();
-  await page.locator(`#view-${tab}`).waitFor();
-  assert.equal(await sponsor.count(), 1);
-  await assertSponsorLayout(sponsor, tab, width, false);
- }
-}
-
-async function exerciseSharedSponsor() {
- for (const [width, theme] of [[1440, 'dark'], [390, 'light']]) {
-  reset();
-  state.tunnels.push(makeTunnel({role:'iran'}));
-  const page = watchPage(await browser.newPage({ viewport: { width, height: 900 }, colorScheme: theme, locale: 'en-US' }));
-  let requests = 0, releaseOverview;
-  const overviewWait = new Promise(resolve => { releaseOverview = resolve; });
-  page.on('request', request => { if (/\/api\/sponsor$/.test(new URL(request.url()).pathname)) requests++; });
-  try {
-   await page.clock.install();
-   await page.addInitScript(() => {
-    let hidden = false;
-    Object.defineProperty(document, 'hidden', { get: () => hidden });
-    window.setSponsorVisibility = value => { hidden = value; document.dispatchEvent(new Event('visibilitychange')); };
-   });
-   await page.goto(`http://panel.test:${port}${state.path}/#/tunnels`);
-   await page.locator('#login-code').fill(fixtureCode);
-   await page.route('**/api/overview', async route => { await overviewWait; await route.continue(); }, {times:1});
-   await page.getByRole('button', { name: 'Log in', exact: true }).click();
-   const skeleton = page.locator('#tunnels .tunnel-skeleton').first();
-   const sponsor = page.locator('#panel-sponsor');
-   await skeleton.waitFor();
-   await sponsor.waitFor();
-   const initial = (await skeleton.boundingBox()).y;
-   releaseOverview();
-   const card = page.locator('#tunnels article.tun').first();
-   await card.waitFor();
-   const image = sponsor.locator('.sc-media.ready img');
-   await image.waitFor();
-   const shift = Math.abs((await card.boundingBox()).y - initial);
-   assert.ok(shift <= 2, `sponsor hydration shifted the first card ${shift}px at ${width}px`);
-   const original = await image.elementHandle();
-   await page.evaluate(node => { window.firstSponsorMedia = node; }, original);
-   for (const tab of ['manage', 'test', 'tunnels', 'overview']) {
-    await page.locator(`#nav-${tab}`).click();
-    await page.locator(`#view-${tab}`).waitFor();
-    assert.equal(await sponsor.count(), 1);
-    assert.equal(await sponsor.locator('.sc-card').count(), 1);
-    assert.equal(await image.evaluate(node => node === window.firstSponsorMedia), true);
-    await assertSponsorLayout(sponsor, tab, width, true);
-   }
-   assert.equal(requests, 1, 'switching tabs should not refetch sponsorship or replace media');
-   if (width < 850) { await exerciseMissingSponsor(page, sponsor, width); continue; }
-
-   const next = sponsor.getByRole('button', { name: 'Switch sponsor preview' });
-   await page.route(/\/api\/sponsor\?exclude=/, route => route.fulfill({ contentType: 'application/json', body: '{bad' }), { times: 1 });
-   await next.click();
-   await page.waitForFunction(() => !document.querySelector('#panel-sponsor .sc-next').disabled);
-   assert.equal(await image.evaluate(node => node === window.firstSponsorMedia), true, 'rotation failure should keep the existing image');
-   await next.click();
-   const video = sponsor.locator('.sc-media.ready video');
-   await video.waitFor();
-   await page.waitForFunction(() => !document.querySelector('#panel-sponsor video').paused);
-   await video.evaluate(node => { window.activeSponsorVideo = node; });
-   await page.locator('#nav-manage').click();
-   assert.equal(await video.evaluate(node => node === window.activeSponsorVideo), true, 'the same video survives navigation');
-   await page.evaluate(() => window.setSponsorVisibility(true));
-   await page.waitForFunction(() => document.querySelector('#panel-sponsor video').paused);
-   await page.evaluate(() => window.setSponsorVisibility(false));
-   await page.waitForFunction(() => !document.querySelector('#panel-sponsor video').paused);
-   await page.clock.fastForward(76000);
-   await page.locator('html[data-live-paused="idle"]').waitFor();
-   await page.waitForFunction(() => document.querySelector('#panel-sponsor video').paused);
-   await page.evaluate(() => navigate('#/'));
-   assert.equal(await page.locator('#traffic-window').textContent(), 'Paused · 4m window');
-   await page.mouse.move(90, 16);
-   await page.waitForFunction(() => !document.querySelector('#panel-sponsor video').paused);
-   await page.emulateMedia({ reducedMotion: 'reduce' });
-   await page.waitForFunction(() => document.querySelector('#panel-sponsor video').paused);
-   await video.dispatchEvent('error');
-   await image.waitFor();
-   assert.equal(await video.count(), 0);
-   assert.equal(await sponsor.locator('.sc-card').count(), 1);
-
-   await page.route('**/api/overview', route => route.fulfill({ status: 401, json: { error: 'expired' } }), { times: 1 });
-   await page.evaluate(() => refresh({ force: true }));
-   await page.locator('#gate').waitFor();
-   await sponsor.waitFor({ state: 'hidden' });
-   assert.equal(await sponsor.locator('.sc-card').count(), 0);
-   await page.locator('#login-code').fill(fixtureCode);
-   await page.getByRole('button', { name: 'Log in', exact: true }).click();
-   await image.waitFor();
-   assert.equal(await image.evaluate(node => node === window.firstSponsorMedia), false, 'a new session starts with new media');
-   await exerciseMissingSponsor(page, sponsor, width);
-  } finally { releaseOverview(); await page.close(); }
- }
 }
 
 async function exerciseOverviewTraffic() {
@@ -1189,7 +1004,6 @@ try {
  await exerciseTunnelTelemetry();
  await exerciseRecordedTraffic();
  await exerciseLoadingFeedback();
- await exerciseSharedSponsor();
  await exerciseOverviewTraffic();
  await exerciseLivePause();
  await exercisePageScroll();
@@ -1301,7 +1115,7 @@ try {
  await page.getByRole('tab', { name: 'Connection test', exact: true }).click();
  await page.getByRole('button', { name: 'Start listener', exact: true }).click();
  await page.locator('#t-iran-link').waitFor({ state: 'visible' });
- assert.match(await page.locator('#t-iran-link').inputValue(), /^meshgate-test:\/\//);
+ assert.match(await page.locator('#t-iran-link').inputValue(), /^ctunnel-test:\/\//);
  assert.equal(state.listener, true);
  await page.getByRole('button', { name: 'Stop listener', exact: true }).click();
  await page.locator('#t-iran-status').waitFor({ state: 'hidden' });
@@ -1523,16 +1337,8 @@ try {
  const ui = watchPage(await browser.newPage({ viewport: { width: 1440, height: 900 } }));
  state.tunnels.push({ ...makeTunnel({ ports: ['80', '443', '8080', '9090=81'] }), state: 'awaiting peer', quota_gb: 25, quota: { active: true, quota_gb: 25 } });
  await login(ui);
- const sponsor = ui.locator('#panel-sponsor');
- await sponsor.locator('.sc-media.ready img').waitFor();
- assert.equal(await sponsor.locator('.sc-cta').getAttribute('href'), sponsorLink);
- await sponsor.getByRole('button', { name: 'Switch sponsor preview' }).click();
- await sponsor.locator('.sc-media.ready video').waitFor();
- assert.ok(await sponsor.locator('video').evaluate(video => video.readyState >= 2 && video.videoWidth > 0));
  await ui.setViewportSize({ width: 360, height: 800 });
  assert.equal(await ui.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
- await sponsor.getByRole('button', { name: 'Switch sponsor preview' }).click();
- await sponsor.locator('.sc-media.ready img').waitFor();
  await ui.setViewportSize({ width: 1440, height: 900 });
  assert.equal(await ui.locator('#overview-kpis').count(), 0);
  assert.doesNotMatch(await ui.locator('#view-overview').innerText(), /awaiting peer/i);

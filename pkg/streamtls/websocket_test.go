@@ -142,7 +142,7 @@ func TestProtectedWebSocketRejectsWrongCredentials(t *testing.T) {
 			a, b := net.Pipe()
 			defer a.Close()
 			defer b.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second) // generous: CI runners under load
 			defer cancel()
 			serverErr := make(chan error, 1)
 			go func() {

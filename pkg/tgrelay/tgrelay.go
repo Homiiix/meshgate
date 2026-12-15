@@ -1,5 +1,5 @@
 // Package tgrelay relays allowlisted HTTPS connections (Telegram Bot API and
-// MeshGate sponsor/asset hosts) from an Iran server through a tunnel to the
+// MeshGate asset hosts) from an Iran server through a tunnel to the
 // Kharej server at the other end. Only explicitly allowlisted port-443 targets
 // are accepted so it cannot be used as an open proxy.
 package tgrelay
