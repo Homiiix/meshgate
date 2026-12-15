@@ -82,7 +82,7 @@ func TestOneLineInstallServesScriptAndBundlePinned(t *testing.T) {
 	}
 	// The EXIT trap runs after main returns: a variable local to main is
 	// unbound there under set -u ("T: unbound variable" on a real server).
-	if strings.Contains(script, "local T") {
+	if regexp.MustCompile(`local T[;=\s]`).MatchString(script) || !strings.Contains(script, `"${T:-}"`) {
 		t.Fatal("temp dir variable must not be local to main")
 	}
 	// A different key is refused by curl itself.
