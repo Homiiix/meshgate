@@ -5,24 +5,36 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MeshGate Hub</title>
 <style>
-:root{--bg:#0e1014;--card:#171a21;--card2:#1d212a;--fg:#e7e9ef;--mut:#8b93a7;--acc:#4f8cff;--ok:#2fbf71;--warn:#e5a50a;--bad:#e5484d;--bd:#262b35}
-:root.light{--bg:#f4f5f8;--card:#fff;--card2:#f7f8fa;--fg:#1b1e24;--mut:#667085;--bd:#e3e6eb}
-@media(prefers-color-scheme:light){:root:not(.dark){--bg:#f4f5f8;--card:#fff;--card2:#f7f8fa;--fg:#1b1e24;--mut:#667085;--bd:#e3e6eb}}
+ :root{color-scheme:dark;--bg:#0e1218;--card:#161c24;--card2:#1d2631;--fg:#edf3fa;--mut:#a0aec0;--bd:#2b3542;--acc:#81baff;--ok:#56dfb2;--warn:#ffca76;--bad:#ff9298;--cta:#59dfb5;--ink:#08291f}
+:root.light{color-scheme:light;--bg:#f4f7fa;--card:#fff;--card2:#edf2f7;--fg:#172635;--mut:#52657a;--bd:#dce4ec;--acc:#225fc2;--ok:#007454;--warn:#905000;--bad:#b32639;--cta:#007659;--ink:white}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-header{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:10px 18px;border-bottom:1px solid var(--bd);background:var(--bg);flex-wrap:wrap}
-header b{font-size:16px}.sp{flex:1}
-nav{display:flex;gap:4px}nav button{background:transparent;color:var(--mut);border:0;padding:7px 12px;border-radius:8px}
-nav button.on{background:var(--card2);color:var(--fg);font-weight:600}
-main{max-width:1060px;margin:0 auto;padding:18px;display:grid;gap:16px}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:16px}
-h2{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
-button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer;white-space:nowrap}
-button.g{background:transparent;color:var(--fg);border:1px solid var(--bd)}button.r{background:var(--bad)}button.s{padding:4px 9px;font-size:12px}
+header{display:flex;align-items:center;gap:12px;padding:0 max(4%,(100% - 1152px)/2);background:var(--card);border-bottom:1px solid var(--bd)}
+.brand,nav,nav button,h2,.head,.stat>span{display:flex;align-items:center;gap:9px}
+.brand{font-size:18px;letter-spacing:-.6px}.brand svg{color:var(--ok);width:29px;height:29px}.sp{flex:1}
+nav{margin-left:24px;gap:6px}nav button{background:none;color:var(--mut);padding:21px 14px;border-radius:0;border-bottom:2px solid transparent}
+nav button.on{color:var(--ok);border-color:currentColor}svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+main{width:min(1152px,92%);margin:30px auto;display:grid;grid-template-columns:100%;gap:18px}
+.card,.stat{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:20px;overflow-wrap:anywhere}
+h1,h2{letter-spacing:-.03em;margin:0;font-weight:600}h1{font-size:26px}h2{font-size:17px;margin-bottom:16px;flex-wrap:wrap}
+button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button:not(:disabled):hover{filter:brightness(1.09)}button.g:hover,nav button:hover,tr:hover{background:var(--card2)}
+.head{justify-content:space-between;flex-wrap:wrap}.head .row{gap:9px}.stat>span svg{color:var(--ok)}
+#login .brand{margin-bottom:12px}#login button{margin-top:8px}#login .card{padding:28px}
+#joinBox,#form,#gForm{padding:15px;background:var(--card2);border-radius:9px;margin-bottom:12px}
+#routes td:last-child,#nodes td:last-child{text-align:right}#routes td:first-child{font-weight:600}#routes td:nth-child(3){font-family:ui-monospace,monospace}
+#cert{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#filter{margin-left:auto;max-width:220px}#resHead{font-size:15px}h2 button,#filter{font-size:14px}#filter{font-weight:400}
+#nodes td:first-child>span:first-child{display:inline-flex;align-items:center}
+#pairs td:last-child{width:181px}#pairs td:first-child b{white-space:nowrap}
+@media(min-width:961px){#tRows td:nth-child(2){max-width:320px}#tRows td:last-child{text-align:right}#tRows td:nth-child(4){white-space:nowrap}}
+@media(max-width:960px){#pairs td:last-child{width:auto}#nodes td:last-child{justify-content:flex-end}}
+body{font-variant-numeric:tabular-nums}input,select,label,.grid>*,.lgrid>*,.charts>*,.row>*{min-width:0;max-width:100%}button{max-width:100%}
+button{background:var(--cta);color:var(--ink);border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer;font-weight:550}
+button.g{background:transparent;color:var(--fg);border:1px solid var(--bd)}button.r{background:none;color:var(--bad);border:1px solid var(--bd)}button.r:hover{background:var(--bad);color:var(--bg)}button.s{padding:4px 9px;font-size:12px}
 button:disabled{opacity:.5;cursor:default}
 input,select{background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:7px 9px;font:inherit;width:100%}
 label{display:grid;gap:4px;color:var(--mut);font-size:12px}
-table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 6px;border-top:1px solid var(--bd);vertical-align:top}
-th{color:var(--mut);font-weight:500;font-size:12px;border-top:0}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:13px 8px;border-top:1px solid var(--bd);vertical-align:top}
+th{white-space:nowrap;color:var(--mut);font-weight:500;font-size:12px;border-top:0}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px}.dot.on{background:var(--ok)}
 .b{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--bd);color:var(--fg);white-space:nowrap}
 td[data-l=Latency]{white-space:nowrap}
@@ -33,7 +45,7 @@ td[data-l=Latency]{white-space:nowrap}
 .mut{color:var(--mut)}.err{color:var(--bad);font-size:12px}.small{font-size:12px}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.stat{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:12px}.stat b{display:block;font-size:20px}
+.stat b{display:block;font-size:23px;margin-top:8px;letter-spacing:-.04em}.stat b small{font-size:14px;color:var(--mut);font-weight:400}.stat>span{font-weight:500}.stat{padding:16px 18px}
 pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:8px 0}
 .rec{border:1px solid color-mix(in srgb,var(--acc) 45%,var(--bd));background:color-mix(in srgb,var(--acc) 7%,var(--card))}
 .pill{display:inline-flex;gap:6px;align-items:center;background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin:4px 6px 4px 0;flex-wrap:wrap}
@@ -44,38 +56,43 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
 .toast{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--acc);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px #0005}.toast.ok{border-left-color:var(--ok)}.toast.bad{border-left-color:var(--bad)}
 .spin{display:inline-block;width:10px;height:10px;border:2px solid var(--bd);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite;margin-right:5px;vertical-align:-1px}@keyframes sp{to{transform:rotate(360deg)}}
 #login{max-width:340px;margin:12vh auto}#login .card{display:grid;gap:10px}
-.seg{display:inline-flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden}.seg button{background:transparent;color:var(--mut);border:0;border-radius:0;padding:4px 10px;font-size:12px}.seg button.on{background:var(--acc);color:#fff}
-.lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden}.seg button{background:transparent;color:var(--mut);border:0;border-radius:0;padding:4px 10px;font-size:12px}.seg button.on{background:var(--acc);color:var(--bg)}
+.lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
 .lc{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;cursor:pointer}.lc.open{grid-column:1/-1;cursor:default}
 .lc .hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.lc .nums{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 4px;font-size:13px}.lc .nums b{font-size:15px}
 .in{color:var(--acc)}.out{color:var(--ok)}.lat{color:var(--warn)}
 canvas{display:block;width:100%}
 .meter{height:5px;background:var(--bd);border-radius:99px;overflow:hidden;margin:2px 0 6px}.meter i{display:block;height:100%;background:var(--acc)}.meter i.hi{background:var(--warn)}.meter i.cr{background:var(--bad)}
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:8px}.charts .t{font-size:12px;color:var(--mut);margin-bottom:2px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin-top:8px}.charts .t{font-size:12px;color:var(--mut);margin-bottom:2px}
 .lg{display:flex;gap:12px;font-size:12px;color:var(--mut);margin-top:4px;flex-wrap:wrap}.lg i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
 #tip{position:fixed;z-index:30;pointer-events:none;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;font-size:12px;box-shadow:0 4px 16px #0006;white-space:nowrap}
 .hide{display:none!important}
-@media(max-width:700px){table.cards thead{display:none}table.cards tr{display:block;border-top:1px solid var(--bd);padding:6px 0}
+@media(max-width:960px){header{flex-wrap:wrap;padding-top:12px;gap:6px}nav{order:3;margin:0;width:100%;justify-content:space-between}nav button{padding:13px 4px;justify-content:center;flex:1}main{margin:18px auto;gap:12px}.card{padding:14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:12px}.stat b{font-size:19px}}
+@media(max-width:540px){nav button{font-size:13px;gap:5px;padding:12px 0}nav svg,.stat svg{display:none}.brand{font-size:16px}.head .row, #filter{width:100%;max-width:none}.head button{flex:1}.seg button{padding:8px}h1{font-size:22px}.b{white-space:normal}main input,main select{font-size:16px}button.s{min-height:34px}#stats .stat:last-child small{display:block}}
+@media(max-width:960px){table.cards thead{display:none}table.cards tr{display:block;border-top:1px solid var(--bd);padding:6px 0}
  table.cards td{display:flex;justify-content:space-between;gap:10px;border:0;padding:4px 2px}table.cards td[data-l]::before{content:attr(data-l);color:var(--mut);font-size:12px}
- main{padding:10px}header{padding:8px 10px}}
+ table.cards td[data-l]::before{flex:none}table.cards td{flex-wrap:wrap;align-items:center}table.cards td>*{max-width:100%}table.cards tr{padding:12px 0}}
 </style>
 </head>
 <body>
 <div id="login" class="hide"><div class="card">
-  <b>MeshGate Hub</b>
+  <b class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path stroke-width="3.5" d="M3 21V7l11 12L25 7v14M9 5l5 5 5-5"/></svg>MeshGate</b>
+  <h2>Sign in to your hub</h2>
   <label>Username<input id="user" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
   <label>Password<input id="pw" type="password" autocomplete="current-password"></label>
-  <button id="loginBtn">Sign in</button><div id="loginErr" class="err"></div>
+  <button id="loginBtn">Sign in</button><div role="alert" id="loginErr" class="err"></div>
 </div></div>
 
 <div id="app" class="hide">
-<header><b>MeshGate Hub</b>
+<header><b class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path stroke-width="3.5" d="M3 21V7l11 12L25 7v14M9 5l5 5 5-5"/></svg>MeshGate</b>
   <nav><button data-tab="overview" class="on">Overview</button><button data-tab="live">Live</button><button data-tab="testing">Testing</button><button data-tab="tunnels">Tunnels</button></nav>
-  <span class="sp"></span><span id="sum" class="mut small"></span>
+  <span class="sp"></span>
   <button class="g s" id="theme" title="Switch theme">Theme</button><button class="g s" id="logout">Sign out</button></header>
 <div id="lost" class="hide" style="background:var(--bad);color:#fff;padding:6px 18px">Connection to the hub lost — retrying…</div>
 <main>
-<section data-page="overview" class="card"><h2>Status</h2><div class="stats" id="stats"></div></section>
+<div class="head"><div><h1 id="title">Overview</h1><div id="sum" class="mut"></div></div>
+<div data-page="overview" class="row"><button class="g" data-goto="testing">Compare methods</button><button id="quick">+ New tunnel</button></div></div>
+<div data-page="overview" class="stats" id="stats"></div>
 <section data-page="overview" class="card">
   <h2>Servers<span class="sp"></span><button id="addSrv">+ Add server</button></h2>
   <div id="joinBox" class="hide">
@@ -86,6 +103,9 @@ canvas{display:block;width:100%}
   <table class="cards"><thead><tr><th>Name</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
 </section>
 
+<section data-page="overview" class="card"><h2>Tunnel health<span class="sp"></span><button class="g s" data-goto="tunnels">Manage tunnels →</button></h2>
+<table class="cards"><thead><tr><th>Tunnel</th><th>Iran → Kharej</th><th>Method</th><th>Last test RTT</th><th></th></tr></thead><tbody id="routes"></tbody></table></section>
+<div data-page="overview" id="cert" class="mut small"></div>
 <section data-page="live" class="card hide">
   <h2>Live traffic<span class="sp"></span><span class="seg" id="lRange"><button data-r="15m" class="on">15 min</button><button data-r="1h">1 h</button><button data-r="6h">6 h</button><button data-r="24h">24 h</button></span></h2>
   <div class="stats" id="lStats"></div>
@@ -115,7 +135,7 @@ canvas{display:block;width:100%}
 </section>
 <section data-page="testing" id="recCard" class="card rec hide"></section>
 <section data-page="testing" id="resCard" class="card hide">
-  <h2 id="resHead">Results</h2>
+  <h2><span id="resHead">Results</span><input id="filter" type="search" placeholder="Filter methods…" aria-label="Filter methods"></h2>
   <table class="cards"><thead><tr><th>Method</th><th>Result</th><th>Latency</th><th>Loss</th><th>Pros &amp; caveats</th><th></th></tr></thead><tbody id="tRows"></tbody></table>
 </section>
 
@@ -165,13 +185,21 @@ let csrf="",S={nodes:[],pairs:[],methods:[],last_trials:{}},tab="overview",fails
 const num=v=>typeof v==="number"&&isFinite(v)?v:0; // the hub may omit zero values
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(method,path,body){
-  const r=await fetch(path,{method,headers:body?{"Content-Type":"application/json","X-MG-CSRF":csrf}:{"X-MG-CSRF":csrf},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});
-  if(r.status===401){show(false);throw new Error("login required")}
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j;
+  // Bound periodic reads through body consumption, never cancel a deployment.
+  const poll=path==='/api/state'||path.startsWith('/api/live?');
+  const controller=poll?new AbortController():null;
+  const timer=poll?setTimeout(()=>controller.abort(),8000):null;
+  try{
+    const r=await fetch(path,{method,signal:controller?.signal,headers:body?{"Content-Type":"application/json","X-MG-CSRF":csrf}:{"X-MG-CSRF":csrf},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});
+    if(r.status===401){show(false);throw new Error("login required")}
+    const j=await r.json().catch(e=>{if(poll&&r.ok)throw e;return {}});
+    if(!r.ok)throw new Error(j.error||r.statusText);return j;
+  }finally{if(poll)clearTimeout(timer)}
 }
-function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app)($("user").value?$("pw"):$("user")).focus()}
-async function load(){try{S=await api("GET","/api/state");csrf=S.csrf;fails=0;$("lost").classList.add("hide");show(true);render()}
-  catch(e){if(e.message!=="login required"&&++fails>1)$("lost").classList.remove("hide")}}
+function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app){request++;releaseLive();$('joinCmd').textContent=$('joinCmd2').textContent='';$('joinBox').classList.add('hide');$('toasts').replaceChildren()}if(!app)($("user").value?$("pw"):$("user")).focus()}
+let request=0,pending=0;
+async function load(){const id=++request;pending++;try{const next=await api('GET','/api/state');if(id!==request)return;S=next;csrf=S.csrf;fails=0;$("lost").classList.add("hide");show(true);render()}
+  catch(e){if(id===request&&e.message!=="login required"&&++fails>1)$("lost").classList.remove("hide")}finally{pending--}}
 // One section failing to draw must not blank the others.
 const safe=f=>{try{f()}catch(e){console.error(e)}};
 const nodeName=id=>(S.nodes.find(n=>n.id===id)||{name:"?"}).name;
@@ -180,24 +208,60 @@ const fam=f=>f?`<span class="b fam">${esc(f)}</span>`:"";
 const lock=m=>M(m).encrypted?'<span class="b lock" title="Encrypted">encrypted</span>':"";
 const openDetails=new Set(); // pros/caveats the owner expanded survive the 3 s refresh
 document.addEventListener("toggle",e=>{const m=e.target.dataset&&e.target.dataset.m;if(m)e.target.open?openDetails.add(m):openDetails.delete(m)},true);
-function setTab(t){tab=t;$("tip").classList.add("hide");if(t==="live")setTimeout(loadLive,0);document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
-  document.querySelectorAll("[data-page]").forEach(s=>s.classList.toggle("hide",s.dataset.page!==t));render()}
+const icons={overview:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',live:'M2 12h5l3-9 4 18 3-9h5',testing:'M4 20V10m8 10V4m8 16v-6',tunnels:'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 4a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',server:'M3 4h18v6H3zM3 14h18v6H3zM6 7h1m-1 10h1',time:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2'};
+const icon=k=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>`;
+const tabs=document.querySelectorAll('nav button');
+tabs.forEach(b=>b.insertAdjacentHTML('afterbegin',icon(b.dataset.tab)));
+tabs[0].setAttribute('aria-current','page');
+function releaseLive(){
+  L=null; $('cTotal').width=0; $('cTotal')._d=null;
+  for(const id of ['lStats','lNodes','lPairs','lNote'])$(id).replaceChildren();
+  $('tip').classList.add('hide');
+}
+function setTab(t){
+  if(tab!==t){
+    if(tab==='live')releaseLive();
+    if(tab==='testing'){ lastResult='';$('tRows').replaceChildren(); $('recCard').replaceChildren(); $('filter').value='' }
+    if(tab==='tunnels'){ $('pairs').replaceChildren(); $('groups').replaceChildren() }
+    if(tab==='overview'){ $('routes').replaceChildren(); $('nodes').replaceChildren() }
+    window.scrollTo(0,0);
+  }
+  tab=t;
+  tabs.forEach(b=>{const active=b.dataset.tab===t;b.classList.toggle('on',active);
+    if(active){b.setAttribute('aria-current','page');$('title').textContent=b.textContent}else b.removeAttribute('aria-current')});
+  document.querySelectorAll('[data-page]').forEach(s=>s.classList.toggle('hide',s.dataset.page!==t));
+  render();if(t==='live')loadLive();
+}
+$('quick').onclick=()=>{setTab('tunnels');openForm(null)};
+$('filter').oninput=renderTesting;
 function opts(sel){$(sel).innerHTML=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("")}
 function certText(){const c=S.cert||{};
   if(c.mode==="letsencrypt")return `<span class="small" style="color:var(--ok)">Let's Encrypt ✓</span><div class="small mut">renews itself · valid until ${esc(new Date(c.expires).toLocaleDateString())}</div>`;
   if(c.pending)return '<span class="small">requesting from Let\'s Encrypt…</span>';
   if(c.error)return `<span class="small" style="color:var(--warn)">own certificate</span><div class="err" title="${esc(c.error)}">Let's Encrypt failed: ${esc(c.error.slice(0,90))}</div>`;
-  return '<span class="small">own certificate</span><div class="small mut">browser shows a warning; turn on the free one with install.sh --hub</div>'}
+  return '<span>Self-signed certificate</span>'}
 function render(){
-  const on=S.nodes.filter(n=>n.online).length,ok=S.pairs.filter(p=>p.state==="healthy").length;
-  $("sum").textContent=`${on}/${S.nodes.length} servers online · ${ok}/${S.pairs.length} tunnels healthy`;
+  const visible=S.pairs.filter(p=>!(p.name==='trial'&&S.trial?.running));
+  const on=S.nodes.filter(n=>n.online).length,ok=visible.filter(p=>p.state==='healthy').length;
+  $('sum').textContent=tab==='overview'?(S.trial?.running?'Method test in progress':!S.nodes.length?'Add your first server to get started.':on===S.nodes.length&&ok===visible.length?(visible.length?'All servers online and tunnels healthy':'All servers online'):`Offline servers: ${S.nodes.length-on} · Tunnels to check: ${visible.length-ok}`):`${on}/${S.nodes.length} servers online · ${ok}/${visible.length} tunnels healthy`;
+  safe(noticeChanges);
+  if(tab==='testing')return safe(renderTesting);
+  if(tab==='live')return;
+  if(tab==='tunnels'){safe(renderGroups);return renderPairs()}
   const lt=Object.values(S.last_trials||{}).sort((a,b)=>new Date(b.finished)-new Date(a.finished))[0];
-  $("stats").innerHTML=[["Servers online",`${on}/${S.nodes.length}`],["Tunnels healthy",`${ok}/${S.pairs.length}`],
-    ["Best tested method",lt&&lt.best?esc(lt.best):"–"],["Last test",lt?esc(new Date(lt.finished).toLocaleString()):"never"],["Certificate",certText()]]
-    .map(([k,v])=>`<div class="stat"><span class="mut small">${k}</span><b>${v}</b></div>`).join("");
-  $("nodes").innerHTML=S.nodes.map(n=>`<tr><td data-l="Name"><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</td>
-   <td data-l="Address"><input value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"")}</td>
+  const date=lt?.finished?new Date(lt.finished):null;
+  $('stats').innerHTML=[['server','Servers online',`${on} <small>/ ${S.nodes.length}</small>`],['tunnels','Healthy tunnels',`${ok} <small>/ ${visible.length}</small>`],
+    ['testing','Best method',esc(lt?.best||'–')],['time','Last test',date?`${date.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})} <small>${date.toLocaleDateString([],{month:'short',day:'numeric'})}</small>`:'Not run']]
+    .map(([i,k,v])=>`<div class="stat"><span class="mut small">${icon(i)}${k}</span><b>${v}</b></div>`).join('');
+  $('cert').innerHTML='Dashboard TLS · '+certText();
+  $('routes').innerHTML=visible.sort((a,b)=>(a.state==='healthy')-(b.state==='healthy')).slice(0,6).map(p=>`<tr><td data-l="Tunnel">${esc(p.name)}</td><td data-l="Route">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td data-l="Method">${esc(p.method)}</td><td data-l="Last test RTT">${p.iran_test?.ok?num(p.iran_test.rtt_ms).toFixed(1)+' ms':'–'}</td><td data-l="Status"><span class="b ${esc(p.state)}">${esc(p.state)}</span></td></tr>`).join('')||'<tr><td colspan="5" class="mut">No tunnels yet. Connect two servers, then compare methods.</td></tr>';
+  if(document.activeElement?.closest('#nodes'))return;
+  $("nodes").innerHTML=S.nodes.map(n=>`<tr><td data-l="Name"><span><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</span> <span class="small mut">${n.online?"Online":"Offline"}</span></td>
+   <td data-l="Address"><input aria-label="Peer address for ${esc(n.name)}" value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"")}</td>
    <td><button class="g s" data-delnode="${esc(n.id)}">Remove</button></td></tr>`).join("")||`<tr><td colspan=4 class="mut">Add both servers to get started: click “Add server”.</td></tr>`;
+}
+function renderPairs(){
+  if(document.activeElement?.closest('#pairs'))return;
   const trialRunning=S.trial&&S.trial.running;
   $("pairs").innerHTML=S.pairs.filter(p=>!(p.name==="trial"&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
    const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
@@ -208,7 +272,7 @@ function render(){
    <td><div class="row"><button class="g s" ${busy||p.testing?"disabled":""} data-act="test" data-id="${esc(p.id)}">${p.testing?"Testing…":"Test"}</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
    <button class="g s" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="g s" ${busy?"disabled":""} data-edit="${esc(p.id)}">Edit</button><button class="r s" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
    ||`<tr><td colspan=7 class="mut">No tunnels yet. Run a test on the Testing page, or click “New tunnel”.</td></tr>`;
-  safe(renderTesting);safe(renderGroups);safe(noticeChanges);
+
 }
 function sideRes(label,t){if(!t)return"";return `<div class="small ${t.ok?"mut":"err"}">${label}: ${t.ok?`${num(t.rtt_ms).toFixed(1)} ms · ${num(t.loss_pct).toFixed(0)}% loss`:esc(t.detail||"no answer")}</div>`}
 function testCell(p){if(p.testing)return '<span class="spin"></span><span class="small">testing… (up to 30 s)</span>';
@@ -226,7 +290,7 @@ function noticeChanges(){const now=new Set(S.pairs.filter(p=>p.testing).map(p=>p
   prevTesting=now;const run=!!(S.trial&&S.trial.running);
   if(prevTrialRunning&&!run&&S.trial){const r=S.trial.results||[],okN=r.filter(x=>x.ok).length;
     toast(`<b>Test finished</b>: ${okN} of ${r.length} methods work${S.trial.best?` · best <b>${esc(S.trial.best)}</b>`:""}${S.trial.error?` · <span class="err">${esc(S.trial.error)}</span>`:""} <button class="s" data-goto="testing">Show results</button>`,okN?"ok":"bad",30000);
-    $("tIran").value=S.trial.iran;$("tKharej").value=S.trial.kharej;renderTesting()}
+    $("tIran").value=S.trial.iran;$("tKharej").value=S.trial.kharej;$("filter").value=""}
   prevTrialRunning=run}
 const pairName=id=>(S.pairs.find(p=>p.id===id)||{name:"(deleted)"}).name;
 function renderGroups(){
@@ -249,31 +313,44 @@ function openGroupForm(g){gEdit=g?g.id:"";opts("gIran");$("gErr").textContent=""
   $("gPort").value=g?g.port:"";$("gPolicy").value=g?g.policy:"failover";fillGroupMembers(g?g.members:[]);$("gForm").classList.remove("hide")}
 function currentTrial(){const k=`${$("tIran").value}|${$("tKharej").value}`;
   if(S.trial&&(S.trial.running||`${S.trial.iran}|${S.trial.kharej}`===k))return S.trial;return (S.last_trials||{})[k]}
+let lastResult='',serverOptions='';
 function renderTesting(){
-  if(!$("tIran").options.length&&S.nodes.length){opts("tIran");opts("tKharej");if(S.nodes[1])$("tKharej").value=S.nodes[1].id;
-    // Start on the servers of the running or most recent test, so its results show.
+  const key=JSON.stringify(S.nodes.map(n=>[n.id,n.name,n.online]));
+  if(key!==serverOptions){
     const last=S.trial||Object.values(S.last_trials||{}).sort((a,b)=>new Date(b.finished)-new Date(a.finished))[0];
-    if(last&&S.nodes.some(n=>n.id===last.iran)&&S.nodes.some(n=>n.id===last.kharej)){$("tIran").value=last.iran;$("tKharej").value=last.kharej}}
+    const a=$('tIran'),b=$('tKharej'),iran=a.value||last?.iran,kharej=b.value||last?.kharej;
+    opts('tIran');opts('tKharej');
+    if(S.nodes.some(n=>n.id===iran))a.value=iran;
+    b.value=S.nodes.some(n=>n.id===kharej&&kharej!==a.value)?kharej:S.nodes.find(n=>n.id!==a.value)?.id||'';
+    serverOptions=key;lastResult='';
+  }
   const t=currentTrial(),run=!!(S.trial&&S.trial.running);
-  $("tStart").disabled=run;$("tStop").classList.toggle("hide",!run);$("tProg").classList.toggle("hide",!run);
-  if(run){const d=S.trial.results.length;$("tBar").style.width=(100*d/Math.max(1,S.trial.total))+"%";
+  $('tStart').disabled=run||!$('tIran').value||!$('tKharej').value||$('tIran').value===$('tKharej').value;
+  $('tStart').title=!run&&$('tStart').disabled?'Choose two different servers':'';$("tStop").classList.toggle("hide",!run);$("tProg").classList.toggle("hide",!run);
+  if(run){const d=(S.trial.results||[]).length;$("tBar").style.width=(100*d/Math.max(1,S.trial.total))+"%";
     $("tNow").textContent=`${nodeName(S.trial.iran)} → ${nodeName(S.trial.kharej)} · ${d}/${S.trial.total} done${S.trial.current?` · testing ${S.trial.current}…`:""}`}
   $("resCard").classList.toggle("hide",tab!=="testing"||!t);$("recCard").classList.toggle("hide",tab!=="testing"||!t||!t.recommend||t.running);
-  if(!t)return;
+  if(!t){lastResult='';$('tRows').replaceChildren();$('recCard').replaceChildren();return}
+  // Finished trials are immutable. Preserve focus and expanded rows between polls.
+  const resultKey=!t.running&&t.finished?JSON.stringify([t.iran,t.kharej,t.finished,$('filter').value]):'';
+  if(resultKey&&lastResult===resultKey)return;
   const res=t.results||[],okN=res.filter(r=>r.ok).length;
   $("resHead").textContent=t.running?`Results so far (${okN}/${res.length} work)`:`Results · ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${okN}/${res.length} work · ${new Date(t.finished||t.started).toLocaleString()}`;
-  const rows=[...res].sort((a,b)=>(b.ok-a.ok)||(a.loss_pct-b.loss_pct)||(a.rtt_ms-b.rtt_ms)||a.method.localeCompare(b.method));
+  const query=$('filter').value.trim().toLowerCase();
+  const rows=res.filter(r=>r.method.toLowerCase().includes(query)).sort((a,b)=>(!!b.ok-!!a.ok)||(num(a.loss_pct)-num(b.loss_pct))||(num(a.rtt_ms)-num(b.rtt_ms))||a.method.localeCompare(b.method));
+  if(query)$('resHead').textContent=`Showing ${rows.length} of ${res.length} methods · ${rows.filter(r=>r.ok).length} working`;
   $("tRows").innerHTML=rows.map(r=>{const a=Object.assign({pros:[],cons:[]},r.advice);a.pros=a.pros||[];a.cons=a.cons||[];return `<tr><td data-l="Method"><b>${esc(r.method)}</b> ${lock(r.method)}${r.method===t.best?' <span class="b works">best</span>':""}<div>${fam(r.family)}</div></td>
    <td data-l="Result">${r.ok?'<span class="b works">works</span>':`<span class="b failed">failed</span><div class="small">${esc(r.reason||r.error)}</div>${r.action?`<div class="small mut">→ ${esc(r.action)}</div>`:""}`}</td>
    <td data-l="Latency">${r.ok?num(r.rtt_ms).toFixed(1)+" ms":"–"}</td><td data-l="Loss">${r.ok?num(r.loss_pct).toFixed(0)+"%":"–"}</td>
    <td data-l="Details"><details data-m="${esc(r.method)}" ${openDetails.has(r.method)?"open":""}><summary>${a.pros.length} pros · ${a.cons.length} caveats</summary><ul class="pc pro">${a.pros.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><ul class="pc con">${a.cons.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details></td>
-   <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=6 class="mut">Starting…</td></tr>`;
+   <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=6 class="mut">${query?"No matching methods":t.running?"Starting…":esc(t.error||"No results")}</td></tr>`;
   const rc=t.recommend;if(rc&&!t.running){
     $("recCard").innerHTML=`<h2>Recommendation</h2>
      <div><span class="pill">Main: <b>${esc(rc.primary)}</b> ${lock(rc.primary)} ${fam(M(rc.primary).family)}</span>${rc.backup?`<span class="pill">Backup: <b>${esc(rc.backup)}</b> ${lock(rc.backup)} ${fam(M(rc.backup).family)} <span class="small mut">${rc.backup_builtin?"automatic fallback":"second tunnel"}</span></span>`:""}</div>
      <ul class="pc" style="margin:8px 0">${(rc.why||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
      <div class="row"><button data-use="${esc(rc.primary)}" data-usebackup="${rc.backup_builtin?esc(rc.backup):""}">Create tunnel with ${esc(rc.primary)}${rc.backup_builtin?" + backup "+esc(rc.backup):""}</button>
      ${rc.backup&&!rc.backup_builtin?`<button class="g" data-use="${esc(rc.backup)}">Create backup tunnel (${esc(rc.backup)})</button>`:""}</div>`}
+  lastResult=resultKey;
 }
 function fillForm(){opts("fIran");opts("fKharej");if(S.nodes[1])$("fKharej").value=S.nodes[1].id;
   const g={};S.methods.forEach(m=>(g[m.family]=g[m.family]||[]).push(m));
@@ -287,7 +364,7 @@ $("loginBtn").onclick=async()=>{$("loginErr").textContent="";try{const r=await f
 $("pw").onkeydown=e=>{if(e.key==="Enter")$("loginBtn").click()};
 $("user").onkeydown=e=>{if(e.key==="Enter")$("pw").focus()};
 $("logout").onclick=async()=>{await api("POST","/api/logout").catch(()=>{});show(false)};
-$("theme").onclick=()=>{const r=document.documentElement,n=r.classList.contains("light")?"dark":r.classList.contains("dark")?"":"light";r.classList.remove("light","dark");if(n)r.classList.add(n);try{localStorage.setItem("mg-theme",n)}catch(e){}};
+$("theme").onclick=()=>{const r=document.documentElement,n=r.classList.contains("light")?"dark":"light";r.classList.remove("light","dark");if(n)r.classList.add(n);try{localStorage.setItem("mg-theme",n)}catch(e){}if(tab==="live")renderLive()};
 try{const t=localStorage.getItem("mg-theme");if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 $("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");
@@ -356,7 +433,7 @@ const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).tri
 function nice(v){if(v<=0)return 1;const e=Math.pow(10,Math.floor(Math.log10(v))),f=v/e;return(f<=1?1:f<=2?2:f<=5?5:10)*e}
 // chart draws time series on a canvas: series [{v:[],color,fill,label,fmt}], o {h,spark,fmt,ymax}.
 function chart(cv,t,series,o){
-  const dpr=window.devicePixelRatio||1,w=Math.max(cv.clientWidth,60),h=o.h||+cv.dataset.h||60;
+  const dpr=Math.min(1.5,window.devicePixelRatio||1),w=Math.max(cv.clientWidth,60),h=o.h||+cv.dataset.h||60;
   cv.width=w*dpr;cv.height=h*dpr;cv.style.height=h+"px";const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
   const sp=!!o.spark,pl=sp?1:76,pr=sp?1:8,pt=sp?3:8,pb=sp?1:20,t1=L.now,t0=t1-RANGE_MS[lRange];
   let ym=0;series.forEach(s=>{if(!s.hidden)s.v.forEach(v=>{if(v>ym)ym=v})});ym=o.ymax||nice(ym*1.1);
@@ -383,8 +460,13 @@ function hoverChart(e){const cv=e.target,d=cv._d,tip=$("tip");if(!d||!d.t.length
   tip.innerHTML=`<b>${esc(new Date(d.t[bi]).toLocaleTimeString())}</b>`+d.series.map(s=>`<div><span style="color:${s.color}">●</span> ${esc(s.label)}: ${esc((s.fmt||String)(s.v[bi]))}</div>`).join("");
   tip.classList.remove("hide");tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=(e.clientY+14)+"px"}
 document.addEventListener("mousemove",e=>{if(e.target.tagName==="CANVAS")hoverChart(e);else $("tip").classList.add("hide")});
-async function loadLive(){if(tab!=="live"||lBusy||document.hidden)return;lBusy=true;
-  try{L=await api("GET",`/api/live?range=${lRange}`);renderLive()}catch(e){}finally{lBusy=false}}
+function active(){return !document.hidden&&!$('app').classList.contains('hide')}
+async function loadLive(){if(tab!=='live'||lBusy||!active())return;
+  const range=lRange;lBusy=true;
+  try{const data=await api('GET',`/api/live?range=${range}`);
+    if(tab==='live'&&active()&&range===lRange){L=data;renderLive()}}
+  catch(e){$('lNote').textContent='Metrics unavailable. Retrying…'}
+  finally{lBusy=false;if(range!==lRange)loadLive()}}
 function meter(pct){const c=pct>=90?"cr":pct>=70?"hi":"";return `<div class="meter"><i class="${c}" style="width:${Math.max(0,Math.min(100,pct||0))}%"></i></div>`}
 function renderLive(){if(!L)return;
   const ps=L.pairs||[],rx=ps.reduce((a,p)=>a+(p.rx_mbps>0?p.rx_mbps:0),0),tx=ps.reduce((a,p)=>a+(p.tx_mbps>0?p.tx_mbps:0),0);
@@ -428,18 +510,16 @@ function renderLive(){if(!L)return;
       else chart(cv,H.t,[{v:H.c||[],color:cssv("--acc"),fill:true,label:"in",fmt:fmtRate},{v:H.d||[],color:cssv("--ok"),fill:true,label:"out",fmt:fmtRate}],{fmt:fmtRate})})});
 }
 $("lRange").onclick=e=>{const b=e.target.closest("button");if(!b)return;lRange=b.dataset.r;
-  document.querySelectorAll("#lRange button").forEach(x=>x.classList.toggle("on",x===b));L=null;loadLive()};
+  document.querySelectorAll("#lRange button").forEach(x=>x.classList.toggle("on",x===b));releaseLive();loadLive()};
 document.addEventListener("click",e=>{const c=e.target.closest(".lc");if(!c||e.target.closest("canvas")&&c.classList.contains("open"))return;
   const k=c.dataset.lp||("n"+c.dataset.ln);lOpen.has(k)?lOpen.delete(k):lOpen.add(k);renderLive()});
-window.addEventListener("resize",()=>{if(tab==="live")renderLive()});
+let frame;
+window.addEventListener('resize',()=>{if(tab==='live'&&!frame)frame=requestAnimationFrame(()=>{frame=0;if(tab==='live')renderLive()})});
 setInterval(loadLive,5000);
 load().then(()=>{if($("app").classList.contains("hide"))show(false)});
-// Refresh every 3 s. Only skip while the owner edits a control inside a table
-// that render() rebuilds (server address, backup selector); focus left on any
-// other input (trial port, form fields) must not freeze progress and results.
-setInterval(()=>{const a=document.activeElement;if($("app").classList.contains("hide"))return;
-  if(a&&a.matches("input,select")&&a.closest("#nodes,#pairs"))return;load()},3000);
+document.addEventListener('visibilitychange',()=>{if(active()){load();loadLive()}});
+setInterval(()=>{if(active()&&!pending)load()},3000);
 </script>
-<div id="toasts"></div><div id="tip" class="hide"></div>
+<div id="toasts" role="status"></div><div id="tip" class="hide"></div>
 </body>
 </html>

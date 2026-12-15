@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.3.1]
+
+### Hub dashboard
+
+- Check tunnel health and last tested latency from Overview. The redesigned dashboard supports narrow screens and light and dark themes.
+- Filter test results by method and see how many matching methods work.
+- The dashboard skips hidden tables, releases Live charts when you leave the tab, and pauses polling while the page is hidden.
+- Stalled status and Live requests time out after eight seconds so updates can resume without a reload.
+
+No changes to tunnel behavior, configuration, or the Hub API.
+
 ## [2.3.0]
 
 ### Added
