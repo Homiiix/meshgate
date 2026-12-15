@@ -42,6 +42,13 @@ type Executor interface {
 	Test(ctx context.Context, name string) (control.TestResult, error)
 }
 
+// Updater is implemented by newer nodes: it downloads the hub's bundle and
+// starts the installer. Older nodes leave it unimplemented and the hub shows
+// a one-time manual update hint instead.
+type Updater interface {
+	Update(ctx context.Context) error
+}
+
 // Identity is this node's enrollment, stored 0600 in <dir>/node.json.
 type Identity struct {
 	Node       string             `json:"node"`
@@ -357,6 +364,15 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 			return fail(err)
 		}
 		result = res
+	case control.ActUpdate:
+		ux, ok := ex.(Updater)
+		if !ok {
+			return fail(errors.New("this server runs an older MeshGate; update it once manually, then future updates work from here"))
+		}
+		if err := ux.Update(ctx); err != nil {
+			return fail(err)
+		}
+		result = map[string]bool{"started": true}
 	case control.ActGroupPut, control.ActGroupRemove, control.ActGroupStatus:
 		gx, ok := ex.(GroupExecutor)
 		if !ok {

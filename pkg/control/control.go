@@ -57,6 +57,11 @@ const (
 	// latency for the tunnels named in MetricsRequest.Ping. Read-only: the
 	// node answers it next to a running deploy instead of queueing behind it.
 	ActMetrics = "metrics"
+
+	// ActUpdate downloads the hub's MeshGate bundle, verifies the TLS pin and
+	// starts the installer in a separate transient systemd unit. The node
+	// answers "started" before restarting its own meshgate-node service.
+	ActUpdate = "update"
 )
 
 var (

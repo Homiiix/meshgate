@@ -15,6 +15,16 @@ import (
 	"meshgate/pkg/control"
 )
 
+func pinnedHTTPClient(pin string) *http.Client {
+	d := pinnedDialer(pin)
+	return &http.Client{Timeout: 10 * time.Minute, Transport: &http.Transport{
+		Proxy:             nil,
+		TLSClientConfig:   d.TLSClientConfig.Clone(),
+		ForceAttemptHTTP2: false,
+		TLSNextProto:      map[string]func(string, *tls.Conn) http.RoundTripper{},
+	}}
+}
+
 // HubFetcher returns an add-on fetcher that downloads pinned assets from the
 // hub this node joined, over the pinned TLS certificate. ok is false when the
 // server is not joined to a hub (standalone use downloads from upstream).
@@ -28,13 +38,7 @@ func HubFetcher(storeDir string) (addon.Fetcher, bool) {
 		return nil, false
 	}
 	base := "https://" + u.Host
-	d := pinnedDialer(id.CertSHA256)
-	hc := &http.Client{Timeout: 10 * time.Minute, Transport: &http.Transport{
-		Proxy:             nil,
-		TLSClientConfig:   d.TLSClientConfig.Clone(),
-		ForceAttemptHTTP2: false,
-		TLSNextProto:      map[string]func(string, *tls.Conn) http.RoundTripper{},
-	}}
+	hc := pinnedHTTPClient(id.CertSHA256)
 	return func(ctx context.Context, a addon.Asset) ([]byte, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/addons/"+a.SHA256, nil)
 		if err != nil {

@@ -11,6 +11,10 @@ import (
 // enrolled nodes within FetchSkew of its clock.
 const FetchSkew = 5 * time.Minute
 
+// UpdateBundleTag is the signed-fetch tag a node uses to download the hub's
+// MeshGate update bundle (the same node signature as add-on mirror fetches).
+const UpdateBundleTag = "meshgate-update-bundle"
+
 func fetchBytes(node, sha string, unix int64) []byte {
 	return []byte("meshgate/fetch/v1\x00" + node + "\x00" + sha + "\x00" + strconv.FormatInt(unix, 10))
 }

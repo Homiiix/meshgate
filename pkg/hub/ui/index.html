@@ -100,7 +100,7 @@ canvas{display:block;width:100%}
     <pre id="joinCmd"></pre><div class="row"><button class="g" id="copyJoin">Copy</button><button class="g" id="closeJoin">Done</button></div>
     <details id="joinAlt" class="hide" style="margin-top:8px"><summary>MeshGate is already installed there</summary><div class="small mut">Then this is enough:</div><pre id="joinCmd2"></pre></details>
   </div>
-  <table class="cards"><thead><tr><th>Name</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
+  <table class="cards"><thead><tr><th>Name</th><th>Connection</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
 </section>
 
 <section data-page="overview" class="card"><h2>Tunnel health<span class="sp"></span><button class="g s" data-goto="tunnels">Manage tunnels →</button></h2>
@@ -255,13 +255,15 @@ function render(){
     .map(([i,k,v])=>`<div class="stat"><span class="mut small">${icon(i)}${k}</span><b>${v}</b></div>`).join('');
   $('cert').innerHTML='Dashboard TLS · '+certText();
   $('routes').innerHTML=visible.sort((a,b)=>(a.state==='healthy')-(b.state==='healthy')).slice(0,6).map(p=>`<tr><td data-l="Tunnel">${esc(p.name)}</td><td data-l="Route">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td data-l="Method">${esc(p.method)}</td><td data-l="Last test RTT">${p.iran_test?.ok?num(p.iran_test.rtt_ms).toFixed(1)+' ms':'–'}</td><td data-l="Status"><span class="b ${esc(p.state)}">${esc(p.state)}</span></td></tr>`).join('')||'<tr><td colspan="5" class="mut">No tunnels yet. Connect two servers, then compare methods.</td></tr>';
-  if(document.activeElement?.closest('#nodes'))return;
-  $("nodes").innerHTML=S.nodes.map(n=>`<tr><td data-l="Name"><span><span class="dot ${n.online?"on":""}"></span>${esc(n.name)}</span> <span class="small mut">${n.online?"Online":"Offline"}</span></td>
-   <td data-l="Address"><input aria-label="Peer address for ${esc(n.name)}" value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"")}</td>
-   <td><button class="g s" data-delnode="${esc(n.id)}">Remove</button></td></tr>`).join("")||`<tr><td colspan=4 class="mut">Add both servers to get started: click “Add server”.</td></tr>`;
+  if(document.activeElement?.matches?.("#nodes input"))return;
+  const ago=t=>{const d=new Date(t).getTime();if(!d||d<1e11)return"";const s=Math.max(0,Math.round((Date.now()-d)/1000));return s<60?"just now":s<3600?Math.floor(s/60)+"m ago":s<86400?Math.floor(s/3600)+"h ago":Math.floor(s/86400)+"d ago"};
+  $("nodes").innerHTML=S.nodes.map(n=>`<tr><td data-l="Name"><span><span class="dot ${n.online?"on":""}"></span><b>${esc(n.name)}</b></span></td>
+   <td data-l="Connection"><span class="b ${n.online?"healthy":"failed"}">${n.online?"Connected":"Disconnected"}</span>${n.updating?' <span class="b deploying"><span class="spin"></span>Updating…</span>':""}${!n.online&&ago(n.last_seen)?`<div class="small mut">last seen ${ago(n.last_seen)}</div>`:""}${n.update_error?`<div class="err small">${esc(n.update_error)}</div>`:""}</td>
+   <td data-l="Address"><input aria-label="Peer address for ${esc(n.name)}" value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"–")}</td>
+   <td><div class="row" style="justify-content:flex-end"><button class="g s" data-rennode="${esc(n.id)}">Rename</button><button class="g s" data-updnode="${esc(n.id)}" ${!n.online||n.updating?"disabled":""}>${n.updating?"Updating…":"Update"}</button><button class="g s" data-delnode="${esc(n.id)}">Remove</button></div></td></tr>`).join("")||`<tr><td colspan=5 class="mut">Add both servers to get started: click “Add server”.</td></tr>`;
 }
 function renderPairs(){
-  if(document.activeElement?.closest('#pairs'))return;
+  if(document.activeElement?.matches?.("#pairs input, #pairs select"))return;
   const trialRunning=S.trial&&S.trial.running;
   $("pairs").innerHTML=S.pairs.filter(p=>!(isTrialPair(p)&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
    const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
@@ -411,6 +413,12 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
     await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);setTimeout(load,400)}
   else if(b.dataset.del){if(!confirm("Delete this tunnel on both servers?"))return;
     try{await api("DELETE",`/api/pairs/${b.dataset.del}`)}catch(err){if(confirm(err.message+"\n\nForget it in the hub anyway?"))await api("DELETE",`/api/pairs/${b.dataset.del}?force=1`)}load()}
+  else if(b.dataset.rennode){const n=S.nodes.find(x=>x.id===b.dataset.rennode);if(!n)return;
+    const v=prompt("Server name",n.name);if(v===null)return;const name=v.trim();if(!name||name===n.name)return;
+    try{await api("PUT",`/api/nodes/${n.id}`,{name});toast(`Server renamed to <b>${esc(name)}</b>`);load()}catch(err){alert(err.message)}}
+  else if(b.dataset.updnode){const n=S.nodes.find(x=>x.id===b.dataset.updnode);if(!n)return;
+    if(!confirm(`Update MeshGate on ${n.name}? MeshGate services restart on that server; traffic may pause for a few seconds.`))return;
+    try{await api("POST",`/api/nodes/${n.id}/update`);toast(`Updating MeshGate on <b>${esc(n.name)}</b>…`);setTimeout(load,400)}catch(err){alert(err.message)}}
   else if(b.dataset.delnode){if(confirm("Remove this server from the hub?")){await api("DELETE",`/api/nodes/${b.dataset.delnode}`);load()}}
   else if(b.dataset.gedit){openGroupForm((S.groups||[]).find(g=>g.id===b.dataset.gedit))}
   else if(b.dataset.gdel){if(!confirm("Delete this group? Its member tunnels keep working on their own ports."))return;

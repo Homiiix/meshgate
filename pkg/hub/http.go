@@ -62,6 +62,7 @@ func (h *Hub) Handler() http.Handler {
 	_, _ = rand.Read(w.sessionKey)
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/node", h.serveNode)
+	mux.HandleFunc("GET /v1/node/update-bundle", h.serveUpdateBundle)
 	mux.HandleFunc("GET /v1/addons/{sha}", h.serveAddon)
 	mux.HandleFunc("GET /{$}", w.index)
 	mux.HandleFunc("POST /api/login", w.login)
@@ -69,6 +70,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /api/state", w.auth(w.state))
 	mux.HandleFunc("POST /api/join", w.auth(w.join))
 	mux.HandleFunc("PUT /api/nodes/{id}", w.auth(w.putNode))
+	mux.HandleFunc("POST /api/nodes/{id}/update", w.auth(w.updateNode))
 	mux.HandleFunc("DELETE /api/nodes/{id}", w.auth(w.deleteNode))
 	mux.HandleFunc("POST /api/pairs", w.auth(w.createPair))
 	mux.HandleFunc("POST /api/pairs/{id}/{action}", w.auth(w.pairAction))
@@ -316,17 +318,34 @@ func (s *web) join(w http.ResponseWriter, r *http.Request) {
 
 func (s *web) putNode(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Address string `json:"address"`
+		Address *string `json:"address"`
+		Name    *string `json:"name"`
 	}
 	if err := decode(r, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := s.h.SetNodeAddress(r.PathValue("id"), strings.TrimSpace(req.Address)); err != nil {
+	if req.Address == nil && req.Name == nil {
+		writeErr(w, http.StatusBadRequest, errors.New("nothing to change"))
+		return
+	}
+	if err := s.h.UpdateNode(r.PathValue("id"), req.Name, req.Address); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *web) updateNode(w http.ResponseWriter, r *http.Request) {
+	if err := s.h.StartNodeUpdate(r.PathValue("id")); err != nil {
+		code := http.StatusConflict
+		if strings.HasPrefix(err.Error(), "unknown node") {
+			code = http.StatusNotFound
+		}
+		writeErr(w, code, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
 }
 
 func (s *web) deleteNode(w http.ResponseWriter, r *http.Request) {

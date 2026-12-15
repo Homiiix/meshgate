@@ -73,12 +73,20 @@ func (n NodeRec) Address() string {
 
 // NodeView is what the API and UI show for a node.
 type NodeView struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Address  string    `json:"address"`
-	Online   bool      `json:"online"`
-	LastSeen time.Time `json:"last_seen"`
-	Software string    `json:"software,omitempty"`
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Address     string    `json:"address"`
+	Online      bool      `json:"online"`
+	LastSeen    time.Time `json:"last_seen"`
+	Software    string    `json:"software,omitempty"`
+	Updating    bool      `json:"updating,omitempty"`
+	UpdateError string    `json:"update_error,omitempty"`
+}
+
+type nodeUpdate struct {
+	Started time.Time
+	From    string
+	Err     string
 }
 
 // PairSpec is what the owner asks for: one tunnel between two servers.
@@ -168,6 +176,8 @@ type Hub struct {
 	testRefused sync.Map  // pair id -> testRefusal
 	mon         *monitor  // live metrics (see monitor.go)
 	certs       *CertManager
+	umu         sync.Mutex // guards updates (in-memory per-run node update state)
+	updates     map[string]*nodeUpdate
 }
 
 func New(opt Options) (*Hub, error) {
@@ -177,7 +187,7 @@ func New(opt Options) (*Hub, error) {
 	if err := os.MkdirAll(opt.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	h := &Hub{opt: opt, conns: map[string]*conn{}, mon: newMonitor(), upgrade: websocket.Upgrader{
+	h := &Hub{opt: opt, conns: map[string]*conn{}, updates: map[string]*nodeUpdate{}, mon: newMonitor(), upgrade: websocket.Upgrader{
 		ReadBufferSize: 4096, WriteBufferSize: 4096,
 		// Nodes are not browsers: refuse any request carrying an Origin.
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
@@ -290,11 +300,33 @@ func (h *Hub) Nodes() []NodeView {
 	h.cmu.Lock()
 	defer h.cmu.Unlock()
 	out := make([]NodeView, 0, len(h.st.Nodes))
+	h.umu.Lock()
+	for id, u := range h.updates {
+		if time.Since(u.Started) > 10*time.Minute {
+			delete(h.updates, id)
+		}
+	}
 	for _, n := range h.st.Nodes {
 		_, online := h.conns[n.ID]
-		out = append(out, NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), Online: online, LastSeen: n.LastSeen, Software: n.Software})
+		v := NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), Online: online, LastSeen: n.LastSeen, Software: n.Software}
+		if u := h.updates[n.ID]; u != nil {
+			if u.Err != "" {
+				if time.Since(u.Started) < 5*time.Minute {
+					v.UpdateError = u.Err
+				}
+			} else if time.Since(u.Started) < 2*time.Minute {
+				v.Updating = true
+			}
+		}
+		out = append(out, v)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	h.umu.Unlock()
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name == out[j].Name {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Name < out[j].Name
+	})
 	return out
 }
 
@@ -308,20 +340,48 @@ func (h *Hub) node(id string) (NodeRec, bool) {
 	return *n, true
 }
 
-// SetNodeAddress overrides the public address peers use for a node.
-func (h *Hub) SetNodeAddress(id, ip string) error {
-	if ip != "" && net.ParseIP(ip) == nil {
-		return fmt.Errorf("invalid IP address %q", ip)
-	}
+// UpdateNode changes a node's name and/or peer address atomically.
+func (h *Hub) UpdateNode(id string, name, ip *string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	n, ok := h.st.Nodes[id]
 	if !ok {
 		return fmt.Errorf("unknown node %q", id)
 	}
-	n.PublicIP = ip
+	var newName, newIP *string
+	if name != nil {
+		v := strings.TrimSpace(*name)
+		if v == "" || len(v) > 40 || strings.ContainsAny(v, "\r\n	") {
+			return errors.New("name must be 1-40 characters without line breaks")
+		}
+		for oid, other := range h.st.Nodes {
+			if oid != id && strings.EqualFold(other.Name, v) {
+				return fmt.Errorf("another server is already named %q", v)
+			}
+		}
+		newName = &v
+	}
+	if ip != nil {
+		v := strings.TrimSpace(*ip)
+		if v != "" && net.ParseIP(v) == nil {
+			return fmt.Errorf("invalid IP address %q", v)
+		}
+		newIP = &v
+	}
+	if newName != nil {
+		n.Name = *newName
+	}
+	if newIP != nil {
+		n.PublicIP = *newIP
+	}
 	return h.saveLocked()
 }
+
+// RenameNode changes the display name of an enrolled server.
+func (h *Hub) RenameNode(id, name string) error { return h.UpdateNode(id, &name, nil) }
+
+// SetNodeAddress overrides the public address peers use for a node.
+func (h *Hub) SetNodeAddress(id, ip string) error { return h.UpdateNode(id, nil, &ip) }
 
 // RemoveNode forgets a server. It refuses while pairs still use it.
 func (h *Hub) RemoveNode(id string) error {
@@ -469,7 +529,11 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 	if err != nil {
 		return control.Report{}, fmt.Errorf("send to node: %w", err)
 	}
-	tctx, cancel := context.WithTimeout(ctx, h.opt.OpTimeout)
+	limit := h.opt.OpTimeout
+	if action == control.ActUpdate && limit < 5*time.Minute {
+		limit = 5 * time.Minute // downloading a bundle before the detached installer starts
+	}
+	tctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	select {
 	case r := <-ch:
@@ -886,6 +950,7 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_ = h.saveLocked()
+		h.clearNodeUpdate(f.Node, f.Software)
 		h.mu.Unlock()
 		// Welcome before publishing the connection: once it is in h.conns, Call
 		// may write to it concurrently.
