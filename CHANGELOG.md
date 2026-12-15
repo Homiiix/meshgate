@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.7]
+
+### Hub server updates
+
+- Updating the hub's own server (which restarts the hub) no longer signs you out of the dashboard: sign-ins now survive hub restarts. Logging out and changing the password still end them.
+- The Update button now reports the outcome instead of spinning "Updating…" and going quiet: an installer failure shows its last output lines, a server that comes back on the same version says the hub's package is that version too, and no result within 3 minutes shows where to look (`journalctl -u 'meshgate-update-*'`).
+- Servers on 2.3.6 or older need one manual update to report installer failures; the other messages work for them already.
+
 ## [2.3.6]
 
 ### Hub tunnels
