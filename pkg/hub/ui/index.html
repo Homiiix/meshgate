@@ -376,7 +376,7 @@ $("theme").onclick=()=>{const r=document.documentElement,n=r.classList.contains(
 try{const t=localStorage.getItem("mg-theme");if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
 $("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");
-  if(j.install){$("joinHow").textContent="Run this one line on the new server as root (valid 1 hour, works once). It downloads MeshGate from this hub, so the server needs no internet access, only a route to the hub. It installs MeshGate and joins; the server then appears below.";
+  if(j.install){$("joinHow").textContent="Run this one line on the new server as root (valid 1 hour, works once). It installs this hub's MeshGate version from GitHub and joins; if GitHub is blocked on that server, it downloads MeshGate from this hub instead. The server then appears below.";
     $("joinCmd").textContent=j.install;$("joinCmd2").textContent=j.command;$("joinAlt").classList.remove("hide")}
   else{$("joinHow").textContent="1) Install MeshGate on the server. 2) Run this command there (valid 1 hour, works once):";$("joinCmd").textContent=j.command;$("joinAlt").classList.add("hide")}
   $("joinBox").classList.remove("hide")}catch(e){alert(e.message)}};

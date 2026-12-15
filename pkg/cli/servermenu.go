@@ -194,7 +194,7 @@ func updateScreen(joined, hub bool) {
 	fmt.Println()
 	if joined && !hub {
 		Info("Easiest: in the dashboard click  Add server  and run that line here.")
-		Info("It downloads the dashboard's version from the hub, so no internet is needed.")
+		Info("It installs the dashboard's version from GitHub, or from the hub if GitHub is blocked here.")
 		fmt.Println()
 		if !Confirm("Update from GitHub instead?", false) {
 			return

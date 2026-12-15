@@ -80,10 +80,11 @@ server:
 curl -fsSk --pinnedpubkey 'sha256//…' https://<dashboard-ip>:8443/install/<code> | sudo bash
 ```
 
-The server downloads MeshGate **from your dashboard** (no GitHub or other
-internet access needed), checks it, installs it and appears online. The line
-works once for 1 hour. Running a new line on a server that is already added
-updates it.
+The server installs your dashboard's MeshGate version **from GitHub**, checks
+it, installs it and appears online. If GitHub is blocked on that server, it
+downloads MeshGate from your dashboard instead, so it only needs a route to
+the dashboard. The line works once for 1 hour. Running a new line on a server
+that is already added updates it.
 
 ### 3. Create a tunnel
 

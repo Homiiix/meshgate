@@ -48,6 +48,13 @@ func (h *Hub) DropNodeForTest(id string) {
 	}
 }
 
+// SetGitHubBase points release downloads at a test server.
+func SetGitHubBase(u string) (restore func()) {
+	old := githubBase
+	githubBase = u
+	return func() { githubBase = old }
+}
+
 // DeployWithin exposes the budgeted deploy for tests.
 func (h *Hub) DeployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
 	return h.deployWithin(ctx, id, install, window)

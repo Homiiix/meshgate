@@ -245,7 +245,7 @@ func printJoin(tok, install string) {
 		return
 	}
 	if install != "" {
-		fmt.Printf("Run on the new server (valid 1 hour, single use). It installs MeshGate from this hub and joins it:\n\n  %s\n\n", install)
+		fmt.Printf("Run on the new server (valid 1 hour, single use). It installs MeshGate from GitHub (from this hub if GitHub is blocked there) and joins it:\n\n  %s\n\n", install)
 		fmt.Printf("If MeshGate is already installed there, this is enough:\n\n  meshgate node join '%s'\n\n", tok)
 		return
 	}
