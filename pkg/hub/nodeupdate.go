@@ -13,6 +13,10 @@ import (
 	"meshgate/pkg/control"
 )
 
+// updateResultWindow is how long after the installer starts the hub waits for
+// the node to reconnect on a new version before it reports no result.
+var updateResultWindow = 3 * time.Minute
+
 // StartNodeUpdate asks a node to update itself from the hub's offline bundle.
 // The node verifies the same pinned TLS certificate, downloads and verifies the
 // bundle, and starts the installer in a detached transient systemd unit so the
@@ -32,38 +36,76 @@ func (h *Hub) StartNodeUpdate(id string) error {
 		return fmt.Errorf("%s is offline; connect it before updating", n.Name)
 	}
 	h.umu.Lock()
-	if old := h.updates[id]; old != nil && old.Err == "" && time.Since(old.Started) < 2*time.Minute {
-		h.umu.Unlock()
-		return fmt.Errorf("%s is already updating", n.Name)
+	if old := h.updates[id]; old != nil {
+		if busy, _ := old.status(time.Now()); busy {
+			h.umu.Unlock()
+			return fmt.Errorf("%s is already updating", n.Name)
+		}
 	}
-	h.updates[id] = &nodeUpdate{Started: time.Now(), From: n.Software}
+	u := &nodeUpdate{Started: time.Now(), From: n.Software}
+	h.updates[id] = u
 	h.umu.Unlock()
 
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), updateCallLimit)
 		defer cancel()
-		if _, err := h.Call(ctx, id, "", control.ActUpdate, nil); err != nil {
-			msg := err.Error()
-			if strings.Contains(msg, "unsupported action") {
-				msg = "this server runs an older MeshGate; update it once manually, then future updates work from here"
-			}
-			h.umu.Lock()
-			if u := h.updates[id]; u != nil {
-				u.Err = msg
-				u.Started = time.Now()
-			}
-			h.umu.Unlock()
+		_, err := h.Call(ctx, id, "", control.ActUpdate, nil)
+		h.umu.Lock()
+		defer h.umu.Unlock()
+		if h.updates[id] != u {
+			return // finished already (the node came back on a new version)
 		}
+		// The installer restarts meshgate-node, which can drop the connection
+		// before the node answers: that is the update going ahead.
+		if err == nil || errors.Is(err, errConnLost) {
+			u.Launched = time.Now()
+			return
+		}
+		msg := err.Error()
+		if strings.Contains(msg, "unsupported action") {
+			msg = "this server runs an older MeshGate; update it once manually, then future updates work from here"
+		}
+		u.Err, u.Started = msg, time.Now()
 	}()
 	return nil
 }
 
-// clearNodeUpdate remembers that a node reported a new version.
+// updateCallLimit bounds the node's download, check and installer run.
+const updateCallLimit = 10 * time.Minute
+
+// status reports whether the update is still running, or the error to show.
+// Once the installer has started and no new version arrived within
+// updateResultWindow, it becomes an error. h.umu is held.
+func (u *nodeUpdate) status(now time.Time) (updating bool, errMsg string) {
+	if u.Err == "" && !u.Launched.IsZero() && now.Sub(u.Launched) >= updateResultWindow {
+		u.Err = fmt.Sprintf("no new version reported within %v of starting the installer; on the server run: journalctl -u 'meshgate-update-*'", updateResultWindow)
+		u.Started = now
+	}
+	if u.Err != "" {
+		if now.Sub(u.Started) < 5*time.Minute {
+			return false, u.Err
+		}
+		return false, ""
+	}
+	return true, ""
+}
+
+// clearNodeUpdate runs when a node connects: a new version ends the update;
+// the same version after the installer started means it changed nothing.
 func (h *Hub) clearNodeUpdate(id, software string) {
 	h.umu.Lock()
 	defer h.umu.Unlock()
-	if u := h.updates[id]; u != nil && software != "" && software != u.From {
+	u := h.updates[id]
+	if u == nil || software == "" {
+		return
+	}
+	if software != u.From {
 		delete(h.updates, id)
+		return
+	}
+	if u.Err == "" && !u.Launched.IsZero() {
+		u.Err = fmt.Sprintf("the server restarted but still runs %s: the hub's update package is that version too, or the installer failed (on the server run: journalctl -u 'meshgate-update-*'). Update the hub first to get a newer version.", software)
+		u.Started = time.Now()
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -86,6 +87,7 @@ func TestTunnelExecutorUpdateDownloadsPinnedBundleAndStartsDetachedInstaller(t *
 	dir := t.TempDir()
 	id := Identity{Node: "n1", Key: priv, Hub: "", CertSHA256: "", HubKey: pub}
 	var gotRunner string
+	var script []byte
 	var sawSig bool
 	var srv *httptest.Server
 	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +116,13 @@ func TestTunnelExecutorUpdateDownloadsPinnedBundleAndStartsDetachedInstaller(t *
 	t.Cleanup(func() { updateSystemdRun = orig })
 	updateSystemdRun = func(args ...string) ([]byte, error) {
 		gotRunner = args[len(args)-1]
-		return nil, nil
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(gotRunner), "meshgate-offline", "install.sh"))
+		if err != nil || string(b) != "#!/bin/sh\n" {
+			t.Errorf("install.sh missing: %q %v", b, err)
+		}
+		script, err = os.ReadFile(gotRunner)
+		go func() { _ = exec.Command("/bin/bash", gotRunner).Run() }()
+		return nil, err
 	}
 	// NewTLSServer uses its own self-signed certificate; the pinned client
 	// checks VerifyConnection against the pin rather than the system roots.
@@ -130,14 +138,64 @@ func TestTunnelExecutorUpdateDownloadsPinnedBundleAndStartsDetachedInstaller(t *
 	if gotRunner == "" {
 		t.Fatal("installer was not started")
 	}
-	if b, err := os.ReadFile(filepath.Join(filepath.Dir(gotRunner), "meshgate-offline", "install.sh")); err != nil || string(b) != "#!/bin/sh\n" {
-		t.Fatalf("install.sh missing: %q %v", b, err)
+	if !strings.Contains(string(script), "MESHGATE_NO_MENU=1") || !strings.Contains(string(script), `rm -rf -- "$D"`) {
+		t.Fatalf("runner script wrong: %q", script)
 	}
-	script, err := os.ReadFile(gotRunner)
-	if err != nil || !strings.Contains(string(script), "MESHGATE_NO_MENU=1") || !strings.Contains(string(script), "trap 'rm -rf") {
-		t.Fatalf("runner script wrong: %q %v", script, err)
+	if _, err := os.Stat(filepath.Dir(gotRunner)); !os.IsNotExist(err) {
+		t.Fatalf("runner left its bundle behind: %v", err)
 	}
-	_ = os.RemoveAll(filepath.Dir(gotRunner))
+}
+
+func TestTunnelExecutorUpdateReportsInstallerFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name, install string
+		wantErr       string
+	}{
+		{"ok", "#!/bin/sh\necho installed\n", ""},
+		{"fails", "#!/bin/sh\necho 'MESHGATE_FAILURE verify-assets 2.3.5 -' >&2\nexit 3\n", "MESHGATE_FAILURE verify-assets"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, srv := updateHub(t, map[string]string{
+				"meshgate-offline/install.sh": tc.install,
+				"meshgate-offline/SHA256SUMS": "x\n",
+			})
+			defer srv.Close()
+			orig := updateSystemdRun
+			t.Cleanup(func() { updateSystemdRun = orig })
+			// Run the generated runner for real, like the transient unit would.
+			updateSystemdRun = func(args ...string) ([]byte, error) {
+				go func() { _ = exec.Command("/bin/bash", args[len(args)-1]).Run() }()
+				return nil, nil
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			err := (&TunnelExecutor{StoreDir: dir}).Update(ctx)
+			if tc.wantErr == "" && err != nil {
+				t.Fatalf("successful install reported: %v", err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr) || !strings.Contains(err.Error(), "exit 3")) {
+				t.Fatalf("failed install not reported with its output: %v", err)
+			}
+		})
+	}
+}
+
+// updateHub serves bundle files as the hub's update bundle to a joined store.
+func updateHub(t *testing.T, files map[string]string) (string, *httptest.Server) {
+	t.Helper()
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	bundle := bundleTar(t, files)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/gzip")
+		_, _ = w.Write(bundle)
+	}))
+	sum := sha256.Sum256(srv.Certificate().Raw)
+	dir := t.TempDir()
+	id := Identity{Node: "n1", Key: priv, Hub: "wss://" + strings.TrimPrefix(srv.URL, "https://") + "/v1/node", CertSHA256: hex.EncodeToString(sum[:]), HubKey: pub}
+	if err := saveIdentity(dir, id); err != nil {
+		t.Fatal(err)
+	}
+	return dir, srv
 }
 
 func TestTunnelExecutorUpdateRefusesWrongHubCertificate(t *testing.T) {

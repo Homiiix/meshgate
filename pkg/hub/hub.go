@@ -41,6 +41,9 @@ const (
 
 var ErrOffline = errors.New("node is offline")
 
+// errConnLost: the node's connection closed while an operation was pending.
+var errConnLost = errors.New("connection to node lost before it answered")
+
 type Options struct {
 	Dir        string // state directory (hub.json, 0600)
 	CertSHA256 string // hex SHA-256 of the TLS leaf certificate nodes must pin
@@ -84,9 +87,10 @@ type NodeView struct {
 }
 
 type nodeUpdate struct {
-	Started time.Time
-	From    string
-	Err     string
+	Started  time.Time // button pressed; once Err is set, when it was set
+	From     string    // version the node ran before
+	Err      string
+	Launched time.Time // installer started (the node answered or dropped while restarting)
 }
 
 // PairSpec is what the owner asks for: one tunnel between two servers.
@@ -130,6 +134,9 @@ type state struct {
 	Owner      *ownerRec             `json:"owner,omitempty"`
 	LastTrials map[string]*TrialView `json:"last_trials,omitempty"` // key: iran|kharej node ids
 	Groups     map[string]*Group     `json:"groups,omitempty"`
+	// Dashboard sign-ins survive hub restarts (an update restarts the hub).
+	Sessions   map[string]time.Time `json:"sessions,omitempty"`    // key: hex sha256(cookie) -> expiry
+	SessionKey []byte               `json:"session_key,omitempty"` // CSRF token MAC key
 }
 
 type conn struct {
@@ -161,12 +168,10 @@ type Hub struct {
 	pairMu      sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
 	nodeMu      sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
 	upgrade     websocket.Upgrader
-	smu         sync.Mutex           // guards sessions
-	sessions    map[string]time.Time // dashboard session token -> expiry (memory only)
-	handlers    sync.WaitGroup       // live node connection handlers
-	closing     bool                 // set by Close (guarded by cmu)
-	tmu         sync.Mutex           // guards job
-	trialRun    sync.Mutex           // held while any trial (dashboard or CLI) runs
+	handlers    sync.WaitGroup // live node connection handlers
+	closing     bool           // set by Close (guarded by cmu)
+	tmu         sync.Mutex     // guards job
+	trialRun    sync.Mutex     // held while any trial (dashboard or CLI) runs
 	trialWG     sync.WaitGroup
 	trialShut   bool            // set by Close under tmu: no new trials
 	trialStop   context.Context // canceled by Close: ends every running trial
@@ -218,6 +223,12 @@ func New(opt Options) (*Hub, error) {
 		}
 	}
 	h.key = ed25519.NewKeyFromSeed(h.st.HubKeySeed)
+	if len(h.st.SessionKey) != 32 {
+		h.st.SessionKey = make([]byte, 32)
+		if _, err := rand.Read(h.st.SessionKey); err != nil {
+			return nil, err
+		}
+	}
 	// A restarted hub knows no in-flight deploys: they did not finish.
 	for _, p := range h.st.Pairs {
 		if p.State == StateDeploying {
@@ -301,8 +312,9 @@ func (h *Hub) Nodes() []NodeView {
 	defer h.cmu.Unlock()
 	out := make([]NodeView, 0, len(h.st.Nodes))
 	h.umu.Lock()
+	now := time.Now()
 	for id, u := range h.updates {
-		if time.Since(u.Started) > 10*time.Minute {
+		if now.Sub(u.Started) > updateCallLimit+updateResultWindow+5*time.Minute {
 			delete(h.updates, id)
 		}
 	}
@@ -310,13 +322,7 @@ func (h *Hub) Nodes() []NodeView {
 		_, online := h.conns[n.ID]
 		v := NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), Online: online, LastSeen: n.LastSeen, Software: n.Software}
 		if u := h.updates[n.ID]; u != nil {
-			if u.Err != "" {
-				if time.Since(u.Started) < 5*time.Minute {
-					v.UpdateError = u.Err
-				}
-			} else if time.Since(u.Started) < 2*time.Minute {
-				v.Updating = true
-			}
+			v.Updating, v.UpdateError = u.status(now)
 		}
 		out = append(out, v)
 	}
@@ -530,8 +536,8 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 		return control.Report{}, fmt.Errorf("send to node: %w", err)
 	}
 	limit := h.opt.OpTimeout
-	if action == control.ActUpdate && limit < 5*time.Minute {
-		limit = 5 * time.Minute // downloading a bundle before the detached installer starts
+	if action == control.ActUpdate && limit < updateCallLimit {
+		limit = updateCallLimit // download, check and installer run before the node answers
 	}
 	tctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -542,7 +548,7 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 		}
 		return r, nil
 	case <-c.done:
-		return control.Report{}, fmt.Errorf("%s: connection to node lost before it answered", action)
+		return control.Report{}, fmt.Errorf("%s: %w", action, errConnLost)
 	case <-tctx.Done():
 		return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, tctx.Err())
 	}

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -34,7 +35,9 @@ var updateSystemdRun = func(args ...string) ([]byte, error) {
 // signed fetch proof, verifies every archive entry stays under
 // meshgate-offline/, extracts it to a private temp dir, and starts the
 // installer in a transient systemd unit outside meshgate-node's cgroup so the
-// node restart does not kill the update. It returns once the installer starts.
+// node restart does not kill the update. It returns when the installer ends
+// (normally the installer's restart of meshgate-node ends this process
+// first) and reports an installer failure with its last output lines.
 func (e *TunnelExecutor) Update(ctx context.Context) error {
 	id, err := LoadIdentity(e.StoreDir)
 	if err != nil {
@@ -44,9 +47,9 @@ func (e *TunnelExecutor) Update(ctx context.Context) error {
 	if err != nil || u.Host == "" {
 		return fmt.Errorf("invalid hub address %q", id.Hub)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	dctx, cancel := context.WithTimeout(ctx, 5*time.Minute) // download and unpack
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+u.Host+"/v1/node/update-bundle", nil)
+	req, err := http.NewRequestWithContext(dctx, http.MethodGet, "https://"+u.Host+"/v1/node/update-bundle", nil)
 	if err != nil {
 		return err
 	}
@@ -84,8 +87,14 @@ func (e *TunnelExecutor) Update(ctx context.Context) error {
 		return errors.New("update bundle has no SHA256SUMS")
 	}
 	qdir := shellQuote(dir)
-	script := "#!/usr/bin/env bash\nset -e\nD=" + qdir + "\ntrap 'rm -rf -- \"$D\"' EXIT\n" +
-		"MESHGATE_NO_MENU=1 bash \"$D/meshgate-offline/install.sh\" </dev/null\n"
+	result := filepath.Join(e.StoreDir, "update.result")
+	logPath := filepath.Join(e.StoreDir, "update.log")
+	_ = os.Remove(result)
+	// The result is written after cleanup, so seeing it means the run is over.
+	// Output also goes to the journal of the transient unit (tee).
+	script := "#!/usr/bin/env bash\nset -o pipefail\nD=" + qdir + "\nR=" + shellQuote(result) + "\nL=" + shellQuote(logPath) + "\n" +
+		"trap 'rc=$?; rm -rf -- \"$D\"; echo \"$rc\" > \"$R.tmp\" && mv -f \"$R.tmp\" \"$R\"' EXIT\n" +
+		"MESHGATE_NO_MENU=1 bash \"$D/meshgate-offline/install.sh\" </dev/null 2>&1 | tee \"$L\"\n"
 	runner := filepath.Join(dir, "run.sh")
 	if err := os.WriteFile(runner, []byte(script), 0o755); err != nil {
 		return err
@@ -100,7 +109,58 @@ func (e *TunnelExecutor) Update(ctx context.Context) error {
 		return fmt.Errorf("start updater (systemd-run): %s", msg)
 	}
 	ok = true // the updater unit owns and removes dir now
-	return nil
+	// Wait for the installer. On success it restarts meshgate-node, which
+	// ends this process (the hub then sees the new version); a failure is
+	// reported to the hub with the installer's last lines.
+	return waitUpdateResult(ctx, result, logPath, unit)
+}
+
+// updateWaitLimit bounds how long the node waits for the installer.
+var updateWaitLimit = 4 * time.Minute
+
+func waitUpdateResult(ctx context.Context, result, logPath, unit string) error {
+	ctx, cancel := context.WithTimeout(ctx, updateWaitLimit)
+	defer cancel()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if b, err := os.ReadFile(result); err == nil {
+			rc := strings.TrimSpace(string(b))
+			if rc == "0" {
+				return nil
+			}
+			return fmt.Errorf("installer failed (exit %s): %s", rc, installerTail(logPath))
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("installer still running after %v; on this server run: journalctl -u %s", updateWaitLimit, unit)
+		case <-tick.C:
+		}
+	}
+}
+
+var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+
+// installerTail returns the installer's last few output lines, without colors.
+func installerTail(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "no installer output"
+	}
+	var lines []string
+	for _, l := range strings.Split(ansiRe.ReplaceAllString(string(b), ""), "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > 6 {
+		lines = lines[len(lines)-6:]
+	}
+	s := strings.Join(lines, " | ")
+	if len(s) > 800 {
+		s = "…" + s[len(s)-800:]
+	}
+	return s
 }
 
 func shellQuote(s string) string {

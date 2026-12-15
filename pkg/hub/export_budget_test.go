@@ -21,6 +21,14 @@ func SetRollbackBudget(d time.Duration) (restore func()) {
 	return func() { rollbackBudget = old }
 }
 
+// SetUpdateResultWindow shortens how long the hub waits for an updated node
+// to come back on a new version.
+func SetUpdateResultWindow(d time.Duration) (restore func()) {
+	old := updateResultWindow
+	updateResultWindow = d
+	return func() { updateResultWindow = old }
+}
+
 // DeployWithin exposes the budgeted deploy for tests.
 func (h *Hub) DeployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
 	return h.deployWithin(ctx, id, install, window)

@@ -58,8 +58,7 @@ const sessionTTL = 12 * time.Hour
 
 // Handler serves /v1/node for nodes and the owner UI/API on everything else.
 func (h *Hub) Handler() http.Handler {
-	w := &web{h: h, sessionKey: make([]byte, 32), bg: context.Background()}
-	_, _ = rand.Read(w.sessionKey)
+	w := &web{h: h, sessionKey: h.sessionKey(), bg: context.Background()}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/node", h.serveNode)
 	mux.HandleFunc("GET /v1/node/update-bundle", h.serveUpdateBundle)
@@ -125,7 +124,8 @@ func (s *web) mac(parts ...string) string {
 }
 
 // session returns the caller's live session token. Sessions are server-side
-// (Hub.sessions), so logout and password changes revoke them immediately.
+// (state.Sessions, persisted), so logout and password changes revoke them
+// immediately and a hub restart keeps them.
 func (s *web) session(r *http.Request) (string, bool) {
 	c, err := r.Cookie("mg_session")
 	if err != nil || len(c.Value) != 43 {
@@ -225,38 +225,54 @@ func (h *Hub) newSession() string {
 	_, _ = rand.Read(b)
 	tok := base64.RawURLEncoding.EncodeToString(b)
 	now := time.Now()
-	h.smu.Lock()
-	defer h.smu.Unlock()
-	if h.sessions == nil {
-		h.sessions = map[string]time.Time{}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.st.Sessions == nil {
+		h.st.Sessions = map[string]time.Time{}
 	}
-	for k, exp := range h.sessions {
+	for k, exp := range h.st.Sessions {
 		if now.After(exp) {
-			delete(h.sessions, k)
+			delete(h.st.Sessions, k)
 		}
 	}
-	h.sessions[tok] = now.Add(sessionTTL)
+	h.st.Sessions[sessionID(tok)] = now.Add(sessionTTL)
+	_ = h.saveLocked() // on failure the session still works until the hub restarts
 	return tok
 }
 
+// sessionID is how a session is stored: the state file never holds a usable
+// cookie.
+func sessionID(tok string) string {
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:])
+}
+
 func (h *Hub) sessionValid(tok string) bool {
-	h.smu.Lock()
-	defer h.smu.Unlock()
-	exp, ok := h.sessions[tok]
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	exp, ok := h.st.Sessions[sessionID(tok)]
 	return ok && time.Now().Before(exp)
 }
 
 func (h *Hub) endSession(tok string) {
-	h.smu.Lock()
-	delete(h.sessions, tok)
-	h.smu.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.st.Sessions, sessionID(tok))
+	_ = h.saveLocked()
 }
 
 // endAllSessions signs every browser out (used when the password changes).
+// h.mu is held; the caller saves.
 func (h *Hub) endAllSessions() {
-	h.smu.Lock()
-	h.sessions = nil
-	h.smu.Unlock()
+	h.st.Sessions = nil
+}
+
+// sessionKey is the CSRF MAC key, kept in the state so tokens stay valid
+// across restarts.
+func (h *Hub) sessionKey() []byte {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]byte(nil), h.st.SessionKey...)
 }
 
 type methodView struct {
