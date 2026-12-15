@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.3.4]
+
+### Hub servers
+
+- Servers can be renamed directly from the dashboard.
+- Each connected server has an Update button that updates MeshGate on it from the hub's offline bundle.
+- Connection status is shown as Connected or Disconnected with last-seen time.
+- Nodes on this version or newer can update from the hub; older nodes need one manual update first.
+
 ## [2.3.3]
 
 ### Kernel tunnels
