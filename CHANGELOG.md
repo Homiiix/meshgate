@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.6]
+
+### Hub tunnels
+
+- Deploying a tunnel now retries automatically when a server rejects the chosen 10.77 subnet, rolling back and trying the next free index on both servers.
+- Fixes subnet collisions when one or both servers run older MeshGate versions without subnet reporting.
+
 ## [2.3.5]
 
 ### Hub tunnels
