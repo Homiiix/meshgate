@@ -95,6 +95,7 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
 <section data-page="tunnels" class="card hide">
   <h2>Tunnels<span class="sp"></span><button id="newT">+ New tunnel</button></h2>
   <div id="form" class="hide" style="margin-bottom:12px">
+    <h3 id="fTitle" style="margin:0 0 8px;font-size:15px">New tunnel</h3>
     <div class="grid">
       <label>Name<input id="fName" placeholder="web" maxlength="15"></label>
       <label>Iran server<select id="fIran"></select></label>
@@ -105,6 +106,7 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
       <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
     </div>
     <div id="fHint" class="small mut" style="margin-bottom:8px"></div>
+    <div id="fEditNote" class="small hide" style="margin-bottom:8px;color:var(--warn)">Saving rebuilds this tunnel: it is removed from its current servers and created again with the new settings (new keys). Traffic stops for a few seconds.</div>
     <div class="row"><button id="create">Create, deploy &amp; test</button><button class="g" id="cancel">Cancel</button></div>
     <div id="formErr" class="err"></div>
   </div>
@@ -169,7 +171,7 @@ function render(){
    <td data-l="Backup">${(m.backups||[]).length?`<select data-backup="${esc(p.id)}" ${busy?"disabled":""} style="max-width:130px">${bopts}</select>`:'<span class="mut small">n/a</span>'}</td>
    <td data-l="State"><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.hint||p.last_error)}</div>${p.hint_action?`<div class="small mut">→ ${esc(p.hint_action)}</div>`:""}`:""}</td><td data-l="Latency">${testCell(p)}</td>
    <td><div class="row"><button class="g s" ${busy||p.testing?"disabled":""} data-act="test" data-id="${esc(p.id)}">${p.testing?"Testing…":"Test"}</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
-   <button class="g s" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r s" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
+   <button class="g s" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="g s" ${busy?"disabled":""} data-edit="${esc(p.id)}">Edit</button><button class="r s" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
    ||`<tr><td colspan=7 class="mut">No tunnels yet. Run a test on the Testing page, or click “New tunnel”.</td></tr>`;
   renderTesting();renderGroups();noticeChanges();
 }
@@ -255,8 +257,14 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>setTab(b.datase
 $("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");$("joinCmd").textContent=j.command;$("joinBox").classList.remove("hide")}catch(e){alert(e.message)}};
 $("copyJoin").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("joinCmd").textContent);
 $("closeJoin").onclick=()=>{$("joinBox").classList.add("hide");$("joinCmd").textContent=""};
-$("newT").onclick=()=>{fillForm();$("form").classList.remove("hide");$("fName").focus()};
-$("cancel").onclick=()=>$("form").classList.add("hide");
+let fEdit="";
+function openForm(p){fEdit=p?p.id:"";fillForm();$("formErr").textContent="";
+  $("fTitle").textContent=p?`Edit tunnel “${p.name}”`:"New tunnel";$("create").textContent=p?"Save & rebuild":"Create, deploy & test";$("fEditNote").classList.toggle("hide",!p);
+  if(p){$("fName").value=p.name;$("fIran").value=p.iran;$("fKharej").value=p.kharej;$("fMethod").value=p.method;fillBackup(p.backup_method||"");
+    $("fPorts").value=(p.ports||[]).join(", ");$("fProfile").value=p.profile||"auto"}else{$("fName").value="";$("fPorts").value="";$("fProfile").value="auto"}
+  $("form").classList.remove("hide");$("form").scrollIntoView({block:"nearest"});$("fName").focus()}
+$("newT").onclick=()=>openForm(null);
+$("cancel").onclick=()=>{$("form").classList.add("hide");fEdit=""};
 $("newG").onclick=()=>openGroupForm(null);
 $("gCancel").onclick=()=>$("gForm").classList.add("hide");
 $("gIran").onchange=()=>fillGroupMembers([]);
@@ -270,11 +278,16 @@ $("tStart").onclick=async()=>{$("tErr").textContent="";const port=$("tPort").val
   try{await api("POST","/api/trial",{iran:$("tIran").value,kharej:$("tKharej").value,scope:$("tScope").value,ports:port?[port]:[]});load()}catch(e){$("tErr").textContent=e.message}};
 $("tStop").onclick=async()=>{await api("POST","/api/trial/stop").catch(e=>alert(e.message));load()};
 $("create").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts").value.split(/[\s,]+/).filter(Boolean);
-  try{await api("POST","/api/pairs",{name:$("fName").value,iran:$("fIran").value,kharej:$("fKharej").value,method:$("fMethod").value,backup_method:$("fBackup").value,ports,profile:$("fProfile").value});
-  $("form").classList.add("hide");load()}catch(e){$("formErr").textContent=e.message}};
+  const body={name:$("fName").value,iran:$("fIran").value,kharej:$("fKharej").value,method:$("fMethod").value,backup_method:$("fBackup").value,ports,profile:$("fProfile").value};
+  if(body.iran===body.kharej){$("formErr").textContent="Choose two different servers.";return}
+  try{if(fEdit){const old=S.pairs.find(p=>p.id===fEdit);if(old&&!confirm(`Rebuild “${old.name}” with the new settings? Traffic stops for a few seconds.`))return;
+      await api("PUT",`/api/pairs/${fEdit}`,body);toast(`<b>${esc(body.name)}</b>: rebuilding with the new settings…`)}
+    else await api("POST","/api/pairs",body);
+  $("form").classList.add("hide");fEdit="";load()}catch(e){$("formErr").textContent=e.message}};
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
-  try{if(b.dataset.use){const t=currentTrial();setTab("tunnels");fillForm();$("form").classList.remove("hide");
+  try{if(b.dataset.use){const t=currentTrial();setTab("tunnels");openForm(null);
       if(t){$("fIran").value=t.iran;$("fKharej").value=t.kharej}$("fMethod").value=b.dataset.use;fillBackup(b.dataset.usebackup||"");$("fName").focus();return}
+  if(b.dataset.edit){openForm(S.pairs.find(p=>p.id===b.dataset.edit));return}
   if(b.dataset.goto){setTab(b.dataset.goto);b.closest(".toast")&&b.closest(".toast").remove();return}
   if(b.dataset.act){if(b.dataset.act==="test"){watchTests.add(b.dataset.id);b.disabled=true;b.textContent="Testing…"}
     await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);setTimeout(load,400)}

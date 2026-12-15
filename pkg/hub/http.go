@@ -108,6 +108,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("POST /api/pairs/{id}/{action}", w.auth(w.pairAction))
 	mux.HandleFunc("DELETE /api/pairs/{id}", w.auth(w.deletePair))
 	mux.HandleFunc("PUT /api/pairs/{id}/backup", w.auth(w.setBackup))
+	mux.HandleFunc("PUT /api/pairs/{id}", w.auth(w.editPair))
 	mux.HandleFunc("POST /api/trial", w.auth(w.startTrial))
 	mux.HandleFunc("POST /api/trial/stop", w.auth(w.stopTrial))
 	mux.HandleFunc("POST /api/groups", w.auth(w.putGroup))
@@ -408,6 +409,29 @@ func (s *web) createPair(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.background(func(ctx context.Context) { _, _ = s.h.Deploy(ctx, p.ID) })
+	writeJSON(w, http.StatusAccepted, p)
+}
+
+// editPair changes a pair's settings, then rebuilds it in the background
+// (old tunnels removed where they run, new ones deployed).
+func (s *web) editPair(w http.ResponseWriter, r *http.Request) {
+	var spec PairSpec
+	if err := decode(r, &spec); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	id := r.PathValue("id")
+	check := spec
+	p, err := s.h.checkEdit(id, &check)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if sameSpec(p.PairSpec, check) {
+		writeJSON(w, http.StatusOK, p)
+		return
+	}
+	s.background(func(ctx context.Context) { _, _ = s.h.EditPair(ctx, id, spec) })
 	writeJSON(w, http.StatusAccepted, p)
 }
 
