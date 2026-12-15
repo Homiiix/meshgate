@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.10]
+
+### Add server
+
+- The **Add server** line now installs MeshGate from GitHub instead of downloading it from the hub. It installs the hub's own version (so servers match the dashboard) and checks the installer against the release's SHA256SUMS.
+- If GitHub is blocked on the new server (or the release download fails before anything is installed), it falls back to the hub's copy as before, so servers that can only reach the hub still work. A hub running an unpublished build (`-rc`) hands out its own copy.
+- An install that fails after it started changing the server stops with the error instead of installing the hub's copy on top.
+
 ## [2.3.9]
 
 ### Trials
