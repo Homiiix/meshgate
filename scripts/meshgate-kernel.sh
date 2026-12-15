@@ -349,9 +349,17 @@ cmd_up() {
     local fou
     case "${KIND}" in
         6to4|6to4-gre)
-            fou="$(fou_args 41)"
-            # shellcheck disable=SC2086
-            ip link add name "${DEV}-6" type sit local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            if [[ "${GRE_KEY:-0}" -gt 0 ]]; then
+                # Another keyless SIT already joins these servers: use a keyed
+                # GRE carrier, which carries the IPv6 carrier just as well.
+                fou="$(fou_args 47)"
+                # shellcheck disable=SC2086
+                ip link add name "${DEV}-6" type gre local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 key "${GRE_KEY}" ${fou}
+            else
+                fou="$(fou_args 41)"
+                # shellcheck disable=SC2086
+                ip link add name "${DEV}-6" type sit local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            fi
             ip link set "${DEV}-6" mtu $(( MTU + 40 )) up
             ip -6 addr add "${CARRIER_LOCAL6}/64" dev "${DEV}-6"
             if [[ "${KIND}" == "6to4" ]]; then
@@ -362,15 +370,29 @@ cmd_up() {
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;
         sit)
-            fou="$(fou_args 41)"
-            # shellcheck disable=SC2086
-            ip link add name "${DEV}" type sit local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            if [[ "${GRE_KEY:-0}" -gt 0 ]]; then
+                fou="$(fou_args 47)"
+                # shellcheck disable=SC2086
+                ip link add name "${DEV}" type gre local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 key "${GRE_KEY}" ${fou}
+            else
+                fou="$(fou_args 41)"
+                # shellcheck disable=SC2086
+                ip link add name "${DEV}" type sit local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            fi
             tune_dev "${DEV}"; ip -6 addr add "${CARRIER_LOCAL6}/64" dev "${DEV}"
             ;;
         ipip|gue-ipip)
-            if [[ "${KIND}" == "gue-ipip" ]]; then fou="$(fou_args gue)"; else fou="$(fou_args 4)"; fi
-            # shellcheck disable=SC2086
-            ip link add name "${DEV}" type ipip local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            if [[ "${GRE_KEY:-0}" -gt 0 ]]; then
+                # Keyless IPIP is taken on this server pair; fall back to a
+                # keyed GRE carrier, preserving GUE/FOU UDP encapsulation when used.
+                if [[ "${KIND}" == "gue-ipip" ]]; then fou="$(fou_args gue)"; else fou="$(fou_args 47)"; fi
+                # shellcheck disable=SC2086
+                ip link add name "${DEV}" type gre local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 key "${GRE_KEY}" ${fou}
+            else
+                if [[ "${KIND}" == "gue-ipip" ]]; then fou="$(fou_args gue)"; else fou="$(fou_args 4)"; fi
+                # shellcheck disable=SC2086
+                ip link add name "${DEV}" type ipip local "${LOCAL_IP}" remote "${REMOTE_IP}" ttl 255 ${fou}
+            fi
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;
         gre|xgre|fou-gre|ecmp-lanes|xfrm-ipsec) gre_up gre ;;
@@ -396,11 +418,19 @@ cmd_up() {
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;
         ipip6)
-            ip -6 tunnel add "${DEV}" mode ipip6 local "${LOCAL_IP}" remote "${REMOTE_IP}" encaplimit none
+            if [[ "${GRE_KEY:-0}" -gt 0 ]]; then
+                ip link add name "${DEV}" type ip6gre local "${LOCAL_IP}" remote "${REMOTE_IP}" key "${GRE_KEY}"
+            else
+                ip -6 tunnel add "${DEV}" mode ipip6 local "${LOCAL_IP}" remote "${REMOTE_IP}" encaplimit none
+            fi
             tune_dev "${DEV}"; addr4 "${DEV}"
             ;;
         ip6ip6)
-            ip -6 tunnel add "${DEV}" mode ip6ip6 local "${LOCAL_IP}" remote "${REMOTE_IP}" encaplimit none
+            if [[ "${GRE_KEY:-0}" -gt 0 ]]; then
+                ip link add name "${DEV}" type ip6gre local "${LOCAL_IP}" remote "${REMOTE_IP}" key "${GRE_KEY}"
+            else
+                ip -6 tunnel add "${DEV}" mode ip6ip6 local "${LOCAL_IP}" remote "${REMOTE_IP}" encaplimit none
+            fi
             tune_dev "${DEV}"; ip -6 addr add "${CARRIER_LOCAL6}/64" dev "${DEV}"
             ;;
         vxlan)

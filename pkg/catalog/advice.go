@@ -119,7 +119,7 @@ func ExplainFailure(method, err string) (reason, action string) {
 	case strings.Contains(low, "cannot be verified"):
 		return "The forwarded target port is used by your own service, so MeshGate could not check the far end", "Test with a free target port, or check your service through the tunnel yourself"
 	case strings.Contains(low, "file exists"):
-		return "A tunnel of the same kind already runs between these two servers (for example your own GRE tunnel), and the kernel allows only one", "Not a network problem: this method works if the existing tunnel is stopped; or test it on another server pair"
+		return "Another tunnel of the same kind already runs between these two servers (for example your own GRE, SIT or IPIP tunnel), and no keyed alternative was chosen", "Redeploy the tunnel on the updated version so MeshGate keys it automatically, or stop the conflicting tunnel"
 	case strings.Contains(low, "iptables is required"):
 		return "iptables is missing on a server", "Install it: apt-get update && apt-get install -y iptables"
 	case strings.Contains(low, "carries only ipv6"):

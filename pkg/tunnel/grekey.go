@@ -8,15 +8,18 @@ import (
 	"meshgate/pkg/catalog"
 )
 
-// Linux allows one keyless GRE device of a kind per (local, remote) address
-// pair: a second one fails with "RTNETLINK answers: File exists". Plain GRE is
-// keyless by default (MikroTik and other routers expect that), so a new GRE
-// tunnel between two servers that already have one - the owner's own tunnel or
-// an older MeshGate tunnel - gets a key instead. The choice travels in the
-// setup link (GREKeyed) and both ends derive the same key from the index.
+// Linux allows only one keyless device of some kinds per (local, remote)
+// address pair: a second one fails with "RTNETLINK answers: File exists".
+// Plain GRE is keyless by default (MikroTik and other routers expect that), so
+// a new GRE tunnel between two servers that already have one - the owner's own
+// tunnel or an older MeshGate tunnel - gets a key instead. IPIP and SIT have no
+// key field at all, so a colliding tunnel in those families uses a keyed GRE
+// outer carrier instead (it can carry IPv4 or IPv6 payloads equally well).
+// The choice travels in the setup link (GREKeyed) and both ends derive the same
+// key from the index.
 
 // keyableGREKind returns the kernel link kind of a method whose main device is
-// a single keyless GRE, or "" when the method needs no key decision.
+// a single GRE link that can carry a key directly, or "" otherwise.
 func keyableGREKind(method string) string {
 	switch method {
 	case "gre", "fou-gre":
@@ -31,14 +34,36 @@ func keyableGREKind(method string) string {
 	return ""
 }
 
-// methodGREKind is the kernel kind of every method that brings up a GRE
-// device between the tunnel's public addresses (keyed or not).
-func methodGREKind(method string) string {
+// keyedGRECarrier reports methods whose IPv4 underlay device (SIT or IPIP) has
+// no key field; when it would collide they switch to a keyed GRE carrier
+// instead of failing.
+func keyedGRECarrier(method string) bool {
+	switch method {
+	case "sit", "6to4", "6to4-gre", "ipip", "gue-ipip", "ipip6", "ip6ip6":
+		return true
+	}
+	return false
+}
+
+// outerTunnelKind is the kernel kind of the tunnel's raw IPv4 underlay device.
+// Methods sharing a kind with the same local/remote addresses collide unless
+// the new one is keyed (or switched to a keyed GRE carrier).
+func outerTunnelKind(method string) string {
 	switch method {
 	case "xgre", "ecmp-lanes", "xfrm-ipsec":
 		return "gre"
+	case "sit", "6to4", "6to4-gre":
+		return "sit"
+	case "ipip", "gue-ipip":
+		return "ipip"
+	case "ipip6", "ip6ip6":
+		return "ip6tnl"
 	}
 	return keyableGREKind(method)
+}
+
+func canKeyOuter(method string) bool {
+	return keyableGREKind(method) != "" || keyedGRECarrier(method)
 }
 
 // greLink is one GRE-family device on this host.
@@ -82,8 +107,8 @@ func sameIP(a, b string) bool {
 	return x != nil && y != nil && x.Equal(y)
 }
 
-// keylessGREBetween names another keyless GRE device of kind between local and
-// remote: a host device (not one of this tunnel's own) or another tunnel in
+// keylessGREBetween names another keyless underlay device of kind between local
+// and remote: a host device (not one of this tunnel's own) or another tunnel in
 // the store. "" when there is none.
 func keylessGREBetween(name, kind, local, remote string, others []catalog.TunnelConfig) string {
 	for _, l := range hostGRELinks(kind) {
@@ -92,7 +117,7 @@ func keylessGREBetween(name, kind, local, remote string, others []catalog.Tunnel
 		}
 	}
 	for _, o := range others {
-		if o.Name != name && o.GREKey == 0 && methodGREKind(o.Method) == kind && sameIP(o.LocalIP, local) && sameIP(o.RemoteIP, remote) {
+		if o.Name != name && o.GREKey == 0 && outerTunnelKind(o.Method) == kind && sameIP(o.LocalIP, local) && sameIP(o.RemoteIP, remote) {
 			return "tunnel " + o.Name
 		}
 	}
@@ -101,10 +126,11 @@ func keylessGREBetween(name, kind, local, remote string, others []catalog.Tunnel
 
 // decideGREKey is called once, when a new tunnel is created on this server.
 // A plain GRE that would collide with another keyless GRE between the same
-// two servers is keyed; xfrm-ipsec is refused, because its policy selects all
+// two servers is keyed; SIT/IPIP/IP6TNL families without a key field switch to
+// a keyed GRE carrier; xfrm-ipsec is refused, because its policy selects all
 // GRE between the two addresses and would also capture the other tunnel.
 func decideGREKey(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
-	kind := methodGREKind(tc.Method)
+	kind := outerTunnelKind(tc.Method)
 	if kind == "" || tc.GREKey != 0 {
 		return nil
 	}
@@ -115,7 +141,7 @@ func decideGREKey(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error
 	if tc.Method == "xfrm-ipsec" {
 		return fmt.Errorf("another GRE (%s) already joins these two servers; xfrm-ipsec would also encrypt its traffic and remove it with this tunnel. Use wireguard or vti instead", other)
 	}
-	if keyableGREKind(tc.Method) == "" {
+	if !canKeyOuter(tc.Method) {
 		return nil
 	}
 	tc.GREKeyed = true

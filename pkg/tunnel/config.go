@@ -371,11 +371,13 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	} else {
 		tc.Lanes = 1
 	}
+	// A tunnel whose normal encapsulation has no key field uses a keyed GRE
+	// carrier when another tunnel already owns the keyless device.
 	tc.GREKey = 0
 	if tc.Lanes > 1 || m.Name == "xgre" || m.Name == "xgre-ip" {
 		tc.GREKey = uint32(tc.Index) * 16
 	}
-	if tc.GREKeyed && keyableGREKind(m.Name) != "" {
+	if tc.GREKeyed && canKeyOuter(m.Name) {
 		tc.GREKey = greKeyFor(tc.Index)
 	} else {
 		tc.GREKeyed = false
