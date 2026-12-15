@@ -31,6 +31,13 @@ func (e *TunnelExecutor) PutGroup(g catalog.Group) (catalog.Group, error) {
 		return g, err
 	}
 	if _, exists := st.FindGroup(g.Name); exists {
+		// Validate the replacement first: a refused edit (typo, missing
+		// member, taken port) must leave the working group running.
+		check := g
+		check.Members = append([]catalog.GroupMember(nil), g.Members...)
+		if err := catalog.NormalizeGroup(&check, st.Tunnels, st.Groups); err != nil {
+			return g, fmt.Errorf("group %q kept unchanged: %w", g.Name, err)
+		}
 		if err := tunnel.RemoveGroup(st, g.Name); err != nil {
 			return g, fmt.Errorf("replace group %q: %w", g.Name, err)
 		}

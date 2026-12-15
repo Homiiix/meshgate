@@ -668,6 +668,8 @@ var rollbackBudget = 60 * time.Second
 // kharejTunnelName is the name the Kharej node gives a tunnel it imports from
 // a link carrying iranName (tunnel.Import mirrors an "ir-" prefix to "kh-").
 // Used when an import's result is unknown and the hub must remove it by name.
+// It is a best guess: Import also renames on a collision with another peer's
+// tunnel (kh-t<N>), and then this name removes nothing.
 func kharejTunnelName(iranName string) string {
 	return tunnel.SanitizeName(tunnel.MirrorName(iranName, "kharej"))
 }
