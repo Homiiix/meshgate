@@ -159,15 +159,16 @@ type nodeLive struct {
 }
 
 type monitor struct {
-	mu      sync.Mutex
-	pairs   map[string]*pairLive
-	nodes   map[string]*nodeLive
-	total   series
-	seen    atomic.Int64 // unix ms of the last Live page request
-	wake    chan struct{}
-	stop    chan struct{}
-	done    chan struct{}
-	started sync.Once
+	mu       sync.Mutex
+	pairs    map[string]*pairLive
+	nodes    map[string]*nodeLive
+	total    series
+	seen     atomic.Int64 // unix ms of the last Live page request
+	wake     chan struct{}
+	stop     chan struct{}
+	done     chan struct{}
+	started  sync.Once
+	stopOnce sync.Once
 }
 
 func newMonitor() *monitor {
@@ -210,13 +211,8 @@ func (h *Hub) stopMonitor() {
 	if h.mon == nil {
 		return
 	}
-	select {
-	case <-h.mon.stop:
-		return
-	default:
-	}
-	close(h.mon.stop)
-	h.mon.started.Do(func() { close(h.mon.done) }) // never started
+	h.mon.stopOnce.Do(func() { close(h.mon.stop) }) // Close may run twice
+	h.mon.started.Do(func() { close(h.mon.done) })  // never started
 	<-h.mon.done
 }
 
