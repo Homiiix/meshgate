@@ -37,7 +37,7 @@ jobs:
           git rev-parse --verify --quiet "${old_ref}^{commit}" >/dev/null || old_ref="dbd4864f332014695d8c52be9dbde5ff857e66b6"
           git archive "${old_ref}" | tar -x -C "$RUNNER_TEMP/gre-old"
           go build -o "$RUNNER_TEMP/engine-fixed" ./cmd/meshgate-engine
-          (cd "$RUNNER_TEMP/gre-old" && go build -o "$RUNNER_TEMP/engine-old" ./cmd/meshgate-engine)
+          (cd "$RUNNER_TEMP/gre-old" && go build -o "$RUNNER_TEMP/engine-old" "./cmd/$(ls cmd | grep -m1 -- -engine)")  # 0.2.0 predates the rename: cmd/ctunnel-engine
       - name: Reproduce 0.2.0 GRE regression in isolated namespaces
         run: |
           set +e
