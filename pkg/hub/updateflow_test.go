@@ -68,11 +68,14 @@ func TestPasswordChangeEndsSessionsAcrossRestart(t *testing.T) {
 	}
 }
 
-// blockingUpdate is a node whose Update runs until the node process dies,
-// like the real installer restarting meshgate-node.
-type blockingUpdate struct{ *fakeExec }
+// blockingUpdate is a node whose Update never answers, like the real
+// installer restarting meshgate-node: the process dies before it replies.
+type blockingUpdate struct {
+	*fakeExec
+	never chan struct{}
+}
 
-func (blockingUpdate) Update(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+func (b blockingUpdate) Update(context.Context) error { <-b.never; return nil }
 
 // joinRestartable joins a node whose process can be "restarted".
 func joinRestartable(t *testing.T, r *rig, name, ip string, ex node.Executor) (id string, restart func(node.Executor)) {
@@ -113,7 +116,9 @@ func waitFor(t *testing.T, ok func() bool) {
 // node answers: that is the update going ahead, not a failure.
 func TestNodeUpdateConnectionDropIsNotAFailure(t *testing.T) {
 	r := rigWith(t, hub.Options{BundleDir: updateBundleDir(t)})
-	id, restart := joinRestartable(t, r, "tehran", "10.0.0.1", blockingUpdate{newExec("iran")})
+	never := make(chan struct{})
+	t.Cleanup(func() { close(never) })
+	id, restart := joinRestartable(t, r, "tehran", "10.0.0.1", blockingUpdate{newExec("iran"), never})
 	if err := r.hub.StartNodeUpdate(id); err != nil {
 		t.Fatal(err)
 	}
