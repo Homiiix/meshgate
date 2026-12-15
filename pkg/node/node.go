@@ -318,6 +318,32 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 		if err != nil {
 			return fail(err)
 		}
+	case control.ActGroupPut, control.ActGroupRemove, control.ActGroupStatus:
+		gx, ok := ex.(GroupExecutor)
+		if !ok {
+			return fail(errNoGroups)
+		}
+		var err error
+		if op.Action == control.ActGroupPut {
+			var p control.GroupPayload
+			if err := json.Unmarshal(op.Payload, &p); err != nil {
+				return fail(err)
+			}
+			result, err = gx.PutGroup(p.Group)
+		} else {
+			var p control.NamePayload
+			if err := json.Unmarshal(op.Payload, &p); err != nil {
+				return fail(err)
+			}
+			if op.Action == control.ActGroupRemove {
+				err = gx.RemoveGroup(p.Name)
+			} else {
+				result, err = gx.GroupStatus(p.Name)
+			}
+		}
+		if err != nil {
+			return fail(err)
+		}
 	default:
 		return fail(fmt.Errorf("unsupported action %q", op.Action))
 	}

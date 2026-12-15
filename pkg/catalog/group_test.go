@@ -66,9 +66,12 @@ func TestGroupPortCannotStealATunnelPort(t *testing.T) {
 func TestGroupRejectsBadMembers(t *testing.T) {
 	kernel := TunnelConfig{Name: "k", Role: "iran", Method: "gre", Index: 2,
 		LocalIP: "192.0.2.10", RemoteIP: "198.51.100.20"}
-	tunnels := []TunnelConfig{l4Tunnel("a", 3100), kernel}
+	addon := l4Tunnel("rh", 3200)
+	addon.Method = "rathole"
+	tunnels := []TunnelConfig{l4Tunnel("a", 3100), kernel, addon}
 
 	cases := map[string]Group{
+		"add-on member":  {Name: "g", Port: 443, Members: []GroupMember{{Tunnel: "rh", Target: 80}}},
 		"unknown tunnel": {Name: "g", Port: 443, Members: []GroupMember{{Tunnel: "nope", Target: 80}}},
 		"kernel method":  {Name: "g", Port: 443, Members: []GroupMember{{Tunnel: "k", Target: 80}}},
 		"no target":      {Name: "g", Port: 443, Members: []GroupMember{{Tunnel: "a"}}},

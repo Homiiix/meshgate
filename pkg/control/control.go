@@ -41,6 +41,12 @@ const (
 	ActRemove = "remove"
 	ActStatus = "status" // report one tunnel's (or all tunnels') state
 	ActTest   = "test"   // probe the tunnel end to end
+
+	// Groups: one public port on this (Iran) server served by several member
+	// tunnels, with failover. Payload GroupPayload / NamePayload.
+	ActGroupPut    = "group-put"    // create or replace a group; returns the stored group
+	ActGroupRemove = "group-remove" // remove a group, members go back to standalone
+	ActGroupStatus = "group-status" // live member health of a group
 )
 
 var (

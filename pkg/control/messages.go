@@ -59,6 +59,11 @@ type NamePayload struct {
 	Name string `json:"name"`
 }
 
+// GroupPayload carries a group whose members are tunnel names on the node.
+type GroupPayload struct {
+	Group catalog.Group `json:"group"`
+}
+
 // TunnelResult answers create and import.
 type TunnelResult struct {
 	Name       string `json:"name"`

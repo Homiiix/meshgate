@@ -118,6 +118,7 @@ type state struct {
 	Pairs      map[string]*Pair      `json:"pairs"`
 	Owner      *ownerRec             `json:"owner,omitempty"`
 	LastTrials map[string]*TrialView `json:"last_trials,omitempty"` // key: iran|kharej node ids
+	Groups     map[string]*Group     `json:"groups,omitempty"`
 }
 
 type conn struct {
@@ -488,7 +489,11 @@ func decodeResult[T any](r control.Report) (T, error) {
 // link to the Kharej server, then test from both sides. A failure rolls back
 // whatever this attempt created.
 func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
-	return h.deployWithin(ctx, id, 0, defaultTestWindow)
+	p, err := h.deployWithin(ctx, id, 0, defaultTestWindow)
+	if p.IranTunnel != "" {
+		h.reapplyGroupFor(ctx, id) // a fresh Iran tunnel has its own ports again
+	}
+	return p, err
 }
 
 // defaultTestWindow is how long a fresh tunnel may take to answer its probe.
@@ -725,6 +730,9 @@ func (h *Hub) ForceRemovePair(ctx context.Context, id string) error {
 }
 
 func (h *Hub) removePair(ctx context.Context, id string, force bool) error {
+	if err := h.errInGroup(id); err != nil {
+		return err
+	}
 	defer lockFor(&h.pairMu, id)()
 	p, ok := h.Pair(id)
 	if !ok {

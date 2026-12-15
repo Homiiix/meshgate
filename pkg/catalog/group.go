@@ -165,6 +165,12 @@ func NormalizeGroup(g *Group, tunnels []TunnelConfig, groups []Group) error {
 		if !tc.InterfaceLess() {
 			return fmt.Errorf("member tunnel %q must use a Layer-4 or zero-interface method; a group cannot steer a kernel tunnel", m.Tunnel)
 		}
+		// Member health comes from the engine's authenticated-link counter;
+		// add-on tools (rathole, frp, ...) do not publish one, so an add-on
+		// member would always look down and never carry traffic.
+		if mm, ok := LookupMethod(tc.Method); ok && mm.Addon() {
+			return fmt.Errorf("member tunnel %q uses the add-on %s; groups need a built-in Layer-4 method (tcp, ws, wss, udp, quic-v1, ...) so member health can be checked", m.Tunnel, tc.Method)
+		}
 		if m.Target < 1 || m.Target > 65535 {
 			return fmt.Errorf("member %q needs a target port (the service port on the far side)", m.Tunnel)
 		}

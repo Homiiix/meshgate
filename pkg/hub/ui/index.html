@@ -108,6 +108,23 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
   <table class="cards"><thead><tr><th>Tunnel</th><th>Servers</th><th>Method</th><th>Backup</th><th>State</th><th>Latency</th><th></th></tr></thead><tbody id="pairs"></tbody></table>
   <div class="small mut" style="margin-top:10px"><b>Redundancy:</b> an automatic backup method takes over on the same servers when the main method stops passing traffic. It must work the same way (packet tunnel for packet tunnel, port forward for port forward). Tools that cannot be swapped in run as a second tunnel on other ports. The Testing page suggests a backup from a different family.</div>
 </section>
+<section data-page="tunnels" class="card hide">
+  <h2>Groups<span class="sp"></span><button id="newG">+ New group</button></h2>
+  <div class="small mut" style="margin-bottom:10px">A group is one public port on an Iran server served by several tunnels, for example one to Germany and one to Finland. When one stops passing traffic, new connections move to another automatically. Members must be built-in port-forward tunnels (tcp, ws, wss, udp, quic-v1, …) that start on the group's Iran server.</div>
+  <div id="gForm" class="hide" style="margin-bottom:12px">
+    <div class="grid">
+      <label>Name<input id="gName" maxlength="10" placeholder="web"></label>
+      <label>Iran server<select id="gIran"></select></label>
+      <label>Public port<input id="gPort" inputmode="numeric" placeholder="443"></label>
+      <label>When several work<select id="gPolicy"><option value="failover">Failover: first working member</option><option value="balance">Balance: spread connections</option><option value="sticky">Sticky: same client, same member</option></select></label>
+    </div>
+    <table class="cards"><thead><tr><th>Use</th><th>Tunnel</th><th>Service port on Kharej</th><th>Weight</th></tr></thead><tbody id="gMembers"></tbody></table>
+    <div class="row" style="margin-top:8px"><button id="gSave">Save &amp; apply</button><button class="g" id="gCancel">Cancel</button></div>
+    <div id="gErr" class="err"></div>
+  </div>
+  <table class="cards"><thead><tr><th>Group</th><th>Entry</th><th>Policy</th><th>Members</th><th>State</th><th></th></tr></thead><tbody id="groups"></tbody></table>
+  <div id="gLive" class="small" style="margin-top:8px"></div>
+</section>
 </main>
 </div>
 
@@ -151,8 +168,27 @@ function render(){
    <td><div class="row"><button class="g s" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
    <button class="g s" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r s" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
    ||`<tr><td colspan=7 class="mut">No tunnels yet. Run a test on the Testing page, or click “New tunnel”.</td></tr>`;
-  renderTesting();
+  renderTesting();renderGroups();
 }
+const pairName=id=>(S.pairs.find(p=>p.id===id)||{name:"(deleted)"}).name;
+function renderGroups(){
+  $("groups").innerHTML=(S.groups||[]).map(g=>{const busy=g.state==="pending";
+   return `<tr><td data-l="Group"><b>${esc(g.name)}</b></td><td data-l="Entry">${esc(nodeName(g.iran))} :${esc(g.port)}</td><td data-l="Policy">${esc(g.policy)}</td>
+   <td data-l="Members">${g.members.map(m=>`<div>${esc(pairName(m.pair))} → port ${esc(m.target)}${m.weight>1?` <span class="mut small">×${esc(m.weight)}</span>`:""}</div>`).join("")}</td>
+   <td data-l="State"><span class="b ${esc(g.state)}">${esc(g.state)}</span>${g.last_error?`<div class="err">${esc(g.last_error)}</div>`:""}</td>
+   <td><div class="row"><button class="g s" data-glive="${esc(g.id)}">Live status</button><button class="g s" ${busy?"disabled":""} data-gedit="${esc(g.id)}">Edit</button><button class="r s" data-gdel="${esc(g.id)}">Delete</button></div></td></tr>`}).join("")
+   ||`<tr><td colspan=6 class="mut">No groups. Create two port-forward tunnels from the same Iran server to different Kharej servers, then group them.</td></tr>`;
+}
+let gEdit="";
+function fillGroupMembers(keep){const iran=$("gIran").value,cur={};(keep||[]).forEach(m=>cur[m.pair]=m);
+  const ps=S.pairs.filter(p=>p.iran===iran&&M(p.method).groupable&&p.name!=="trial");
+  $("gMembers").innerHTML=ps.map(p=>{const m=cur[p.id],def=((p.ports||[])[0]||"").split("=").pop();
+   return `<tr><td data-l="Use"><input type="checkbox" data-gm="${esc(p.id)}" ${m?"checked":""} style="width:auto"></td><td data-l="Tunnel"><b>${esc(p.name)}</b> <span class="mut small">${esc(p.method)} → ${esc(nodeName(p.kharej))}</span></td>
+   <td data-l="Service port"><input data-gt="${esc(p.id)}" value="${esc(m?m.target:def)}" inputmode="numeric" style="max-width:110px"></td><td data-l="Weight"><input data-gw="${esc(p.id)}" value="${esc(m?m.weight||1:1)}" inputmode="numeric" style="max-width:70px"></td></tr>`}).join("")
+   ||`<tr><td colspan=4 class="mut">No built-in port-forward tunnels start on this server yet.</td></tr>`}
+function openGroupForm(g){gEdit=g?g.id:"";opts("gIran");$("gErr").textContent="";
+  $("gName").value=g?g.name:"";$("gName").disabled=!!g;$("gIran").value=g?g.iran:(S.nodes[0]||{}).id||"";$("gIran").disabled=!!g;
+  $("gPort").value=g?g.port:"";$("gPolicy").value=g?g.policy:"failover";fillGroupMembers(g?g.members:[]);$("gForm").classList.remove("hide")}
 function currentTrial(){const k=`${$("tIran").value}|${$("tKharej").value}`;
   if(S.trial&&(S.trial.running||`${S.trial.iran}|${S.trial.kharej}`===k))return S.trial;return (S.last_trials||{})[k]}
 function renderTesting(){
@@ -197,6 +233,14 @@ $("copyJoin").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("
 $("closeJoin").onclick=()=>{$("joinBox").classList.add("hide");$("joinCmd").textContent=""};
 $("newT").onclick=()=>{fillForm();$("form").classList.remove("hide");$("fName").focus()};
 $("cancel").onclick=()=>$("form").classList.add("hide");
+$("newG").onclick=()=>openGroupForm(null);
+$("gCancel").onclick=()=>$("gForm").classList.add("hide");
+$("gIran").onchange=()=>fillGroupMembers([]);
+$("gSave").onclick=async()=>{$("gErr").textContent="";
+  const members=[...document.querySelectorAll("[data-gm]")].filter(c=>c.checked).map(c=>{const id=c.dataset.gm;
+    return {pair:id,target:parseInt(document.querySelector(`[data-gt="${id}"]`).value,10)||0,weight:parseInt(document.querySelector(`[data-gw="${id}"]`).value,10)||1}});
+  const body={name:$("gName").value,iran:$("gIran").value,port:parseInt($("gPort").value,10)||0,policy:$("gPolicy").value,members};
+  try{await api(gEdit?"PUT":"POST",gEdit?`/api/groups/${gEdit}`:"/api/groups",body);$("gForm").classList.add("hide");load()}catch(e){$("gErr").textContent=e.message}};
 $("tIran").onchange=$("tKharej").onchange=()=>renderTesting();
 $("tStart").onclick=async()=>{$("tErr").textContent="";const port=$("tPort").value.trim();
   try{await api("POST","/api/trial",{iran:$("tIran").value,kharej:$("tKharej").value,scope:$("tScope").value,ports:port?[port]:[]});load()}catch(e){$("tErr").textContent=e.message}};
@@ -210,7 +254,13 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
   if(b.dataset.act){await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);load()}
   else if(b.dataset.del){if(!confirm("Delete this tunnel on both servers?"))return;
     try{await api("DELETE",`/api/pairs/${b.dataset.del}`)}catch(err){if(confirm(err.message+"\n\nForget it in the hub anyway?"))await api("DELETE",`/api/pairs/${b.dataset.del}?force=1`)}load()}
-  else if(b.dataset.delnode){if(confirm("Remove this server from the hub?")){await api("DELETE",`/api/nodes/${b.dataset.delnode}`);load()}}}
+  else if(b.dataset.delnode){if(confirm("Remove this server from the hub?")){await api("DELETE",`/api/nodes/${b.dataset.delnode}`);load()}}
+  else if(b.dataset.gedit){openGroupForm((S.groups||[]).find(g=>g.id===b.dataset.gedit))}
+  else if(b.dataset.gdel){if(!confirm("Delete this group? Its member tunnels keep working on their own ports."))return;
+    try{await api("DELETE",`/api/groups/${b.dataset.gdel}`)}catch(err){if(confirm(err.message+"\n\nForget it in the hub anyway?"))await api("DELETE",`/api/groups/${b.dataset.gdel}?force=1`)}load()}
+  else if(b.dataset.glive){$("gLive").textContent="Asking the server…";const st=await api("GET",`/api/groups/${b.dataset.glive}/status`);
+    $("gLive").innerHTML=`<b>${esc(st.name)}</b> · ${esc(st.healthy)} of ${esc((st.members||[]).length)} members working · ${esc(st.open||0)} open connections${st.error?` · <span class="err">${esc(st.error)}</span>`:""}`+
+      (st.members||[]).map(m=>`<div><span class="dot ${m.up?"on":""}"></span>${esc(m.name)} · ${m.up?"working":"down"} · ${esc(m.connections)} connections${m.last_err?` · <span class="err">${esc(m.last_err)}</span>`:""}</div>`).join("")}}
   catch(err){alert(err.message)}});
 document.addEventListener("change",async e=>{const id=e.target.dataset.addr,bk=e.target.dataset.backup;
   try{if(id){await api("PUT",`/api/nodes/${id}`,{address:e.target.value.trim()});load()}

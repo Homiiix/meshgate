@@ -110,6 +110,10 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/pairs/{id}/backup", w.auth(w.setBackup))
 	mux.HandleFunc("POST /api/trial", w.auth(w.startTrial))
 	mux.HandleFunc("POST /api/trial/stop", w.auth(w.stopTrial))
+	mux.HandleFunc("POST /api/groups", w.auth(w.putGroup))
+	mux.HandleFunc("PUT /api/groups/{id}", w.auth(w.putGroup))
+	mux.HandleFunc("DELETE /api/groups/{id}", w.auth(w.deleteGroup))
+	mux.HandleFunc("GET /api/groups/{id}/status", w.auth(w.groupStatus))
 	return securityHeaders(mux)
 }
 
@@ -289,13 +293,15 @@ type methodView struct {
 	Summary   string   `json:"summary,omitempty"`
 	Encrypted bool     `json:"encrypted"`
 	Backups   []string `json:"backups,omitempty"` // valid automatic fallback methods
+	Groupable bool     `json:"groupable,omitempty"` // may be a group member (built-in port forward)
 }
 
 func methodViews() []methodView {
 	var out []methodView
 	for _, m := range catalog.Methods {
 		if !m.Legacy {
-			v := methodView{Name: m.Name, Title: m.Title, Family: string(m.Family), Summary: m.Summary, Encrypted: catalog.AdviceFor(m.Name).Encrypted}
+			v := methodView{Name: m.Name, Title: m.Title, Family: string(m.Family), Summary: m.Summary, Encrypted: catalog.AdviceFor(m.Name).Encrypted,
+				Groupable: m.L4() && !m.Addon()}
 			for _, b := range catalog.Methods {
 				if !b.Legacy && catalog.BackupCompatible(m.Name, b.Name) {
 					v.Backups = append(v.Backups, b.Name)
@@ -316,6 +322,7 @@ func (s *web) state(w http.ResponseWriter, r *http.Request) {
 		"trial":           s.h.TrialStatus(),
 		"last_trials":     s.h.LastTrials(),
 		"trial_shortlist": DefaultTrialMethods,
+		"groups":          s.h.Groups(),
 		"csrf":            s.csrfFor(sess),
 	})
 }
