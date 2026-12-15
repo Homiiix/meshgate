@@ -36,14 +36,14 @@ func Clear() {
 
 func Logo() {
 	logo := `
-   ______     ______                        __
-  / ____/    /_  __/_  ______  ____  ___  / /
- / /  ______  / / / / / / __ \/ __ \/ _ \/ / 
-/ /__/_____/ / / / /_/ / / / / / / /  __/ /  
-\____/      /_/  \__,_/_/ /_/_/ /_/\___/_/   `
+    __  ___          __    ______      __
+   /  |/  /__  _____/ /_  / ____/___ _/ /____
+  / /|_/ / _ \/ ___/ __ \/ / __/ __ ` + "`" + `/ __/ _ \
+ / /  / /  __(__  ) / / / /_/ / /_/ / /_/  __/
+/_/  /_/\___/____/_/ /_/\____/\__,_/\__/\___/ `
 	fmt.Printf("%s%s%s%s\n", Bold, Red, logo, Reset)
-	fmt.Printf(" %sMeshGate v%s — kernel and encrypted UDP tunnels, one iran to many kharej%s\n", Gray, version.Version, Reset)
-	fmt.Printf(" %sTelegram: %s%s\n\n", Gray, version.Telegram, Reset)
+	fmt.Printf(" %sMeshGate v%s — tunnels between Iran and Kharej servers, managed from one dashboard%s\n", Gray, version.Version, Reset)
+	fmt.Printf(" %s%s%s\n\n", Gray, version.RepoURL, Reset)
 }
 
 func Rule() {

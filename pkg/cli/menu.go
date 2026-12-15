@@ -784,7 +784,7 @@ func PrintTunnelConnected(tc catalog.TunnelConfig) {
 			heading, color = "Connected", BGreen
 		}
 	}
-	fmt.Printf(" %s│%s  %s%sC-TUNNEL%s   %s%s%s\n", BCyan, Reset, Bold, White, Reset, color, heading, Reset)
+	fmt.Printf(" %s│%s  %s%sMESHGATE%s   %s%s%s\n", BCyan, Reset, Bold, White, Reset, color, heading, Reset)
 	fmt.Printf(" %s├%s┤%s\n", BCyan, bar, Reset)
 
 	row("◆", "Tunnel", fmt.Sprintf("%s%s%s%s  %s[%s · %s]%s", Bold, White, tc.Name, Reset, BYellow, strings.ToUpper(tc.Role), mode, Reset))
@@ -1459,6 +1459,13 @@ func uninstallScreen() {
 	_ = systemctlRun("disable", "--now", "meshgate-panel.service")
 	_ = systemctlRun("disable", "--now", "meshgate-agent.service")
 	_ = systemctlRun("disable", "--now", "meshgate-node.service")
+	hub := hubInstalled()
+	if hub && Confirm("Also remove the dashboard (MeshGate Hub) and its data (servers, tunnels list, login)?", false) {
+		_ = systemctlRun("disable", "--now", "meshgate-hub.service")
+		for _, p := range []string{"/etc/meshgate-hub", hubBin, "/etc/systemd/system/meshgate-hub.service"} {
+			_ = os.RemoveAll(p)
+		}
+	}
 	localproxy.Remove()
 	_ = schedule.SetAutoRefresh(0)
 	// /usr/local/bin/c-tunnel is ours only when it is the alias install.sh

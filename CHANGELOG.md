@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.3.0]
+
+### Added
+
+- **MeshGate Hub: one dashboard for all servers.** Servers join with one line from *Add server* and download MeshGate from the dashboard itself, so the Iran side needs no internet access. The dashboard deploys, tests, edits and removes tunnels between any two servers.
+- **Testing.** Builds every method between two servers, sends real traffic through it, removes it, and recommends the best method plus a backup. Methods that do not answer within 15 seconds are skipped. Results appear in the dashboard as soon as the test ends.
+- **Edit tunnels.** Change the Iran or Kharej server, ports, method, profile and backup; saving rebuilds the tunnel.
+- **Groups.** Several tunnels behind one port with health-based failover.
+- **Live page.** Bandwidth, ping, loss, traffic totals and server load with graphs (15 minutes to 24 hours).
+- **Login with username and password.** `meshgate-hub passwd` sets both.
+- **Free browser-trusted certificate.** Optional Let's Encrypt certificate for the dashboard's IP address, renewed automatically; servers keep using the pinned certificate.
+- **Simpler installer.** It asks what the server is (dashboard / join a dashboard / install only), the login and the certificate, then prints a summary with the address, login and next steps. `--hub`, `--join`, `--public-cert` and `--user` skip the questions.
+- **Server menu.** `sudo meshgate` now shows what runs on the server, the dashboard login, update, logs and uninstall. Tunnels are managed in the dashboard; the stand-alone menu moved to `sudo meshgate classic`.
+
+### Fixed
+
+- A second GRE (or GRETAP / FOU-GRE) tunnel between the same servers failed with "File exists"; tunnels next to an existing keyless GRE now get their own key.
+- The install no longer links `/usr/local/bin/c-tunnel` (an old link to MeshGate is removed; a real c-tunnel install is never touched).
+
 ## [2.2.0]
 
 ### Added

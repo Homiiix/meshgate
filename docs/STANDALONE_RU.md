@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/meshgate-hero.svg" alt="MeshGate" width="960"></p>
+<p align="center"><img src="../assets/meshgate-hero.svg" alt="MeshGate" width="960"></p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README_FA.md">فارسی</a> · <b>Русский</b></p>
+<p align="center"><a href="STANDALONE.md">English</a> · <a href="STANDALONE_FA.md">فارسی</a> · <b>Русский</b></p>
 
 <p align="center">
   <a href="https://github.com/CIAUB/C-Tunnel/releases/latest"><img src="https://img.shields.io/github/v/release/CIAUB/MeshGate?color=b91c1c&label=release" alt="Release"></a>
@@ -63,11 +63,11 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/CIAUB/MeshGate/main/ins
 
 ### Обзор
 
-![Обзор ресурсов сервера и трафика](assets/panel-overview.png)
+![Обзор ресурсов сервера и трафика](../assets/panel-overview.png)
 
 ### Туннели
 
-![Состояние отдельных туннелей и элементы управления](assets/panel-tunnels.png)
+![Состояние отдельных туннелей и элементы управления](../assets/panel-tunnels.png)
 
 ## Офлайн-установка
 
@@ -399,7 +399,7 @@ bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
 **Публикация релиза:** укажите версию в `pkg/version/version.go`, сделайте коммит и отправьте тег
 (`git tag v0.1.1 && git push origin v0.1.1`). GitHub Actions запускает тесты, собирает все файлы с
 `SHA256SUMS` и публикует релиз; команда установки сразу его подхватывает.
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) объясняет, как устроены части проекта.
+[docs/ARCHITECTURE.md](ARCHITECTURE.md) объясняет, как устроены части проекта.
 
 > Методы UDP-Crypt делают пакеты похожими на DTLS, QUIC, RTP и другие для простых фильтров. Это не полные реализации этих протоколов.
 
@@ -407,7 +407,7 @@ bash scripts/build-release.sh 2.2.0   # release assets and SHA256SUMS in dist/
 
 ## Лицензия
 
-MeshGate — свободное ПО под лицензией [AGPL-3.0](LICENSE). Условия указания авторства и товарного знака — в [NOTICE](NOTICE).
+MeshGate — свободное ПО под лицензией [AGPL-3.0](../LICENSE). Условия указания авторства и товарного знака — в [NOTICE](../NOTICE).
 
 Меню Manage (туннели, состояние, проверка состояния, exit health, метрики, автообновление, встроенный прокси, расположение файлов) взято из BackPack:
 **Based on BackPack by Amin Mohammadi (AminMGMT)** — https://github.com/AminMGMT/BackPack

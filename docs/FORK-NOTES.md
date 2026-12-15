@@ -52,7 +52,7 @@ and `ctunnel-backup/2` files restore into MeshGate.
 
 Everything that points at GitHub derives from **one** value,
 `version.RepoSlug` (`pkg/version/version.go`), which defaults to the
-placeholder `OWNER/meshgate`:
+`Homiiix/meshgate`:
 
 - `catalog.DefaultGitHubRepo` — release checks
 - `catalog.DefaultInstallScriptURL` — the one-line installer

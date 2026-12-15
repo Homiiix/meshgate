@@ -132,14 +132,6 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
             with self.subTest(bad_args=bad_args):
                 res = subprocess.run(['bash', '-c', code, 'bash', *bad_args], env=base_env, capture_output=True, text=True)
                 self.assertNotEqual(res.returncode, 0)
-        # Interactive menu must be skipped when APPLY_LINK is set.
-        menu_fn = script[script.index('launch_menu() {'):script.index('\nlaunch_menu\n')]
-        marker = self.d/'apply-menu-opened'
-        r = subprocess.run(['bash', '-c', 'set -euo pipefail\n' + menu_fn + '\nlaunch_menu\n'],
-                           env=dict(self.env, APPLY_LINK='ctunnel://AbC_123', WORK=str(self.d)),
-                           capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertFalse(marker.exists())
     def test_installer_offline_flags_and_bundles(self):
         import hashlib
         import tarfile
@@ -229,42 +221,49 @@ else exit '''+ ('1' if fail else '0') + '\nfi')
         self.assertIn(f'checksum mismatch for {proxy_unit.name}', verify_proxy_bundle().stderr)
         proxy_unit.unlink()
         self.assertIn(f'missing {proxy_unit.name}', verify_proxy_bundle().stderr)
-    def installer_menu(self, interactive=True, disabled=False):
-        import pty
-        import shlex
+    # The installer ends with a summary; it never opens the server menu
+    # (tunnels are managed in the dashboard).
+    def test_installer_never_opens_the_menu(self):
         script = (ROOT/'install.sh').read_text()
-        helper = script[script.index('launch_menu() {'):script.index('\nlaunch_menu\n')]
-        work = self.d/'menu-work'; work.mkdir()
-        marker = self.d/'menu-opened'
-        executable = self.d/'menu'
-        executable.write_text('#!/bin/bash\nset -eu\n'
-                              '[[ ! -e "$WORK" && ! -e /proc/self/fd/9 ]]\n'
-                              'flock -n "$MENU_LOCK" -c true\n'
-                              'echo opened > "$MENU_MARKER"\n')
-        executable.chmod(0o755)
-        helper = helper.replace('/usr/local/bin/meshgate', shlex.quote(str(executable)))
-        code = ('set -euo pipefail\nexec 9>"$MENU_LOCK"\nflock 9\n' + helper + '\nlaunch_menu\n')
-        env = dict(self.env, WORK=str(work), MENU_MARKER=str(marker),
-                   MENU_LOCK=str(self.d/'menu.lock'), MESHGATE_NO_MENU='1' if disabled else '0')
-        if interactive:
-            master, slave = pty.openpty()
-            try:
-                process = subprocess.Popen(['bash', '-c', code], env=env, stdin=slave, stdout=slave, stderr=slave)
-                process.wait(timeout=5)
-                result = process.returncode
-            finally:
-                os.close(slave)
-                os.close(master)
-        else:
-            result = subprocess.run(['bash', '-c', code], env=env, stdin=subprocess.DEVNULL,
-                                    capture_output=True, timeout=5).returncode
-        return result, marker.exists(), work.exists()
-    def test_installer_opens_menu_and_releases_lock_in_terminal(self):
-        self.assertEqual(self.installer_menu(), (0, True, False))
-    def test_installer_skips_menu_without_terminal(self):
-        self.assertEqual(self.installer_menu(interactive=False), (0, False, True))
-    def test_installer_menu_can_be_disabled_for_automation(self):
-        self.assertEqual(self.installer_menu(disabled=True), (0, False, True))
+        self.assertNotIn('exec /usr/local/bin/meshgate\n', script)
+        self.assertNotIn('launch_menu', script)
+    def questions(self, env_extra, tty):
+        import pty
+        script = (ROOT/'install.sh').read_text()
+        block = script[script.index('has_tty() {'):script.index('# Serialize package installation')]
+        code = ('set -euo pipefail\nC_CYAN=; C_RST=; C_BOLD=; C_GRAY=\nwarn() { :; }\nHUB_WANTED=0 JOIN_TOKEN= APPLY_LINK= PUBLIC_CERT= HUB_USER=\n'
+                + block.replace('/usr/local/bin/meshgate-hub', '/nonexistent/hub').replace('/etc/meshgate/node.json', '/nonexistent/node.json')
+                + '\necho "ROLE=$HUB_WANTED|$JOIN_TOKEN|$PUBLIC_CERT|$HUB_USER|${#HUB_PASSWORD}"\n')
+        env = dict(self.env, **env_extra)
+        if not tty:
+            r = subprocess.run(['setsid', 'bash', '-c', code], env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=10)
+            return r.stdout
+        master, slave = pty.openpty()
+        try:
+            proc = subprocess.Popen(['setsid', '--ctty', 'bash', '-c', code], env=env, stdin=slave, stdout=slave, stderr=slave)
+            os.write(master, env_extra.get('ANSWERS', '').encode())
+            proc.wait(timeout=10)
+            out = b''
+            while True:
+                import select
+                if not select.select([master], [], [], 0.2)[0]:
+                    break
+                chunk = os.read(master, 65536)
+                if not chunk:
+                    break
+                out += chunk
+        finally:
+            os.close(slave)
+            os.close(master)
+        return out.decode(errors='replace')
+    def test_installer_asks_for_the_role_in_a_terminal(self):
+        out = self.questions({'ANSWERS': '1\nn\nBoss\nlong-enough-pw\n'}, tty=True)
+        self.assertIn('ROLE=1||0|Boss|14', out)
+        out = self.questions({'ANSWERS': "2\nnope\ncurl ... | sudo bash -s -- --join 'mgjoin1.AbC_9'\n"}, tty=True)
+        self.assertIn('ROLE=0|mgjoin1.AbC_9|||0', out)
+    def test_installer_asks_nothing_without_a_terminal(self):
+        self.assertIn('ROLE=0||||0', self.questions({}, tty=False))
+        self.assertIn('ROLE=0||||0', self.questions({'MESHGATE_NO_MENU': '1'}, tty=False))
     def test_installer_latest_pins_stable_endpoint_before_asset_downloads(self):
         import hashlib
         fixture=self.d/'release-fixture'; fixture.mkdir()

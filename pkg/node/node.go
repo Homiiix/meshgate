@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -130,9 +131,22 @@ func readFrame(c *websocket.Conn, timeout time.Duration) (control.Frame, error) 
 // Join enrolls this server with the hub named in token and stores the identity
 // in dir. publicIP may be empty; the hub then uses the address it sees.
 func Join(ctx context.Context, token, dir, name, publicIP string) (Identity, error) {
+	return JoinVia(ctx, token, "", dir, name, publicIP)
+}
+
+// JoinVia is Join through another address of the same hub (hubURL, e.g.
+// wss://127.0.0.1:8443/v1/node when the hub runs on this server: the public
+// address may not loop back behind NAT). The certificate pin still applies.
+func JoinVia(ctx context.Context, token, hubURL, dir, name, publicIP string) (Identity, error) {
 	j, err := control.ParseJoinToken(token)
 	if err != nil {
 		return Identity{}, err
+	}
+	if hubURL != "" {
+		if !strings.HasPrefix(hubURL, "wss://") {
+			return Identity{}, fmt.Errorf("hub address must start with wss://")
+		}
+		j.Hub = hubURL
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {

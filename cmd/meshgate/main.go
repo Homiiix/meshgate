@@ -28,12 +28,15 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		cli.RunInteractiveMenu()
+		cli.RunServerMenu()
 		return
 	}
 	args := os.Args[2:]
 	switch strings.ToLower(os.Args[1]) {
 	case "menu":
+		cli.RunServerMenu()
+	case "classic":
+		// The stand-alone menu: tunnels by setup link, without a dashboard.
 		cli.RunInteractiveMenu()
 
 	case "status", "list":

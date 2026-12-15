@@ -1,27 +1,23 @@
 #!/usr/bin/env bash
 # MeshGate installer.
 #
-#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/MeshGate/main/install.sh)"
+# First server (runs the dashboard; usually your Kharej server):
+#   curl -fsSL https://raw.githubusercontent.com/Homiiix/meshgate/main/install.sh | sudo bash
+# It asks what this server is. Other servers are added from the dashboard:
+# click "Add server" and run the one line it shows there.
 #
-# A trailing version also works with bash -c (where it becomes $0):
-#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/MeshGate/main/install.sh)" v2.2.0
-# To install and immediately apply a setup link on a peer server:
-#   sudo bash -c "$(curl -sL https://raw.githubusercontent.com/CIAUB/MeshGate/main/install.sh)" -- --apply-link 'ctunnel://...'
-# Offline installation (no GitHub / internet access required):
-#   sudo bash meshgate-offline/install.sh
-#   sudo bash install.sh --offline meshgate-offline.zip
+# Without questions:
+#   ... | sudo bash -s -- --hub [--public-cert] [--user NAME]   this server runs the dashboard
+#   ... | sudo bash -s -- --join 'mgjoin1.…'                     join an existing dashboard
 #
-# Hub (dashboard) on this server too, from an offline bundle; this server
-# joins its own hub, and others install with the one line under "Add server":
-#   sudo bash meshgate-offline/install.sh --hub
-# Join a hub right after installing:
-#   sudo bash meshgate-offline/install.sh --join 'mgjoin1.…'
-# Downloads the latest stable GitHub Release by default and verifies SHA256SUMS.
+# Offline (no GitHub access; copy the bundle to the server first):
+#   sudo bash meshgate-offline/install.sh [--hub]
+#
 # Explicit arguments override MESHGATE_VERSION; source mode uses MESHGATE_LOCAL=1.
 # When run from an extracted offline bundle, offline mode is enabled automatically.
 set -euo pipefail
 
-REPO="${MESHGATE_REPO:-OWNER/meshgate}"
+REPO="${MESHGATE_REPO:-Homiiix/meshgate}"
 GO_VERSION="${MESHGATE_GO_VERSION:-}"
 [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || { echo "invalid repository" >&2; exit 1; }
 
@@ -58,6 +54,8 @@ resolve_installer_version() {
     OFFLINE_PATH="${MESHGATE_OFFLINE:-}"
     HUB_WANTED=0
     JOIN_TOKEN=""
+    PUBLIC_CERT=""   # 1 / 0 / "" (ask)
+    HUB_USER=""
     if [[ -z "$source_path" && "$launch_name" == "--apply-link" ]]; then
         [[ "$#" -ge 1 && -n "$1" ]] || die "--apply-link requires a ctunnel:// setup link"
         APPLY_LINK="$1"
@@ -104,6 +102,19 @@ resolve_installer_version() {
                 JOIN_TOKEN="$2"
                 shift 2
                 ;;
+            --public-cert)
+                PUBLIC_CERT=1
+                shift
+                ;;
+            --no-public-cert)
+                PUBLIC_CERT=0
+                shift
+                ;;
+            --user)
+                [[ "$#" -ge 2 && -n "$2" ]] || die "--user requires a name"
+                HUB_USER="$2"
+                shift 2
+                ;;
             *)
                 positional+=("$1")
                 shift
@@ -120,6 +131,9 @@ resolve_installer_version() {
     [[ "$VERSION" == latest || "$VERSION" =~ ^v?[0-9][A-Za-z0-9_.-]*$ ]] || die "invalid version"
     if [[ "$VERSION" != latest && "$VERSION" != v* ]]; then
         VERSION="v${VERSION}"
+    fi
+    if [[ -n "$HUB_USER" ]]; then
+        [[ "$HUB_USER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$ ]] || die "--user: 3-32 characters, a-z 0-9 . _ -"
     fi
     if [[ -n "$JOIN_TOKEN" ]]; then
         [[ "${#JOIN_TOKEN}" -le 2048 && "$JOIN_TOKEN" =~ ^mgjoin1\.[A-Za-z0-9_-]+$ ]] || die "invalid join token"
@@ -151,6 +165,81 @@ if [[ -z "${OFFLINE_SRC}" && "${MESHGATE_LOCAL:-0}" != "1" && -n "${script}" && 
     if [[ -f "${script_dir}/SHA256SUMS" && -f "${script_dir}/meshgate-linux-${ARCH}" && -f "${script_dir}/meshgate-engine-linux-${ARCH}" && -f "${script_dir}/meshgate-kernel.sh" ]]; then
         OFFLINE_SRC="${script_dir}"
     fi
+fi
+
+# ---------------------------------------------------------------- questions
+# With no role on the command line, ask what this server is. The script often
+# arrives through a pipe, so questions read from the terminal (/dev/tty).
+has_tty() { [[ "${MESHGATE_NO_MENU:-0}" != 1 ]] && { : </dev/tty; } 2>/dev/null; }
+ask() { # ask PROMPT DEFAULT -> REPLY
+    local a=""
+    printf '%b?%b %s ' "${C_CYAN}" "${C_RST}" "$1" >/dev/tty
+    IFS= read -r a </dev/tty || true
+    REPLY="${a:-$2}"
+}
+ask_secret() {
+    local a=""
+    printf '%b?%b %s ' "${C_CYAN}" "${C_RST}" "$1" >/dev/tty
+    IFS= read -rs a </dev/tty || true
+    printf '\n' >/dev/tty
+    REPLY="$a"
+}
+HUB_PASSWORD=""
+ALREADY_HUB=0
+[[ -x /usr/local/bin/meshgate-hub ]] && ALREADY_HUB=1
+ALREADY_JOINED=0
+[[ -f /etc/meshgate/node.json ]] && ALREADY_JOINED=1
+if [[ "${HUB_WANTED}" == 0 && -z "${JOIN_TOKEN}" && -z "${APPLY_LINK}" && "${ALREADY_HUB}" == 0 && "${ALREADY_JOINED}" == 0 ]] && has_tty; then
+    {
+        echo
+        printf '%b  MeshGate installer%b\n' "${C_BOLD}" "${C_RST}"
+        printf '%b  MeshGate runs a dashboard on one server and tunnels between your servers.%b\n' "${C_GRAY}" "${C_RST}"
+        echo
+        echo "  What is this server?"
+        echo "    1) The main server: it runs the dashboard (usually your Kharej server)"
+        echo "    2) Another server: connect it to a dashboard I already have"
+        echo "    3) Only install MeshGate; I will connect it later"
+        echo
+    } >/dev/tty
+    while :; do
+        ask "Choose 1, 2 or 3 [1]:" 1
+        case "$REPLY" in 1|2|3) break ;; esac
+    done
+    case "$REPLY" in
+        1)
+            HUB_WANTED=1
+            ;;
+        2)
+            echo "  In the dashboard click \"Add server\". You can run that line here instead of this installer;" >/dev/tty
+            echo "  or paste it (or just the mgjoin1.… token) now." >/dev/tty
+            while :; do
+                ask "Line or token:" ""
+                JOIN_TOKEN="$(printf '%s' "$REPLY" | sed "s/[\"' ]/\\n/g" | grep -m1 '^mgjoin1\.' || true)"
+                [[ "$JOIN_TOKEN" =~ ^mgjoin1\.[A-Za-z0-9_-]+$ ]] && break
+                echo "  That has no join token (it starts with mgjoin1.). Try again." >/dev/tty
+                JOIN_TOKEN=""
+            done
+            ;;
+    esac
+fi
+if [[ "${HUB_WANTED}" == 1 && "${ALREADY_HUB}" == 0 ]] && has_tty; then
+    if [[ -z "${PUBLIC_CERT}" ]]; then
+        echo "  The dashboard opens over HTTPS. Let's Encrypt can give it a free certificate for this" >/dev/tty
+        echo "  server's IP, so the browser shows no warning (TCP port 80 must be reachable)." >/dev/tty
+        ask "Get the free certificate? [Y/n]:" y
+        case "$REPLY" in [Nn]*) PUBLIC_CERT=0 ;; *) PUBLIC_CERT=1 ;; esac
+    fi
+    if [[ -z "${HUB_USER}" ]]; then
+        ask "Dashboard username [admin]:" admin
+        HUB_USER="$REPLY"
+        [[ "$HUB_USER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$ ]] || { warn "invalid username; using admin"; HUB_USER="admin"; }
+    fi
+    while :; do
+        ask_secret "Dashboard password (at least 10 characters; Enter = make one for me):"
+        HUB_PASSWORD="$REPLY"
+        [[ -z "$HUB_PASSWORD" || "${#HUB_PASSWORD}" -ge 10 ]] && break
+        echo "  Too short." >/dev/tty
+    done
 fi
 
 # Serialize package installation and binary/unit replacement across invocations.
@@ -213,6 +302,15 @@ fetch_release() {
         || die "download failed: ${base}/SHA256SUMS"
     if awk '$2 == "meshgate-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
         ASSETS+=(meshgate-proxy.service)
+    fi
+    if [[ "${HUB_WANTED:-0}" == 1 || -x /usr/local/bin/meshgate-hub ]]; then
+        if awk -v n="meshgate-hub-linux-${ARCH}" '$2 == n { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
+            # The hub, and install.sh so the hub can hand this version to other servers.
+            ASSETS+=("meshgate-hub-linux-${ARCH}" meshgate-hub.service install.sh)
+            BUNDLE_DIR="${WORK}"
+        elif [[ "${HUB_WANTED:-0}" == 1 ]]; then
+            die "release ${VERSION} has no dashboard (meshgate-hub) for ${ARCH}"
+        fi
     fi
     for a in "${ASSETS[@]}"; do
         curl -fsSL --retry 3 --connect-timeout 15 --max-time 300 "${base}/${a}" -o "${WORK}/${a}" \
@@ -380,10 +478,10 @@ use_offline() {
     BUNDLE_DIR="${bundle_dir}"
     # The hub ships in the bundle: install it when asked, update it when present.
     if awk -v n="meshgate-hub-linux-${ARCH}" '$2 == n { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
-        if [[ "${HUB_WANTED}" == 1 || -x /usr/local/bin/meshgate-hub ]]; then
+        if [[ "${HUB_WANTED:-0}" == 1 || -x /usr/local/bin/meshgate-hub ]]; then
             ASSETS+=("meshgate-hub-linux-${ARCH}" meshgate-hub.service)
         fi
-    elif [[ "${HUB_WANTED}" == 1 ]]; then
+    elif [[ "${HUB_WANTED:-0}" == 1 ]]; then
         die "this offline bundle has no MeshGate Hub for linux/${ARCH}"
     fi
     for a in "${ASSETS[@]}"; do
@@ -408,9 +506,6 @@ WORK="$(mktemp -d)"
 install_stage=prepare-assets
 
 BUNDLE_DIR=""
-if [[ "${HUB_WANTED}" == 1 && -z "${OFFLINE_SRC:-}" ]]; then
-    die "--hub installs from the offline bundle: run meshgate-offline/install.sh --hub"
-fi
 if [[ -n "${OFFLINE_SRC:-}" ]]; then
     use_offline "${OFFLINE_SRC}"
 elif [[ "${MESHGATE_LOCAL:-0}" == "1" && -n "${script}" && -f "${script}" && -f "$(dirname "${script}")/scripts/meshgate-kernel.sh" ]]; then
@@ -431,12 +526,10 @@ atomic_binary() {
 }
 atomic_binary "${WORK}/meshgate-linux-${ARCH}" /usr/local/bin/meshgate
 atomic_binary "${WORK}/meshgate-engine-linux-${ARCH}" /usr/local/bin/meshgate-engine
-# The c-tunnel alias is only for servers without c-tunnel: never replace a real
-# c-tunnel install (its own services would start running MeshGate on restart).
-if [[ ! -e /usr/local/bin/c-tunnel || "$(readlink /usr/local/bin/c-tunnel 2>/dev/null)" == /usr/local/bin/meshgate ]]; then
-    ln -sfn /usr/local/bin/meshgate /usr/local/bin/c-tunnel
-else
-    warn "c-tunnel is installed here; leaving /usr/local/bin/c-tunnel untouched (use the meshgate command)"
+# Older versions linked /usr/local/bin/c-tunnel to MeshGate; remove only that
+# link (a real c-tunnel install is never touched).
+if [[ "$(readlink /usr/local/bin/c-tunnel 2>/dev/null)" == /usr/local/bin/meshgate ]]; then
+    rm -f /usr/local/bin/c-tunnel
 fi
 install -d -m 0755 /usr/local/lib/meshgate
 sed 's/\r$//' "${WORK}/meshgate-kernel.sh" > "${WORK}/kernel-normalized"
@@ -451,7 +544,7 @@ for unit in "${units[@]}"; do
 done
 install -d -m 0700 /etc/meshgate /etc/meshgate/tunnels
 if command -v restorecon >/dev/null 2>&1; then
-    restorecon -RF /usr/local/bin/meshgate /usr/local/bin/meshgate-engine /usr/local/bin/c-tunnel /usr/local/lib/meshgate /etc/systemd/system/meshgate*.service 2>/dev/null || true
+    restorecon -RF /usr/local/bin/meshgate /usr/local/bin/meshgate-engine /usr/local/lib/meshgate /etc/systemd/system/meshgate*.service 2>/dev/null || true
 fi
 install_stage=reload-systemd
 systemctl daemon-reload
@@ -478,7 +571,9 @@ install_stage=restart-service
 systemctl restart "$failed_service" || die "files installed, but agent did not start; inspect journalctl -u $failed_service"
 # A joined server runs the hub control channel: pick up the new binary.
 failed_service=meshgate-node.service
-systemctl try-restart "$failed_service" || warn "meshgate-node did not restart; inspect journalctl -u meshgate-node"
+if [[ -f /etc/systemd/system/meshgate-node.service ]]; then
+    systemctl try-restart "$failed_service" || warn "meshgate-node did not restart; inspect journalctl -u meshgate-node"
+fi
 failed_service=-
 
 install_hub() {
@@ -491,6 +586,10 @@ install_hub() {
     sed 's/\r$//' "${WORK}/meshgate-hub.service" > "${WORK}/unit-normalized"
     atomic_binary "${WORK}/unit-normalized" /etc/systemd/system/meshgate-hub.service 0644
     install -d -m 0700 /etc/meshgate-hub
+    if [[ -n "${PUBLIC_CERT}" ]]; then
+        printf 'MESHGATE_HUB_PUBLIC_CERT=%s\n' "${PUBLIC_CERT}" > /etc/meshgate-hub/hub.env
+        chmod 0600 /etc/meshgate-hub/hub.env
+    fi
     # Keep this bundle so the hub can install other servers with one command.
     if [[ -n "${BUNDLE_DIR}" ]]; then
         rm -rf /etc/meshgate-hub/bundle.new
@@ -506,27 +605,45 @@ install_hub() {
     systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
     systemctl restart "$failed_service" || die "hub installed, but it did not start; inspect journalctl -u $failed_service"
     failed_service=-
-    local i
-    for i in $(seq 1 30); do [[ -S /etc/meshgate-hub/admin.sock ]] && break; sleep 1; done
+    for _ in $(seq 1 30); do [[ -S /etc/meshgate-hub/admin.sock ]] && break; sleep 1; done
     if [[ "$fresh" == 1 ]]; then ok "MeshGate Hub installed."; else ok "MeshGate Hub updated."; fi
     # This server joins its own hub, so it shows up as a server right away.
     if [[ "${HUB_WANTED}" == 1 ]] && ! /usr/local/bin/meshgate node status >/dev/null 2>&1; then
         local tok
         if tok="$(/usr/local/bin/meshgate-hub join -raw 2>/dev/null)" && [[ "$tok" == mgjoin1.* ]]; then
-            /usr/local/bin/meshgate node join "$tok" </dev/null >/dev/null && ok "This server joined its hub as \"$(hostname)\"." \
-                || warn "joining this server to its hub failed; in the dashboard click Add server"
+            # Through loopback (the public address may not loop back behind NAT),
+            # announcing the public IP the dashboard uses.
+            local pubip hport
+            pubip="$(/usr/local/bin/meshgate-hub info 2>/dev/null | sed -n 's#^dashboard: https://\([0-9.]*\):.*#\1#p')"
+            hport="$(/usr/local/bin/meshgate-hub info 2>/dev/null | sed -n 's#^dashboard: https://.*:\([0-9]*\).*#\1#p')"
+            if /usr/local/bin/meshgate node join "$tok" -hub "wss://127.0.0.1:${hport:-8443}/v1/node" ${pubip:+-ip "$pubip"} </dev/null >/dev/null; then
+                ok "This server joined its hub as \"$(hostname)\"."
+            else
+                warn "joining this server to its hub failed; in the dashboard click Add server"
+            fi
         fi
     fi
-    if [[ "${HUB_WANTED}" == 1 ]]; then
-        echo
-        /usr/local/bin/meshgate-hub info | sed 's/^/  /'
-        if [[ -f /etc/meshgate-hub/initial-password ]]; then
-            printf '  password: %s   (change it: meshgate-hub passwd)\n' "$(cat /etc/meshgate-hub/initial-password)"
+    # The login chosen in the questions (or --user): set it on the running hub.
+    if [[ "$fresh" == 1 && ( -n "${HUB_USER}" || -n "${HUB_PASSWORD}" ) ]]; then
+        local pw="${HUB_PASSWORD}"
+        if [[ -z "$pw" ]]; then
+            pw="$(tr -d '\n' < /etc/meshgate-hub/initial-password 2>/dev/null || true)"
         fi
-        echo
-        echo "  Next: open the dashboard, click Add server and run the line it shows on your other server."
+        if [[ -n "$pw" ]]; then
+            if printf '%s\n' "$pw" | /usr/local/bin/meshgate-hub passwd -user "${HUB_USER:-admin}" >/dev/null 2>&1; then
+                HUB_LOGIN_USER="${HUB_USER:-admin}" HUB_LOGIN_PW="$pw"
+            else
+                warn "could not set the dashboard login; set it with: sudo meshgate-hub passwd"
+            fi
+        fi
+    elif [[ "$fresh" == 1 && -f /etc/meshgate-hub/initial-password ]]; then
+        HUB_LOGIN_USER=admin HUB_LOGIN_PW="$(tr -d '\n' < /etc/meshgate-hub/initial-password)"
     fi
+    HUB_DONE=1
 }
+HUB_DONE=0
+HUB_LOGIN_USER=""
+HUB_LOGIN_PW=""
 install_hub
 
 if [[ -n "${JOIN_TOKEN}" ]]; then
@@ -548,20 +665,42 @@ apply_setup_link() {
 install_stage=apply-setup-link
 apply_setup_link
 
-if [[ -z "${APPLY_LINK:-}" ]]; then
-    printf '%bRun:%b sudo meshgate\n' "${C_GRAY}" "${C_RST}"
-fi
-
-# Only open the interactive menu in a terminal. Never leave the installation lock
-# or temporary release files attached to the menu's long-running process.
-launch_menu() {
-    [[ -z "${APPLY_LINK:-}" && -z "${JOIN_TOKEN:-}" && "${HUB_WANTED:-0}" != 1 && "${MESHGATE_NO_MENU:-0}" != 1 && -t 0 && -t 1 ]] || return 0
-    if command -v flock >/dev/null 2>&1; then
-        flock -u 9 2>/dev/null || true
-    fi
-    exec 9>&- 2>/dev/null || true
-    rm -rf -- "$WORK"
-    trap - EXIT
-    exec /usr/local/bin/meshgate
+# ---------------------------------------------------------------- summary
+box() { # lines of the final summary
+    local w=74 l
+    printf '\n %b╭%s╮%b\n' "${C_GREEN}" "$(printf '─%.0s' $(seq 1 $w))" "${C_RST}"
+    for l in "$@"; do
+        printf ' %b│%b %-*s %b│%b\n' "${C_GREEN}" "${C_RST}" $((w - 2)) "$l" "${C_GREEN}" "${C_RST}"
+    done
+    printf ' %b╰%s╯%b\n\n' "${C_GREEN}" "$(printf '─%.0s' $(seq 1 $w))" "${C_RST}"
 }
-launch_menu
+if [[ "${HUB_DONE}" == 1 ]]; then
+    url="$(/usr/local/bin/meshgate-hub info 2>/dev/null | sed -n 's/^dashboard: //p')"
+    if [[ "${ALREADY_HUB}" == 1 ]]; then
+        lines=("MeshGate updated to ${INSTALLED_VER}." "" "Dashboard:  ${url:-https://<this server>:8443}")
+    else
+        lines=("MeshGate ${INSTALLED_VER} is ready." "" "Dashboard:  ${url:-https://<this server>:8443}")
+    fi
+    if [[ -n "${HUB_LOGIN_USER}" ]]; then
+        lines+=("Username:   ${HUB_LOGIN_USER}" "Password:   ${HUB_LOGIN_PW}")
+    else
+        lines+=("Login:      the username and password you set before")
+    fi
+    if [[ "${PUBLIC_CERT}" == 1 ]]; then
+        lines+=("" "Certificate: Let's Encrypt is being asked now (about 1 min)." "If the browser still warns, open TCP port 80 and wait.")
+    elif [[ "$(grep -s MESHGATE_HUB_PUBLIC_CERT=1 /etc/meshgate-hub/hub.env)" == "" ]]; then
+        lines+=("" "The browser warns about the certificate once: continue.")
+    fi
+    lines+=("" "Next steps:" " 1. Open the dashboard and sign in." " 2. Click \"Add server\" and run that line on your Iran server." " 3. Testing finds the best tunnel; Tunnels creates it.")
+    lines+=("" "Open TCP 8443 in the firewall if the page does not load.")
+    lines+=("Server menu: sudo meshgate     Change login: sudo meshgate-hub passwd")
+    box "${lines[@]}"
+elif [[ -n "${JOIN_TOKEN}" ]]; then
+    box "MeshGate ${INSTALLED_VER} is installed and connected." "" "This server now shows as online in your dashboard." "Create and test tunnels there." "" "Server menu: sudo meshgate"
+elif [[ -z "${APPLY_LINK:-}" ]]; then
+    if [[ "${ALREADY_JOINED}" == 1 || "${ALREADY_HUB}" == 1 ]]; then
+        box "MeshGate updated to ${INSTALLED_VER}." "" "Server menu: sudo meshgate"
+    else
+        box "MeshGate ${INSTALLED_VER} is installed." "" "Connect it to a dashboard: run the line from \"Add server\"," "or open the server menu: sudo meshgate"
+    fi
+fi

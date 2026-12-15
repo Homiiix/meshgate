@@ -9,14 +9,11 @@
 package version
 
 // Version is the release version.
-var Version = "2.2.0"
+var Version = "2.3.0"
 
 // RepoSlug is this fork's GitHub owner/repo. The install URL, the update check,
 // the self-update script and the sponsor manifest all derive from it.
-//
-// The default is deliberately a placeholder, so an unconfigured build can never
-// pull upstream C-Tunnel binaries over this one.
-var RepoSlug = "OWNER/meshgate"
+var RepoSlug = "Homiiix/meshgate"
 
 // RepoURL is the project's home page.
 var RepoURL = "https://github.com/" + RepoSlug

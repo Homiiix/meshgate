@@ -31,10 +31,11 @@ func nodeCommand(args []string) {
 		name := fs.String("name", host, "name shown in the hub")
 		ip := fs.String("ip", "", "public IPv4 peers should use (default: the address the hub sees)")
 		noService := fs.Bool("no-service", false, "do not install and start the meshgate-node service")
+		via := fs.String("hub", "", "reach the hub at this wss:// address instead of the one in the token (e.g. wss://127.0.0.1:8443/v1/node on the hub's own server)")
 		_ = fs.Parse(args[2:])
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		id, err := node.Join(ctx, args[1], cli.StoreDir, *name, *ip)
+		id, err := node.JoinVia(ctx, args[1], *via, cli.StoreDir, *name, *ip)
 		if err != nil {
 			log.Fatalf("join failed: %v", err)
 		}
