@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.2]
+
+### Testing
+
+- Trial tunnels now use a fresh short name for each method, so a delayed or failed deletion can no longer make later methods fail with `a tunnel named "trial" already exists`.
+- Leftover old `trial` tunnels on the servers are cleaned up automatically when a new test starts.
+- Test tunnel removal is retried on transient errors before reporting a leftover.
+
 ## [2.3.1]
 
 ### Hub dashboard
