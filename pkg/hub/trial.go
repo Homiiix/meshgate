@@ -105,9 +105,12 @@ func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialRes
 	}
 	// Each trial attempt uses a fresh short name, so a delayed removal can
 	// never make the following methods fail with "tunnel name already exists".
-	// Legacy "trial" tunnels (from older versions or interrupted tests) are
-	// also cleared up front.
-	h.clearOldTrials(iran, kharej)
+	// Test tunnels left by older versions or interrupted tests are cleared up
+	// front: they forward the same test port, so one left running fails every
+	// method with "port ... is already forwarded".
+	if err := h.clearOldTrials(iran, kharej); err != nil {
+		return err
+	}
 	for _, m := range req.Methods {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -139,6 +142,10 @@ func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialRes
 		if r.OK && ctx.Err() == nil {
 			r.Speed = h.measureSpeed(ctx, got)
 		}
+		// A server whose hub connection dropped reconnects within seconds;
+		// wait for it, so the removal reaches it and later methods are not
+		// failed as "offline".
+		werr := h.waitTrialNodes(ctx, iran, kharej)
 		// A real removal on both servers, not ForceRemovePair (which only
 		// forgets the pair in the hub when a server refuses).
 		rerr := h.removeTrialPair(p.ID)
@@ -153,6 +160,85 @@ func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialRes
 		}
 		r.Seconds = time.Since(start).Seconds()
 		emit(r)
+		if werr != nil {
+			return werr
+		}
+		// A failed method may have left a test tunnel the hub never heard
+		// of (a create whose answer was lost when the connection dropped).
+		if !r.OK {
+			if err := h.removeTrialOrphans(iran, kharej); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// waitTrialNodes waits up to trialReconnectWait for every server to be
+// connected to the hub.
+func (h *Hub) waitTrialNodes(ctx context.Context, ids ...string) error {
+	deadline := time.Now().Add(trialReconnectWait)
+	for {
+		off := h.firstOffline(ids)
+		if off == "" {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			name := off
+			if n, ok := h.node(off); ok {
+				name = n.Name
+			}
+			return fmt.Errorf("stopped: %s is offline (its connection to the hub dropped and it did not reconnect within %s); run the test again once it is online", name, trialReconnectWait)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+func (h *Hub) firstOffline(ids []string) string {
+	h.cmu.Lock()
+	defer h.cmu.Unlock()
+	for _, id := range ids {
+		if h.conns[id] == nil {
+			return id
+		}
+	}
+	return ""
+}
+
+// removeTrialOrphans removes test tunnels (trial names) that a server still
+// has but no hub pair records. Tunnels of hub pairs are never touched.
+func (h *Hub) removeTrialOrphans(nodes ...string) error {
+	tracked := map[string]bool{}
+	for _, p := range h.Pairs() {
+		tracked[p.Name], tracked[p.IranTunnel], tracked[p.KharejTunnel] = true, true, true
+	}
+	for _, node := range nodes {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		r, err := h.Call(ctx, node, "", control.ActStatus, control.NamePayload{})
+		var all []control.TunnelStatus
+		if err == nil {
+			all, err = decodeResult[[]control.TunnelStatus](r)
+		}
+		cancel()
+		if err != nil {
+			continue // best effort: a later failure sweeps again
+		}
+		for _, t := range all {
+			if !isTrialPairName(t.Name) || tracked[t.Name] {
+				continue
+			}
+			if errs := h.removeTestNames(node, "", t.Name); len(errs) > 0 {
+				name := node
+				if n, ok := h.node(node); ok {
+					name = n.Name
+				}
+				return fmt.Errorf("stopped: test tunnel %s left on %s could not be removed (%v); it holds the test port, so every later method would fail", t.Name, name, errors.Join(errs...))
+			}
+		}
 	}
 	return nil
 }
@@ -238,7 +324,7 @@ func (h *Hub) removeTestNames(iran, kharej, name string) []error {
 
 // clearOldTrials removes test tunnels created by older versions or left over
 // by an interrupted trial, including node-side orphans with no hub pair.
-func (h *Hub) clearOldTrials(iran, kharej string) {
+func (h *Hub) clearOldTrials(iran, kharej string) error {
 	for _, old := range h.Pairs() {
 		if old.Name == trialPairName || (strings.HasPrefix(old.Name, "trial-old") &&
 			(strings.Contains(old.LastError, "test tunnel that could not be removed") ||
@@ -246,30 +332,18 @@ func (h *Hub) clearOldTrials(iran, kharej string) {
 			_ = h.removeTrialPair(old.ID)
 		}
 	}
-	// The old fixed name is reserved for testing: remove an orphan even when
-	// the hub has no record of it. Check first so servers without a leftover
-	// see no unnecessary removal (and removing an absent tunnel is a no-op).
-	nodes := []string{iran}
-	if kharej != iran {
-		nodes = append(nodes, kharej)
-	}
-	for _, node := range nodes {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		r, err := h.Call(ctx, node, "", control.ActStatus, control.NamePayload{Name: trialPairName})
-		var found []control.TunnelStatus
-		if err == nil {
-			found, err = decodeResult[[]control.TunnelStatus](r)
-		}
-		cancel()
-		if err == nil && len(found) > 0 {
-			h.removeTestNames(node, "", trialPairName)
-		}
-	}
+	// Trial names (the legacy fixed one included) are reserved for testing:
+	// remove an orphan even when the hub has no record of it.
+	return h.removeTrialOrphans(iran, kharej)
 }
 
 // trialInstallBudget bounds creating and starting one method on both servers,
 // including a first-time add-on download.
 var trialInstallBudget = 3 * time.Minute // a variable for tests
+
+// trialReconnectWait is how long a trial waits for a server that lost its hub
+// connection (a variable for tests).
+var trialReconnectWait = 60 * time.Second
 
 // retireTrialPair renames a test tunnel that could not be removed, so it stays
 // visible (it may still run on a server) without blocking the next trial.

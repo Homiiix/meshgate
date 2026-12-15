@@ -78,7 +78,9 @@ func (f *fakeExec) Remove(name string) error {
 	if err != nil {
 		return err
 	}
-	f.set(name, false)
+	f.mu.Lock() // gone, like a real node's store: Status no longer lists it
+	delete(f.running, name)
+	f.mu.Unlock()
 	return nil
 }
 func (f *fakeExec) set(n string, v bool) { f.mu.Lock(); f.running[n] = v; f.mu.Unlock() }

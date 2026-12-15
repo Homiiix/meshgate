@@ -29,6 +29,25 @@ func SetUpdateResultWindow(d time.Duration) (restore func()) {
 	return func() { updateResultWindow = old }
 }
 
+// SetTrialReconnectWait shortens how long a trial waits for a server that
+// lost its hub connection.
+func SetTrialReconnectWait(d time.Duration) (restore func()) {
+	old := trialReconnectWait
+	trialReconnectWait = d
+	return func() { trialReconnectWait = old }
+}
+
+// DropNodeForTest closes the hub's connection to a node, as a network drop
+// would; the node reconnects on its own.
+func (h *Hub) DropNodeForTest(id string) {
+	h.cmu.Lock()
+	c := h.conns[id]
+	h.cmu.Unlock()
+	if c != nil {
+		c.close()
+	}
+}
+
 // DeployWithin exposes the budgeted deploy for tests.
 func (h *Hub) DeployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
 	return h.deployWithin(ctx, id, install, window)
