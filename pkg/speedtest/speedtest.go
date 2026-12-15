@@ -93,6 +93,15 @@ func ServeListener(ln net.Listener) (string, func()) {
 	return ln.Addr().String(), stop
 }
 
+// Serve answers one speed, echo or carrier test connection, as the
+// responder started by StartServer does. Add-on probe responders hand over
+// connections that open with a speed request (IsSpeedRequest).
+func Serve(c net.Conn) { serveSpeedOrEcho(c) }
+
+// IsSpeedRequest reports whether the first bytes a client sent open a speed
+// test (they start with the speed magic).
+func IsSpeedRequest(first []byte) bool { return bytes.HasPrefix(first, []byte(ctSpeedMagic)) }
+
 func serveSpeedOrEcho(c net.Conn) {
 	defer c.Close()
 	if tc, ok := c.(*net.TCPConn); ok {
@@ -345,21 +354,7 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 			if tc, ok := c.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
 			}
-			payload := make([]byte, ctSpeedBlock)
-			_, _ = rand.Read(payload)
-			if dir == 'D' {
-				copy(payload, ctSpeedWindowTag)
-			}
-			_ = c.SetDeadline(time.Now().Add(8 * time.Second))
-			_, err = c.Write(append([]byte(ctSpeedMagic+string(dir)), payload...))
-			ack := make([]byte, len(ctSpeedAck))
-			if err == nil {
-				_, err = io.ReadFull(c, ack)
-			}
-			windowed := dir == 'D' && string(ack) == ctSpeedAckWindow
-			if err == nil && string(ack) != ctSpeedAck && !windowed {
-				err = errors.New("speed handshake mismatch")
-			}
+			payload, windowed, err := speedHandshake(c, dir)
 			ready <- err
 			if err != nil {
 				return
@@ -462,6 +457,28 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 		onSample(dir, finalMbps)
 	}
 	return finalMbps, peak, nil
+}
+
+// speedHandshake asks the responder on c for a dir ('U' or 'D') stream. It
+// returns the block to send and whether the responder paces its download by
+// this end's acknowledgements (windowed).
+func speedHandshake(c net.Conn, dir byte) (payload []byte, windowed bool, err error) {
+	payload = make([]byte, ctSpeedBlock)
+	_, _ = rand.Read(payload)
+	if dir == 'D' {
+		copy(payload, ctSpeedWindowTag)
+	}
+	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	_, err = c.Write(append([]byte(ctSpeedMagic+string(dir)), payload...))
+	ack := make([]byte, len(ctSpeedAck))
+	if err == nil {
+		_, err = io.ReadFull(c, ack)
+	}
+	windowed = dir == 'D' && string(ack) == ctSpeedAckWindow
+	if err == nil && string(ack) != ctSpeedAck && !windowed {
+		err = errors.New("speed handshake mismatch")
+	}
+	return payload, windowed, err
 }
 
 // Keep a bounded flight of bytes awaiting the destination's ACK. Starting

@@ -68,6 +68,11 @@ const (
 	// The hub uses both servers' sets before deploying a pair so its chosen
 	// subnet index is free on both ends.
 	ActSubnets = "subnets"
+
+	// ActSpeed measures a tunnel's throughput from its Iran end: it sends a
+	// SpeedPayload.Bytes upload to the Kharej server through the tunnel, then
+	// downloads as much back. Payload SpeedPayload; result SpeedResult.
+	ActSpeed = "speed"
 )
 
 var (

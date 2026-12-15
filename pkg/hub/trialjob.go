@@ -209,8 +209,10 @@ func viewOf(j *trialJob) *TrialView {
 	return v
 }
 
-// RankTrial returns the working methods, best first: lowest loss, then RTT,
-// then name (so ties are stable).
+// RankTrial returns the working methods, best first: methods at or above
+// SlowMbps, then ones whose speed could not be measured, then slow ones;
+// within each, lowest loss, then highest speed (weaker direction), then
+// lowest RTT, then name (so ties are stable).
 func RankTrial(rs []TrialResult) []TrialResult {
 	var ok []TrialResult
 	for _, r := range rs {
@@ -218,9 +220,24 @@ func RankTrial(rs []TrialResult) []TrialResult {
 			ok = append(ok, r)
 		}
 	}
+	class := func(r TrialResult) int {
+		switch {
+		case r.Speed == nil || !r.Speed.Measured:
+			return 1
+		case r.Speed.Slow:
+			return 2
+		}
+		return 0
+	}
 	sort.SliceStable(ok, func(i, j int) bool {
+		if a, b := class(ok[i]), class(ok[j]); a != b {
+			return a < b
+		}
 		if ok[i].Loss != ok[j].Loss {
 			return ok[i].Loss < ok[j].Loss
+		}
+		if a, b := ok[i].Speed.minMbps(), ok[j].Speed.minMbps(); a != b {
+			return a > b
 		}
 		if ok[i].RTTms != ok[j].RTTms {
 			return ok[i].RTTms < ok[j].RTTms
@@ -238,7 +255,14 @@ func recommend(ranked []TrialResult) *Recommendation {
 	pm, _ := catalog.LookupMethod(p.Method)
 	pa := catalog.AdviceFor(p.Method)
 	rec := &Recommendation{Primary: p.Method}
-	rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first: lowest loss, then lowest latency (%.0f%% loss, %.1f ms).", p.Method, p.Loss, p.RTTms))
+	switch s := p.Speed; {
+	case s != nil && s.Measured && !s.Slow:
+		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first: at least %d Mbps both ways (↑ %.0f / ↓ %.0f Mbps), then lowest loss and latency (%.0f%% loss, %.1f ms).", p.Method, SlowMbps, s.UpMbps, s.DownMbps, p.Loss, p.RTTms))
+	case s != nil && s.Slow:
+		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first, but every working method is below %d Mbps on this path (%s: ↑ %.0f / ↓ %.0f Mbps). Expect slow transfers.", p.Method, SlowMbps, p.Method, s.UpMbps, s.DownMbps))
+	default:
+		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first: lowest loss, then lowest latency (%.0f%% loss, %.1f ms).", p.Method, p.Loss, p.RTTms))
+	}
 	var pick *TrialResult
 	for i := range ranked[1:] {
 		r := &ranked[i+1]

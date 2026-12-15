@@ -55,6 +55,15 @@ type SubnetReporter interface {
 	UsedSubnets() ([]int, error)
 }
 
+// SpeedTester is implemented by nodes that measure a tunnel's throughput
+// (ActSpeed). Older nodes leave it unimplemented.
+type SpeedTester interface {
+	Speed(ctx context.Context, p control.SpeedPayload) (control.SpeedResult, error)
+}
+
+// errNoSpeed is what an older node answers to a speed test.
+var errNoSpeed = errors.New("this server's MeshGate cannot measure tunnel speed yet; update it")
+
 // Identity is this node's enrollment, stored 0600 in <dir>/node.json.
 type Identity struct {
 	Node       string             `json:"node"`
@@ -389,6 +398,20 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 			return fail(err)
 		}
 		result = map[string]bool{"started": true}
+	case control.ActSpeed:
+		sx, ok := ex.(SpeedTester)
+		if !ok {
+			return fail(errNoSpeed)
+		}
+		var p control.SpeedPayload
+		if err := json.Unmarshal(op.Payload, &p); err != nil {
+			return fail(err)
+		}
+		res, err := sx.Speed(ctx, p)
+		if err != nil {
+			return fail(err)
+		}
+		result = res
 	case control.ActGroupPut, control.ActGroupRemove, control.ActGroupStatus:
 		gx, ok := ex.(GroupExecutor)
 		if !ok {

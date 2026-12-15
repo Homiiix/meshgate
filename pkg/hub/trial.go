@@ -22,6 +22,9 @@ type TrialResult struct {
 	Seconds  float64 `json:"seconds"`
 	Error    string  `json:"error,omitempty"`
 	Leftover bool    `json:"leftover,omitempty"` // removal failed; pair kept for the owner
+	// Speed: 100 MiB up and down through a working tunnel; nil when the
+	// method did not work.
+	Speed *SpeedCheck `json:"speed,omitempty"`
 }
 
 // TrialRequest picks two servers (by node id or name) and the methods to try.
@@ -132,6 +135,9 @@ func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialRes
 			if !t.OK && r.Error == "" {
 				r.OK, r.Error = false, "test: "+t.Detail
 			}
+		}
+		if r.OK && ctx.Err() == nil {
+			r.Speed = h.measureSpeed(ctx, got)
 		}
 		// A real removal on both servers, not ForceRemovePair (which only
 		// forgets the pair in the hub when a server refuses).

@@ -46,7 +46,7 @@ func trialCommand(dir string, req hub.TrialRequest) error {
 		_ = json.NewDecoder(resp.Body).Decode(&e)
 		return fmt.Errorf("%v", e["error"])
 	}
-	fmt.Printf("%-14s %-6s %9s %6s %6s  %s\n", "METHOD", "RESULT", "RTT", "LOSS", "TIME", "DETAIL")
+	fmt.Printf("%-14s %-6s %9s %6s %6s  %-22s %s\n", "METHOD", "RESULT", "RTT", "LOSS", "TIME", "SPEED Mbps (up/down)", "DETAIL")
 	var ok []hub.TrialResult
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -68,16 +68,32 @@ func trialCommand(dir string, req hub.TrialRequest) error {
 			ok = append(ok, r.TrialResult)
 		}
 		detail := r.TrialResult.Error
+		if s := r.Speed; s != nil && s.Error != "" {
+			detail = strings.TrimSpace(detail + " speed: " + s.Error)
+		}
 		if len(detail) > 110 {
 			detail = detail[:110] + "…"
 		}
-		fmt.Printf("%-14s %-6s %9s %5.0f%% %5.0fs  %s\n", r.Method, res, rtt, r.Loss, r.Seconds, detail)
+		fmt.Printf("%-14s %-6s %9s %5.0f%% %5.0fs  %-22s %s\n", r.Method, res, rtt, r.Loss, r.Seconds, speedText(r.Speed), detail)
 	}
-	ok = hub.RankTrial(ok) // same order as the dashboard (loss, latency, name)
+	ok = hub.RankTrial(ok) // same order as the dashboard (speed class, loss, speed, latency, name)
 	fmt.Printf("\n%d of %d methods worked.", len(ok), len(req.Methods))
 	if len(ok) > 0 {
-		fmt.Printf(" Best by loss, then latency: %s (%.1f ms)", ok[0].Method, ok[0].RTTms)
+		fmt.Printf(" Best: %s (%.1f ms, %s)", ok[0].Method, ok[0].RTTms, strings.TrimSpace(speedText(ok[0].Speed)))
 	}
 	fmt.Println()
 	return sc.Err()
+}
+
+// speedText shows a trial's throughput, flagged when under hub.SlowMbps.
+func speedText(s *hub.SpeedCheck) string {
+	switch {
+	case s == nil:
+		return "-"
+	case !s.Measured:
+		return "not measured"
+	case s.Slow:
+		return fmt.Sprintf("%.0f/%.0f SLOW", s.UpMbps, s.DownMbps)
+	}
+	return fmt.Sprintf("%.0f/%.0f", s.UpMbps, s.DownMbps)
 }

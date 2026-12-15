@@ -1,6 +1,7 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -17,6 +18,7 @@ import (
 	"meshgate/pkg/addon"
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
+	"meshgate/pkg/speedtest"
 )
 
 // Add-on tunnels are port forwards with no interface to ping, so they are
@@ -29,11 +31,21 @@ import (
 // UDP for UDP-only tools.
 
 const (
-	echoLifetime = 90 * time.Second
+	// The hub runs a speed test right after the test, through the same
+	// responder: it lives long enough for both directions.
+	echoLifetime = 3 * time.Minute
 	echoMaxConns = 16 // concurrent TCP probe connections per responder
 	probeMsgLen  = 32
 	probeCount   = 5
 )
+
+// prefixedConn replays bytes already read from Conn before the rest.
+type prefixedConn struct {
+	net.Conn
+	r io.Reader
+}
+
+func (c prefixedConn) Read(b []byte) (int, error) { return c.r.Read(b) }
 
 // echoes holds the running responders: "tcp|udp host:port" -> *responder.
 var echoes sync.Map
@@ -173,8 +185,14 @@ func startTCPEcho(addr string, key []byte, life time.Duration) error {
 				defer func() { mu.Lock(); delete(conns, c); mu.Unlock(); _ = c.Close() }()
 				_ = c.SetDeadline(deadline)
 				buf := make([]byte, probeMsgLen)
-				for {
+				for first := true; ; first = false {
 					if _, err := io.ReadFull(c, buf); err != nil {
+						return
+					}
+					// The hub's speed test reaches this port through the tunnel
+					// too; a probe challenge is random and never starts so.
+					if first && speedtest.IsSpeedRequest(buf) {
+						speedtest.Serve(prefixedConn{Conn: c, r: io.MultiReader(bytes.NewReader(buf), c)})
 						return
 					}
 					if _, err := c.Write(answer(key, buf)); err != nil {

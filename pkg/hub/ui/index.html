@@ -127,7 +127,7 @@ canvas{display:block;width:100%}
   <div class="grid">
     <label>Iran server<select id="tIran"></select></label>
     <label>Kharej server<select id="tKharej"></select></label>
-    <label>Methods<select id="tScope"><option value="shortlist">Shortlist (recommended, ~6 min)</option><option value="all">All methods (slow)</option></select></label>
+    <label>Methods<select id="tScope"><option value="shortlist">Shortlist (recommended, ~10 min)</option><option value="all">All methods (slow)</option></select></label>
     <label>Test through port<input id="tPort" value="40080" inputmode="numeric"></label>
   </div>
   <div class="row"><button id="tStart">Start test</button><button class="g" id="tStop">Stop</button><span id="tErr" class="err"></span></div>
@@ -136,7 +136,7 @@ canvas{display:block;width:100%}
 <section data-page="testing" id="recCard" class="card rec hide"></section>
 <section data-page="testing" id="resCard" class="card hide">
   <h2><span id="resHead">Results</span><input id="filter" type="search" placeholder="Filter methods…" aria-label="Filter methods"></h2>
-  <table class="cards"><thead><tr><th>Method</th><th>Result</th><th>Latency</th><th>Loss</th><th>Pros &amp; caveats</th><th></th></tr></thead><tbody id="tRows"></tbody></table>
+  <table class="cards"><thead><tr><th>Method</th><th>Result</th><th>Latency</th><th>Loss</th><th title="100 MB up and down through the tunnel; under 300 Mbps is flagged slow">Speed</th><th>Pros &amp; caveats</th><th></th></tr></thead><tbody id="tRows"></tbody></table>
 </section>
 
 <section data-page="tunnels" class="card hide">
@@ -183,6 +183,11 @@ canvas{display:block;width:100%}
 <script>
 let csrf="",S={nodes:[],pairs:[],methods:[],last_trials:{}},tab="overview",fails=0;const $=id=>document.getElementById(id);
 const num=v=>typeof v==="number"&&isFinite(v)?v:0; // the hub may omit zero values
+// Throughput: 100 MB each way through the tunnel; under 300 Mbps is flagged slow.
+const SLOW_MBPS=300,spdCls=s=>!s||!s.measured?1:s.slow?2:0,spdMin=s=>s&&s.measured?Math.min(num(s.up_mbps),num(s.down_mbps)):0;
+function spd(s){if(!s)return '<span class="mut small">–</span>';
+  if(!s.measured)return `<span class="mut small">not measured</span>${s.error?`<div class="small mut">${esc(s.error)}</div>`:""}`;
+  return `<span class="${s.slow?"lat":""}" style="white-space:nowrap">↑ ${num(s.up_mbps).toFixed(0)} · ↓ ${num(s.down_mbps).toFixed(0)} Mbps</span>${s.slow?` <span class="b degraded" title="Below ${SLOW_MBPS} Mbps in at least one direction">slow</span>`:""}${s.error?`<div class="small err">${esc(s.error)}</div>`:""}`}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(method,path,body){
   // Bound periodic reads through body consumption, never cancel a deployment.
@@ -277,10 +282,10 @@ function renderPairs(){
 
 }
 function sideRes(label,t){if(!t)return"";return `<div class="small ${t.ok?"mut":"err"}">${label}: ${t.ok?`${num(t.rtt_ms).toFixed(1)} ms · ${num(t.loss_pct).toFixed(0)}% loss`:esc(t.detail||"no answer")}</div>`}
-function testCell(p){if(p.testing)return '<span class="spin"></span><span class="small">testing… (up to 30 s)</span>';
+function testCell(p){if(p.testing)return '<span class="spin"></span><span class="small">testing… (up to 2 min with the 100 MB speed test)</span>';
   if(p.test_error)return `<div class="err">Test did not run: ${esc(p.test_error)}</div>`;
   const t=p.iran_test;if(!t)return '<span class="mut small">not tested</span>';
-  return `<b>${t.ok?num(t.rtt_ms).toFixed(1)+" ms":"–"}</b>${sideRes("Iran side",p.iran_test)}${sideRes("Kharej side",p.kharej_test)}${p.tested_at&&!p.tested_at.startsWith("0001")?`<div class="small mut">tested ${esc(new Date(p.tested_at).toLocaleTimeString())}</div>`:""}`}
+  return `<b>${t.ok?num(t.rtt_ms).toFixed(1)+" ms":"–"}</b>${sideRes("Iran side",p.iran_test)}${sideRes("Kharej side",p.kharej_test)}${p.speed?`<div class="small">${spd(p.speed)}</div>`:""}${p.tested_at&&!p.tested_at.startsWith("0001")?`<div class="small mut">tested ${esc(new Date(p.tested_at).toLocaleTimeString())}</div>`:""}`}
 function toast(html,kind,ms){const d=document.createElement("div");d.className="toast "+(kind||"");d.innerHTML=html+' <button class="g s" style="float:right">×</button>';
   d.querySelector("button").onclick=()=>d.remove();$("toasts").appendChild(d);setTimeout(()=>d.remove(),ms||12000)}
 // Notice finished tests and trials, so a result never appears silently.
@@ -288,7 +293,7 @@ let prevTesting=new Set(),prevTrialRunning=false,watchTests=new Set();
 function noticeChanges(){const now=new Set(S.pairs.filter(p=>p.testing).map(p=>p.id));
   for(const id of new Set([...prevTesting,...watchTests]))if(!now.has(id)){const p=S.pairs.find(x=>x.id===id);watchTests.delete(id);if(!p)continue;
     if(p.test_error)toast(`<b>${esc(p.name)}</b>: test did not run — ${esc(p.test_error)}`,"bad");
-    else{const t=p.iran_test,k=p.kharej_test,ok=t&&k&&t.ok&&k.ok;toast(`<b>${esc(p.name)}</b>: ${ok?`works · ${num(t.rtt_ms).toFixed(1)} ms · ${num(t.loss_pct).toFixed(0)}% loss`:`test failed — ${esc(p.hint||p.last_error||(t&&t.detail)||"no answer")}`}`,ok?"ok":"bad")}}
+    else{const t=p.iran_test,k=p.kharej_test,ok=t&&k&&t.ok&&k.ok;toast(`<b>${esc(p.name)}</b>: ${ok?`works · ${num(t.rtt_ms).toFixed(1)} ms · ${num(t.loss_pct).toFixed(0)}% loss${p.speed&&p.speed.measured?` · ↑ ${num(p.speed.up_mbps).toFixed(0)} ↓ ${num(p.speed.down_mbps).toFixed(0)} Mbps${p.speed.slow?` · <b>slow (under ${SLOW_MBPS} Mbps)</b>`:""}`:""}`:`test failed — ${esc(p.hint||p.last_error||(t&&t.detail)||"no answer")}`}`,ok?"ok":"bad")}}
   prevTesting=now;const run=!!(S.trial&&S.trial.running);
   if(prevTrialRunning&&!run&&S.trial){const r=S.trial.results||[],okN=r.filter(x=>x.ok).length;
     toast(`<b>Test finished</b>: ${okN} of ${r.length} methods work${S.trial.best?` · best <b>${esc(S.trial.best)}</b>`:""}${S.trial.error?` · <span class="err">${esc(S.trial.error)}</span>`:""} <button class="s" data-goto="testing">Show results</button>`,okN?"ok":"bad",30000);
@@ -340,13 +345,13 @@ function renderTesting(){
   const res=t.results||[],okN=res.filter(r=>r.ok).length;
   $("resHead").textContent=t.running?`Results so far (${okN}/${res.length} work)`:`Results · ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${okN}/${res.length} work · ${new Date(t.finished||t.started).toLocaleString()}`;
   const query=$('filter').value.trim().toLowerCase();
-  const rows=res.filter(r=>r.method.toLowerCase().includes(query)).sort((a,b)=>(!!b.ok-!!a.ok)||(num(a.loss_pct)-num(b.loss_pct))||(num(a.rtt_ms)-num(b.rtt_ms))||a.method.localeCompare(b.method));
+  const rows=res.filter(r=>r.method.toLowerCase().includes(query)).sort((a,b)=>(!!b.ok-!!a.ok)||(spdCls(a.speed)-spdCls(b.speed))||(num(a.loss_pct)-num(b.loss_pct))||(spdMin(b.speed)-spdMin(a.speed))||(num(a.rtt_ms)-num(b.rtt_ms))||a.method.localeCompare(b.method));
   if(query)$('resHead').textContent=`Showing ${rows.length} of ${res.length} methods · ${rows.filter(r=>r.ok).length} working`;
   $("tRows").innerHTML=rows.map(r=>{const a=Object.assign({pros:[],cons:[]},r.advice);a.pros=a.pros||[];a.cons=a.cons||[];return `<tr><td data-l="Method"><b>${esc(r.method)}</b> ${lock(r.method)}${r.method===t.best?' <span class="b works">best</span>':""}<div>${fam(r.family)}</div></td>
    <td data-l="Result">${r.ok?'<span class="b works">works</span>':`<span class="b failed">failed</span><div class="small">${esc(r.reason||r.error)}</div>${r.action?`<div class="small mut">→ ${esc(r.action)}</div>`:""}`}</td>
-   <td data-l="Latency">${r.ok?num(r.rtt_ms).toFixed(1)+" ms":"–"}</td><td data-l="Loss">${r.ok?num(r.loss_pct).toFixed(0)+"%":"–"}</td>
+   <td data-l="Latency">${r.ok?num(r.rtt_ms).toFixed(1)+" ms":"–"}</td><td data-l="Loss">${r.ok?num(r.loss_pct).toFixed(0)+"%":"–"}</td><td data-l="Speed">${r.ok?spd(r.speed):"–"}</td>
    <td data-l="Details"><details data-m="${esc(r.method)}" ${openDetails.has(r.method)?"open":""}><summary>${a.pros.length} pros · ${a.cons.length} caveats</summary><ul class="pc pro">${a.pros.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><ul class="pc con">${a.cons.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details></td>
-   <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=6 class="mut">${query?"No matching methods":t.running?"Starting…":esc(t.error||"No results")}</td></tr>`;
+   <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=7 class="mut">${query?"No matching methods":t.running?"Starting…":esc(t.error||"No results")}</td></tr>`;
   const rc=t.recommend;if(rc&&!t.running){
     $("recCard").innerHTML=`<h2>Recommendation</h2>
      <div><span class="pill">Main: <b>${esc(rc.primary)}</b> ${lock(rc.primary)} ${fam(M(rc.primary).family)}</span>${rc.backup?`<span class="pill">Backup: <b>${esc(rc.backup)}</b> ${lock(rc.backup)} ${fam(M(rc.backup).family)} <span class="small mut">${rc.backup_builtin?"automatic fallback":"second tunnel"}</span></span>`:""}</div>

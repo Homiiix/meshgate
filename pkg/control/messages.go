@@ -89,6 +89,29 @@ type SubnetsResult struct {
 	Used []int `json:"used"`
 }
 
+// SpeedPayload asks the Iran end of tunnel Name to move Bytes each way,
+// taking at most Seconds per direction.
+type SpeedPayload struct {
+	Name    string `json:"name"`
+	Bytes   int64  `json:"bytes"`
+	Seconds int    `json:"seconds"`
+}
+
+// SpeedResult is a tunnel's measured throughput. Up is Iran → Kharej, Down is
+// Kharej → Iran. A direction that did not finish within the time limit
+// reports the rate of what it moved and Complete=false.
+type SpeedResult struct {
+	UpMbps    float64 `json:"up_mbps"`
+	DownMbps  float64 `json:"down_mbps"`
+	UpBytes   int64   `json:"up_bytes"`
+	DownBytes int64   `json:"down_bytes"`
+	Complete  bool    `json:"complete"`
+	// Measured: at least one direction got a rate, even 0 (streams open,
+	// nothing moved). False when the test could not run at all.
+	Measured bool   `json:"measured"`
+	Detail   string `json:"detail,omitempty"` // why a direction could not be measured
+}
+
 // TestResult is an end-to-end probe across a tunnel from one side.
 type TestResult struct {
 	Name   string  `json:"name"`

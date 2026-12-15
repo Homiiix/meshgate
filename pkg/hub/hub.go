@@ -118,6 +118,7 @@ type Pair struct {
 	IranTest     *control.TestResult `json:"iran_test,omitempty"`
 	KharejTest   *control.TestResult `json:"kharej_test,omitempty"`
 	TestedAt     time.Time           `json:"tested_at,omitempty"`
+	Speed        *SpeedCheck         `json:"speed,omitempty"` // last throughput check (Test button)
 	Updated      time.Time           `json:"updated"`
 }
 
@@ -539,6 +540,9 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 	if action == control.ActUpdate && limit < updateCallLimit {
 		limit = updateCallLimit // download, check and installer run before the node answers
 	}
+	if action == control.ActSpeed && limit < speedCallLimit {
+		limit = speedCallLimit // an upload and a download, each up to speedTestSeconds
+	}
 	tctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	select {
@@ -771,6 +775,12 @@ func (h *Hub) Test(ctx context.Context, id string) (Pair, error) {
 	done, start := h.trackTest(id), time.Now()
 	defer lockFor(&h.pairMu, id)()
 	p, err := h.testWithin(ctx, id, defaultTestWindow)
+	if err == nil {
+		sc := h.measureSpeed(ctx, p)
+		if q, uerr := h.updatePair(id, func(q *Pair) { q.Speed = sc }); uerr == nil {
+			p = q
+		}
+	}
 	done(err, !p.TestedAt.Before(start))
 	return p, err
 }
