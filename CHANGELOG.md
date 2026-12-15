@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.5]
+
+### Hub tunnels
+
+- Deploying a tunnel now checks both servers' used 10.77 subnets, including stored tunnels and host interfaces, and picks an index that is free on both.
+- Fixes deploy failures when one server already used the subnet chosen on the other.
+- Older nodes without subnet reporting fall back to the previous behavior until updated.
+
 ## [2.3.4]
 
 ### Hub servers
