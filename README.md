@@ -1,5 +1,3 @@
-<p align="center"><img src="assets/meshgate-hero.svg" alt="MeshGate" width="960"></p>
-
 <p align="center"><b>English</b> · <a href="README_FA.md">فارسی</a></p>
 
 <p align="center">

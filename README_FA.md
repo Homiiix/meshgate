@@ -1,7 +1,5 @@
 <div dir="rtl">
 
-<p align="center"><img src="assets/meshgate-hero.svg" alt="MeshGate" width="960"></p>
-
 <p align="center"><a href="README.md">English</a> · <b>فارسی</b></p>
 
 > **MeshGate یک فورک از [C-Tunnel](https://github.com/CIAUB/C-Tunnel) ساخته‌ی CIAUB است.**
