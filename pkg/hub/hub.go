@@ -166,6 +166,7 @@ type Hub struct {
 	job         *trialJob // the dashboard's current or last trial
 	testing     sync.Map  // pair id -> start time of a running test
 	testRefused sync.Map  // pair id -> testRefusal
+	mon         *monitor  // live metrics (see monitor.go)
 }
 
 func New(opt Options) (*Hub, error) {
@@ -175,7 +176,7 @@ func New(opt Options) (*Hub, error) {
 	if err := os.MkdirAll(opt.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	h := &Hub{opt: opt, conns: map[string]*conn{}, upgrade: websocket.Upgrader{
+	h := &Hub{opt: opt, conns: map[string]*conn{}, mon: newMonitor(), upgrade: websocket.Upgrader{
 		ReadBufferSize: 4096, WriteBufferSize: 4096,
 		// Nodes are not browsers: refuse any request carrying an Origin.
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
@@ -815,6 +816,7 @@ func (h *Hub) Close() {
 		h.trialEnd()
 	}
 	h.waitTrial(90 * time.Second)
+	h.stopMonitor()
 	h.cmu.Lock()
 	h.closing = true
 	for id, c := range h.conns {

@@ -261,8 +261,14 @@ func session(ctx context.Context, id Identity, ex Executor, guard *control.Guard
 			continue
 		}
 		go func() {
-			exMu.Lock()
-			defer exMu.Unlock()
+			// Metrics are read-only and polled every few seconds: they must
+			// not queue behind a deploy, so they take their own lock.
+			mu := &exMu
+			if op.Action == control.ActMetrics {
+				mu = &metricsMu
+			}
+			mu.Lock()
+			defer mu.Unlock()
 			_ = send(execute(sctx, ex, op))
 		}()
 	}
@@ -318,6 +324,24 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 		if err != nil {
 			return fail(err)
 		}
+	case control.ActMetrics:
+		mx, ok := ex.(MetricsExecutor)
+		if !ok {
+			return fail(fmt.Errorf("unsupported action %q", op.Action))
+		}
+		var p control.MetricsRequest
+		if len(op.Payload) > 0 {
+			if err := json.Unmarshal(op.Payload, &p); err != nil {
+				return fail(err)
+			}
+		}
+		mctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		res, err := mx.Metrics(mctx, p)
+		cancel()
+		if err != nil {
+			return fail(err)
+		}
+		result = res
 	case control.ActGroupPut, control.ActGroupRemove, control.ActGroupStatus:
 		gx, ok := ex.(GroupExecutor)
 		if !ok {

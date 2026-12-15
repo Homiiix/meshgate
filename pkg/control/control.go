@@ -47,6 +47,11 @@ const (
 	ActGroupPut    = "group-put"    // create or replace a group; returns the stored group
 	ActGroupRemove = "group-remove" // remove a group, members go back to standalone
 	ActGroupStatus = "group-status" // live member health of a group
+
+	// ActMetrics reports host usage and every tunnel's traffic counters, with
+	// latency for the tunnels named in MetricsRequest.Ping. Read-only: the
+	// node answers it next to a running deploy instead of queueing behind it.
+	ActMetrics = "metrics"
 )
 
 var (

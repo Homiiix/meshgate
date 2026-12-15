@@ -23,3 +23,6 @@ func SetRollbackBudget(d time.Duration) (restore func()) {
 func (h *Hub) DeployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
 	return h.deployWithin(ctx, id, install, window)
 }
+
+// SampleOnce runs one live-metrics poll (tests drive it instead of the loop).
+func (h *Hub) SampleOnce(ctx context.Context) { h.sampleOnce(ctx) }

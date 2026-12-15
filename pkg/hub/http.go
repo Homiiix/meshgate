@@ -111,6 +111,7 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/pairs/{id}", w.auth(w.editPair))
 	mux.HandleFunc("POST /api/trial", w.auth(w.startTrial))
 	mux.HandleFunc("POST /api/trial/stop", w.auth(w.stopTrial))
+	mux.HandleFunc("GET /api/live", w.auth(w.live))
 	mux.HandleFunc("GET /install/{code}", h.serveInstall)
 	mux.HandleFunc("GET /install/{code}/{file}", h.serveInstall)
 	mux.HandleFunc("POST /api/groups", w.auth(w.putGroup))

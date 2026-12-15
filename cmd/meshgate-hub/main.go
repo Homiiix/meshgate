@@ -132,6 +132,7 @@ Flags:
 		return
 	}
 
+	h.StartMonitor()
 	if !h.HasPassword() {
 		pw := randomPassword()
 		if err := h.SetPassword(pw); err != nil {

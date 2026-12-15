@@ -44,6 +44,16 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
 .toast{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--acc);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px #0005}.toast.ok{border-left-color:var(--ok)}.toast.bad{border-left-color:var(--bad)}
 .spin{display:inline-block;width:10px;height:10px;border:2px solid var(--bd);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite;margin-right:5px;vertical-align:-1px}@keyframes sp{to{transform:rotate(360deg)}}
 #login{max-width:340px;margin:12vh auto}#login .card{display:grid;gap:10px}
+.seg{display:inline-flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden}.seg button{background:transparent;color:var(--mut);border:0;border-radius:0;padding:4px 10px;font-size:12px}.seg button.on{background:var(--acc);color:#fff}
+.lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+.lc{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;cursor:pointer}.lc.open{grid-column:1/-1;cursor:default}
+.lc .hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.lc .nums{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 4px;font-size:13px}.lc .nums b{font-size:15px}
+.in{color:var(--acc)}.out{color:var(--ok)}.lat{color:var(--warn)}
+canvas{display:block;width:100%}
+.meter{height:5px;background:var(--bd);border-radius:99px;overflow:hidden;margin:2px 0 6px}.meter i{display:block;height:100%;background:var(--acc)}.meter i.hi{background:var(--warn)}.meter i.cr{background:var(--bad)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-top:8px}.charts .t{font-size:12px;color:var(--mut);margin-bottom:2px}
+.lg{display:flex;gap:12px;font-size:12px;color:var(--mut);margin-top:4px;flex-wrap:wrap}.lg i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
+#tip{position:fixed;z-index:30;pointer-events:none;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;font-size:12px;box-shadow:0 4px 16px #0006;white-space:nowrap}
 .hide{display:none!important}
 @media(max-width:700px){table.cards thead{display:none}table.cards tr{display:block;border-top:1px solid var(--bd);padding:6px 0}
  table.cards td{display:flex;justify-content:space-between;gap:10px;border:0;padding:4px 2px}table.cards td[data-l]::before{content:attr(data-l);color:var(--mut);font-size:12px}
@@ -59,7 +69,7 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
 
 <div id="app" class="hide">
 <header><b>MeshGate Hub</b>
-  <nav><button data-tab="overview" class="on">Overview</button><button data-tab="testing">Testing</button><button data-tab="tunnels">Tunnels</button></nav>
+  <nav><button data-tab="overview" class="on">Overview</button><button data-tab="live">Live</button><button data-tab="testing">Testing</button><button data-tab="tunnels">Tunnels</button></nav>
   <span class="sp"></span><span id="sum" class="mut small"></span>
   <button class="g s" id="theme" title="Switch theme">Theme</button><button class="g s" id="logout">Sign out</button></header>
 <div id="lost" class="hide" style="background:var(--bad);color:#fff;padding:6px 18px">Connection to the hub lost — retrying…</div>
@@ -73,6 +83,21 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
     <details id="joinAlt" class="hide" style="margin-top:8px"><summary>MeshGate is already installed there</summary><div class="small mut">Then this is enough:</div><pre id="joinCmd2"></pre></details>
   </div>
   <table class="cards"><thead><tr><th>Name</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
+</section>
+
+<section data-page="live" class="card hide">
+  <h2>Live traffic<span class="sp"></span><span class="seg" id="lRange"><button data-r="15m" class="on">15 min</button><button data-r="1h">1 h</button><button data-r="6h">6 h</button><button data-r="24h">24 h</button></span></h2>
+  <div class="stats" id="lStats"></div>
+  <div style="margin-top:12px"><canvas id="cTotal" data-h="190"></canvas>
+  <div class="lg"><span><i style="background:var(--acc)"></i>from Kharej (into Iran)</span><span><i style="background:var(--ok)"></i>to Kharej (out of Iran)</span><span id="lNote"></span></div></div>
+</section>
+<section data-page="live" class="card hide">
+  <h2>Tunnels<span class="sp"></span><span class="small mut">Measured on the Iran side · click a tunnel for graphs</span></h2>
+  <div class="lgrid" id="lPairs"></div>
+</section>
+<section data-page="live" class="card hide">
+  <h2>Servers</h2>
+  <div class="lgrid" id="lNodes"></div>
 </section>
 
 <section data-page="testing" class="card hide">
@@ -151,7 +176,7 @@ const fam=f=>f?`<span class="b fam">${esc(f)}</span>`:"";
 const lock=m=>M(m).encrypted?'<span class="b lock" title="Encrypted">encrypted</span>':"";
 const openDetails=new Set(); // pros/caveats the owner expanded survive the 3 s refresh
 document.addEventListener("toggle",e=>{const m=e.target.dataset&&e.target.dataset.m;if(m)e.target.open?openDetails.add(m):openDetails.delete(m)},true);
-function setTab(t){tab=t;document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
+function setTab(t){tab=t;$("tip").classList.add("hide");if(t==="live")setTimeout(loadLive,0);document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
   document.querySelectorAll("[data-page]").forEach(s=>s.classList.toggle("hide",s.dataset.page!==t));render()}
 function opts(sel){$(sel).innerHTML=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("")}
 function render(){
@@ -310,6 +335,94 @@ document.addEventListener("change",async e=>{const id=e.target.dataset.addr,bk=e
   try{if(id){await api("PUT",`/api/nodes/${id}`,{address:e.target.value.trim()});load()}
   else if(bk){if(!confirm(`Set the automatic backup method to "${e.target.value||"none"}"? The tunnel is redeployed on both servers.`)){load();return}
     await api("PUT",`/api/pairs/${bk}/backup`,{backup_method:e.target.value});load()}}catch(err){alert(err.message);load()}});
+// ---------------------------------------------------------------- Live page
+let L=null,lRange="15m",lBusy=false;const lOpen=new Set();
+const RANGE_MS={"15m":9e5,"1h":36e5,"6h":216e5,"24h":864e5};
+const fmtRate=v=>v==null||v<0?"–":v>=1000?(v/1000).toFixed(2)+" Gbit/s":v>=100?v.toFixed(0)+" Mbit/s":v>=1?v.toFixed(1)+" Mbit/s":v>0?(v*1000).toFixed(0)+" kbit/s":"0";
+const fmtBytes=b=>{if(!b)return"0 B";const u=["B","KB","MB","GB","TB"];let i=0;while(b>=1024&&i<4){b/=1024;i++}return(b>=100||i===0?b.toFixed(0):b.toFixed(1))+" "+u[i]};
+const fmtMs=v=>v==null||v<0?"–":v.toFixed(v<10?1:0)+" ms";
+const fmtDur=s=>{if(!s)return"–";const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?`${d}d ${h}h`:h?`${h}h ${m}m`:`${m}m`};
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function nice(v){if(v<=0)return 1;const e=Math.pow(10,Math.floor(Math.log10(v))),f=v/e;return(f<=1?1:f<=2?2:f<=5?5:10)*e}
+// chart draws time series on a canvas: series [{v:[],color,fill,label,fmt}], o {h,spark,fmt,ymax}.
+function chart(cv,t,series,o){
+  const dpr=window.devicePixelRatio||1,w=Math.max(cv.clientWidth,60),h=o.h||+cv.dataset.h||60;
+  cv.width=w*dpr;cv.height=h*dpr;cv.style.height=h+"px";const g=cv.getContext("2d");g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const sp=!!o.spark,pl=sp?1:76,pr=sp?1:8,pt=sp?3:8,pb=sp?1:20,t1=L.now,t0=t1-RANGE_MS[lRange];
+  let ym=0;series.forEach(s=>{if(!s.hidden)s.v.forEach(v=>{if(v>ym)ym=v})});ym=o.ymax||nice(ym*1.1);
+  const X=tt=>pl+(tt-t0)/(t1-t0)*(w-pl-pr),Y=v=>h-pb-(Math.min(v,ym)/ym)*(h-pt-pb);
+  const mut=cssv("--mut"),bd=cssv("--bd");g.font="11px system-ui,sans-serif";
+  if(!sp){g.strokeStyle=bd;g.fillStyle=mut;g.lineWidth=1;g.textAlign="right";g.textBaseline="middle";
+    for(let i=0;i<=4;i++){const v=ym*i/4,yy=Math.round(Y(v))+.5;g.beginPath();g.moveTo(pl,yy);g.lineTo(w-pr,yy);g.stroke();g.fillText((o.fmt||String)(v),pl-6,yy)}
+    g.textAlign="center";g.textBaseline="top";for(let i=0;i<=4;i++){const tt=t0+(t1-t0)*i/4,d=new Date(tt);
+      g.fillText(d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),Math.min(Math.max(X(tt),pl+16),w-pr-16),h-pb+5)}}
+  // A gap wider than three sample steps (or 90 s) breaks the line.
+  const steps=[];for(let i=1;i<t.length;i++)steps.push(t[i]-t[i-1]);steps.sort((a,b)=>a-b);const gap=Math.max(3*(steps[steps.length>>1]||5000),9e4);
+  series.forEach(s=>{if(s.hidden)return;const c=s.color;let seg=[];const segs=[];
+    for(let i=0;i<t.length;i++){const v=s.v[i];if(v==null||v<0||(i&&t[i]-t[i-1]>gap&&seg.length)){if(seg.length)segs.push(seg);seg=[];if(v==null||v<0)continue}seg.push([X(t[i]),Y(v)])}
+    if(seg.length)segs.push(seg);
+    segs.forEach(p=>{if(p.length===1){g.fillStyle=c;g.fillRect(p[0][0]-1,p[0][1]-1,3,3);return}
+      g.beginPath();g.moveTo(p[0][0],p[0][1]);p.forEach(q=>g.lineTo(q[0],q[1]));g.strokeStyle=c;g.lineWidth=sp?1.2:1.6;g.lineJoin="round";g.stroke();
+      if(s.fill){g.lineTo(p[p.length-1][0],h-pb);g.lineTo(p[0][0],h-pb);g.closePath();g.globalAlpha=.14;g.fillStyle=c;g.fill();g.globalAlpha=1}})});
+  if(o.marks)o.marks.forEach(i=>{g.fillStyle=cssv("--bad");g.fillRect(X(t[i])-1.5,pt,3,6)});
+  cv._d={t,series,X,pl,pr,w};
+}
+function hoverChart(e){const cv=e.target,d=cv._d,tip=$("tip");if(!d||!d.t.length||cv.dataset.spark){tip.classList.add("hide");return}
+  const r=cv.getBoundingClientRect(),mx=e.clientX-r.left;let bi=0,bd=1e9;d.t.forEach((tt,i)=>{const dx=Math.abs(d.X(tt)-mx);if(dx<bd){bd=dx;bi=i}});
+  if(bd>40){tip.classList.add("hide");return}
+  tip.innerHTML=`<b>${esc(new Date(d.t[bi]).toLocaleTimeString())}</b>`+d.series.map(s=>`<div><span style="color:${s.color}">●</span> ${esc(s.label)}: ${esc((s.fmt||String)(s.v[bi]))}</div>`).join("");
+  tip.classList.remove("hide");tip.style.left=Math.min(e.clientX+14,innerWidth-tip.offsetWidth-8)+"px";tip.style.top=(e.clientY+14)+"px"}
+document.addEventListener("mousemove",e=>{if(e.target.tagName==="CANVAS")hoverChart(e);else $("tip").classList.add("hide")});
+async function loadLive(){if(tab!=="live"||lBusy||document.hidden)return;lBusy=true;
+  try{L=await api("GET",`/api/live?range=${lRange}`);renderLive()}catch(e){}finally{lBusy=false}}
+function meter(pct){const c=pct>=90?"cr":pct>=70?"hi":"";return `<div class="meter"><i class="${c}" style="width:${Math.max(0,Math.min(100,pct||0))}%"></i></div>`}
+function renderLive(){if(!L)return;
+  const ps=L.pairs||[],rx=ps.reduce((a,p)=>a+(p.rx_mbps>0?p.rx_mbps:0),0),tx=ps.reduce((a,p)=>a+(p.tx_mbps>0?p.tx_mbps:0),0);
+  const rtts=ps.map(p=>p.rtt).filter(v=>v>=0),up=ps.filter(p=>p.up).length,used=ps.reduce((a,p)=>a+p.used_rx+p.used_tx,0);
+  const rl={"15m":"15 min","1h":"1 hour","6h":"6 hours","24h":"24 hours"}[lRange];
+  $("lStats").innerHTML=[["From Kharej now",`<span class="in">${fmtRate(rx)}</span>`],["To Kharej now",`<span class="out">${fmtRate(tx)}</span>`],
+    ["Tunnels up",`${up}/${ps.length}`],["Average ping",fmtMs(rtts.length?rtts.reduce((a,b)=>a+b,0)/rtts.length:-1)],[`Used in ${rl}`,fmtBytes(used)]]
+    .map(([k,v])=>`<div class="stat"><span class="mut small">${k}</span><b>${v}</b></div>`).join("");
+  const T=L.total||{t:[],a:[],b:[]};
+  chart($("cTotal"),T.t,[{v:T.a,color:cssv("--acc"),fill:true,label:"from Kharej",fmt:fmtRate},{v:T.b,color:cssv("--ok"),fill:true,label:"to Kharej",fmt:fmtRate}],{fmt:fmtRate});
+  $("lNote").textContent=T.t.length<2?"collecting samples… (every 5 s while this page is open)":"";
+  $("lPairs").innerHTML=ps.map(p=>{const open=lOpen.has(p.id),st=p.missing?"missing":p.up?(p.loss>=100?"no reply":"up"):(p.service||"down");
+    const ok=p.up&&p.loss<100;
+    return `<div class="lc ${open?"open":""}" data-lp="${esc(p.id)}"><div class="hd"><span class="dot ${ok?"on":""}"></span><b>${esc(p.name)}</b><span class="sp" style="flex:1"></span><span class="b ${ok?"healthy":p.up?"degraded":"failed"}">${esc(st)}</span></div>
+     <div class="mut small">${esc(p.active_method||p.method)}${p.on_backup?' <span class="b degraded">on backup</span>':""} · ${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</div>
+     <div class="nums"><span>↓ <b class="in">${p.traffic_known?fmtRate(p.rx_mbps):"n/a"}</b></span><span>↑ <b class="out">${p.traffic_known?fmtRate(p.tx_mbps):"n/a"}</b></span>
+     <span>ping <b class="lat">${fmtMs(p.rtt)}</b>${p.jitter>=0?` <span class="mut small">±${p.jitter.toFixed(1)}</span>`:""}</span><span>loss <b>${p.loss>=0?p.loss.toFixed(0)+"%":"–"}</b></span></div>
+     <div class="small mut">${p.traffic_known?`used ${fmtBytes(p.used_rx+p.used_tx)} in ${rl} · total ${fmtBytes(p.rx_total+p.tx_total)}`:"this tool reports no traffic counters"}${p.uptime_sec?` · up ${fmtDur(p.uptime_sec)}`:""}${p.probe?` · ping via ${esc(p.probe)}`:""}</div>
+     ${open?`<div class="charts"><div><div class="t">Bandwidth</div><canvas data-c="bw" data-id="${esc(p.id)}" data-h="170"></canvas><div class="lg"><span><i style="background:var(--acc)"></i>from Kharej</span><span><i style="background:var(--ok)"></i>to Kharej</span></div></div>
+       <div><div class="t">Latency (red marks: packet loss)</div><canvas data-c="lat" data-id="${esc(p.id)}" data-h="170"></canvas></div></div>`
+       :`<canvas data-c="spark" data-spark="1" data-id="${esc(p.id)}" data-h="38" style="margin-top:6px"></canvas>`}</div>`}).join("")
+     ||`<div class="mut">No tunnels yet.</div>`;
+  ps.forEach(p=>{const H=p.hist||{t:[],a:[],b:[],c:[],d:[]};
+    document.querySelectorAll(`canvas[data-id="${CSS.escape(p.id)}"]`).forEach(cv=>{const k=cv.dataset.c;
+      if(k==="spark")chart(cv,H.t,[{v:H.a,color:cssv("--acc"),fill:true},{v:H.b,color:cssv("--ok")}],{spark:true});
+      else if(k==="bw")chart(cv,H.t,[{v:H.a,color:cssv("--acc"),fill:true,label:"from Kharej",fmt:fmtRate},{v:H.b,color:cssv("--ok"),fill:true,label:"to Kharej",fmt:fmtRate}],{fmt:fmtRate});
+      else{const marks=[];(H.d||[]).forEach((v,i)=>{if(v>0)marks.push(i)});
+        chart(cv,H.t,[{v:H.c||[],color:cssv("--warn"),label:"ping",fmt:fmtMs},{v:H.d||[],hidden:true,color:cssv("--bad"),label:"loss",fmt:v=>v<0?"–":v.toFixed(0)+"%"}],{fmt:fmtMs,marks})}})});
+  $("lNodes").innerHTML=(L.nodes||[]).map(n=>{const open=lOpen.has("n"+n.id),mem=n.mem_total?100*n.mem_used/n.mem_total:0,disk=n.disk_total?100*n.disk_used/n.disk_total:0;
+    return `<div class="lc ${open?"open":""}" data-ln="${esc(n.id)}"><div class="hd"><span class="dot ${n.online?"on":""}"></span><b>${esc(n.name)}</b><span class="sp" style="flex:1"></span>
+      <span class="small mut">${n.online?(n.has_host?`up ${fmtDur(n.uptime_sec)} · ${n.cores} CPU`:"update MeshGate on this server for usage figures"):"offline"}</span></div>
+      ${n.has_host?`<div class="nums"><span>CPU <b>${n.cpu.toFixed(0)}%</b></span><span>RAM <b>${fmtBytes(n.mem_used)}</b> <span class="mut small">/ ${fmtBytes(n.mem_total)}</span></span><span>load <b>${n.load1.toFixed(2)}</b></span>
+      <span>↓ <b class="in">${fmtRate(n.rx_mbps)}</b></span><span>↑ <b class="out">${fmtRate(n.tx_mbps)}</b></span></div>
+      <div class="small mut">CPU</div>${meter(n.cpu)}<div class="small mut">Memory ${mem.toFixed(0)}%</div>${meter(mem)}<div class="small mut">Disk ${fmtBytes(n.disk_used)} / ${fmtBytes(n.disk_total)}</div>${meter(disk)}`:""}
+      ${n.error&&n.online?`<div class="err">${esc(n.error)}</div>`:""}
+      ${open&&n.has_host?`<div class="charts"><div><div class="t">CPU and memory (%)</div><canvas data-nc="cpu" data-nid="${esc(n.id)}" data-h="160"></canvas><div class="lg"><span><i style="background:var(--acc)"></i>CPU</span><span><i style="background:var(--warn)"></i>memory</span></div></div>
+        <div><div class="t">Network card (all traffic of the server)</div><canvas data-nc="net" data-nid="${esc(n.id)}" data-h="160"></canvas><div class="lg"><span><i style="background:var(--acc)"></i>in</span><span><i style="background:var(--ok)"></i>out</span></div></div></div>`:""}</div>`}).join("");
+  (L.nodes||[]).forEach(n=>{const H=n.hist||{t:[],a:[],b:[],c:[],d:[]};
+    document.querySelectorAll(`canvas[data-nid="${CSS.escape(n.id)}"]`).forEach(cv=>{const pc=v=>v<0?"–":v.toFixed(0)+"%";
+      if(cv.dataset.nc==="cpu")chart(cv,H.t,[{v:H.a,color:cssv("--acc"),fill:true,label:"CPU",fmt:pc},{v:H.b,color:cssv("--warn"),label:"memory",fmt:pc}],{fmt:pc,ymax:100});
+      else chart(cv,H.t,[{v:H.c||[],color:cssv("--acc"),fill:true,label:"in",fmt:fmtRate},{v:H.d||[],color:cssv("--ok"),fill:true,label:"out",fmt:fmtRate}],{fmt:fmtRate})})});
+}
+$("lRange").onclick=e=>{const b=e.target.closest("button");if(!b)return;lRange=b.dataset.r;
+  document.querySelectorAll("#lRange button").forEach(x=>x.classList.toggle("on",x===b));L=null;loadLive()};
+document.addEventListener("click",e=>{const c=e.target.closest(".lc");if(!c||e.target.closest("canvas")&&c.classList.contains("open"))return;
+  const k=c.dataset.lp||("n"+c.dataset.ln);lOpen.has(k)?lOpen.delete(k):lOpen.add(k);renderLive()});
+window.addEventListener("resize",()=>{if(tab==="live")renderLive()});
+setInterval(loadLive,5000);
 load().then(()=>{if($("app").classList.contains("hide"))show(false)});
 // Refresh every 3 s. Only skip while the owner edits a control inside a table
 // that render() rebuilds (server address, backup selector); focus left on any
@@ -317,6 +430,6 @@ load().then(()=>{if($("app").classList.contains("hide"))show(false)});
 setInterval(()=>{const a=document.activeElement;if($("app").classList.contains("hide"))return;
   if(a&&a.matches("input,select")&&a.closest("#nodes,#pairs"))return;load()},3000);
 </script>
-<div id="toasts"></div>
+<div id="toasts"></div><div id="tip" class="hide"></div>
 </body>
 </html>
