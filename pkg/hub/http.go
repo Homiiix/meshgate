@@ -292,7 +292,7 @@ type methodView struct {
 	Family    string   `json:"family"`
 	Summary   string   `json:"summary,omitempty"`
 	Encrypted bool     `json:"encrypted"`
-	Backups   []string `json:"backups,omitempty"` // valid automatic fallback methods
+	Backups   []string `json:"backups,omitempty"`   // valid automatic fallback methods
 	Groupable bool     `json:"groupable,omitempty"` // may be a group member (built-in port forward)
 }
 
