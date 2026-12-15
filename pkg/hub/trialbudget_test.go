@@ -112,7 +112,7 @@ func TestCloseEndsEveryTrialAndWaitsForCleanup(t *testing.T) {
 	slow.mu.Lock()
 	removed := strings.Join(slow.removed, ",")
 	slow.mu.Unlock()
-	if !strings.Contains(removed, "trial") {
+	if removed == "" || !strings.Contains(removed, "tr-") && removed != "trial" && !strings.HasPrefix(removed, "trial,") {
 		t.Fatalf("test tunnel not removed before shutdown (removed: %q)", removed)
 	}
 	if err := r.hub.StartTrial(hub.TrialRequest{Iran: iran, Kharej: kharej, Methods: []string{"gre"}}); err == nil || !strings.Contains(err.Error(), "shutting down") {

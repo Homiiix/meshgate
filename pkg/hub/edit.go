@@ -30,8 +30,8 @@ func (h *Hub) checkEdit(id string, s *PairSpec) (Pair, error) {
 	if err := h.validate(s, id); err != nil {
 		return Pair{}, err
 	}
-	if s.Name == trialPairName {
-		return Pair{}, fmt.Errorf("%q is reserved for the Testing page", trialPairName)
+	if isTrialPairName(s.Name) {
+		return Pair{}, fmt.Errorf("%q is reserved for the Testing page", s.Name)
 	}
 	for _, g := range h.st.Groups {
 		for _, m := range g.Members {

@@ -121,7 +121,10 @@ func TestCutOffImportIsRolledBackOnBothServersInParallel(t *testing.T) {
 	}
 	for name, ex := range map[string]*fakeExec{"iran": iranEx.fakeExec, "kharej": kharejEx.fakeExec} {
 		ex.mu.Lock()
-		running := ex.running["trial"]
+		running := false
+		for _, up := range ex.running {
+			running = running || up
+		}
 		ex.mu.Unlock()
 		if running {
 			t.Fatalf("test tunnel still running on %s", name)
@@ -147,7 +150,10 @@ func TestRollbackDeadlinesAreIndependent(t *testing.T) {
 	r.join("frankfurt", "10.0.0.2", kharejEx)
 	cutOffTrial(t, r)
 	kharejEx.mu.Lock()
-	running, removals := kharejEx.running["trial"], len(kharejEx.removed)
+	running, removals := false, len(kharejEx.removed)
+	for _, up := range kharejEx.running {
+		running = running || up
+	}
 	kharejEx.mu.Unlock()
 	// Exactly one Kharej removal: the rollback's own. Had it been cut short,
 	// the pair would keep KharejTunnel and the trial's cleanup would remove

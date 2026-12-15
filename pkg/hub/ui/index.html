@@ -263,7 +263,7 @@ function render(){
 function renderPairs(){
   if(document.activeElement?.closest('#pairs'))return;
   const trialRunning=S.trial&&S.trial.running;
-  $("pairs").innerHTML=S.pairs.filter(p=>!(p.name==="trial"&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
+  $("pairs").innerHTML=S.pairs.filter(p=>!(isTrialPair(p)&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
    const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
    return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
    <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
@@ -292,6 +292,7 @@ function noticeChanges(){const now=new Set(S.pairs.filter(p=>p.testing).map(p=>p
     toast(`<b>Test finished</b>: ${okN} of ${r.length} methods work${S.trial.best?` · best <b>${esc(S.trial.best)}</b>`:""}${S.trial.error?` · <span class="err">${esc(S.trial.error)}</span>`:""} <button class="s" data-goto="testing">Show results</button>`,okN?"ok":"bad",30000);
     $("tIran").value=S.trial.iran;$("tKharej").value=S.trial.kharej;$("filter").value=""}
   prevTrialRunning=run}
+const isTrialPair=p=>p.name==="trial"||/^tr-[0-9a-f]{7}$/.test(p.name);
 const pairName=id=>(S.pairs.find(p=>p.id===id)||{name:"(deleted)"}).name;
 function renderGroups(){
   $("groups").innerHTML=(S.groups||[]).map(g=>{const busy=g.state==="pending";
@@ -303,7 +304,7 @@ function renderGroups(){
 }
 let gEdit="";
 function fillGroupMembers(keep){const iran=$("gIran").value,cur={};(keep||[]).forEach(m=>cur[m.pair]=m);
-  const ps=S.pairs.filter(p=>p.iran===iran&&M(p.method).groupable&&p.name!=="trial");
+  const ps=S.pairs.filter(p=>p.iran===iran&&M(p.method).groupable&&!isTrialPair(p));
   $("gMembers").innerHTML=ps.map(p=>{const m=cur[p.id],def=((p.ports||[])[0]||"").split("=").pop();
    return `<tr><td data-l="Use"><input type="checkbox" data-gm="${esc(p.id)}" ${m?"checked":""} style="width:auto"></td><td data-l="Tunnel"><b>${esc(p.name)}</b> <span class="mut small">${esc(p.method)} → ${esc(nodeName(p.kharej))}</span></td>
    <td data-l="Service port"><input data-gt="${esc(p.id)}" value="${esc(m?m.target:def)}" inputmode="numeric" style="max-width:110px"></td><td data-l="Weight"><input data-gw="${esc(p.id)}" value="${esc(m?m.weight||1:1)}" inputmode="numeric" style="max-width:70px"></td></tr>`}).join("")

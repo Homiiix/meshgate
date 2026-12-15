@@ -218,7 +218,7 @@ func New(opt Options) (*Hub, error) {
 	// so new trials can run, and keep it visible: it may still run on the
 	// servers until the owner deletes it.
 	for _, p := range h.st.Pairs {
-		if p.Name == trialPairName {
+		if isTrialPairName(p.Name) {
 			p.Name = h.freeNameLocked("trial-old")
 			p.State, p.LastError = StateDegraded, "left over from an interrupted test; delete it"
 		}
