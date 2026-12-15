@@ -6,6 +6,8 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
+# Settings chosen at install time, e.g. MESHGATE_HUB_PUBLIC_CERT=1
+EnvironmentFile=-/etc/meshgate-hub/hub.env
 ExecStart=/usr/local/bin/meshgate-hub -listen :8443
 Restart=always
 RestartSec=5
