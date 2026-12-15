@@ -84,6 +84,11 @@ type TunnelStatus struct {
 	TxBytes uint64 `json:"tx_bytes"`
 }
 
+// SubnetsResult lists the 10.77.N subnet indices in use on a node.
+type SubnetsResult struct {
+	Used []int `json:"used"`
+}
+
 // TestResult is an end-to-end probe across a tunnel from one side.
 type TestResult struct {
 	Name   string  `json:"name"`

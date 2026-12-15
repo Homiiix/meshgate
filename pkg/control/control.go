@@ -62,6 +62,12 @@ const (
 	// starts the installer in a separate transient systemd unit. The node
 	// answers "started" before restarting its own meshgate-node service.
 	ActUpdate = "update"
+
+	// ActSubnets reports every 10.77.N subnet in use on this server: tunnels
+	// in the MeshGate store and any 10.77 address already on a host interface.
+	// The hub uses both servers' sets before deploying a pair so its chosen
+	// subnet index is free on both ends.
+	ActSubnets = "subnets"
 )
 
 var (

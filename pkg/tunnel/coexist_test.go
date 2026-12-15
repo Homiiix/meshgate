@@ -15,6 +15,9 @@ func TestNextIndexSkipsSubnetsAlreadyOnTheHost(t *testing.T) {
 	if got := NextIndex([]catalog.TunnelConfig{{Index: 2}}); got != 4 {
 		t.Fatalf("NextIndex = %d, want 4 (1 and 3 on the host, 2 in the store)", got)
 	}
+	if got := HostSubnetIndices(); len(got) != 2 || got[0] != 1 || got[1] != 3 {
+		t.Fatalf("HostSubnetIndices = %v, want [1 3]", got)
+	}
 }
 
 func TestInterfaceNamesDoNotCollideWithCTunnel(t *testing.T) {

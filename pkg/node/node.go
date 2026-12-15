@@ -49,6 +49,12 @@ type Updater interface {
 	Update(ctx context.Context) error
 }
 
+// SubnetReporter is implemented by nodes that can tell the hub which 10.77.N
+// subnets are already used on that server (store and host interfaces).
+type SubnetReporter interface {
+	UsedSubnets() ([]int, error)
+}
+
 // Identity is this node's enrollment, stored 0600 in <dir>/node.json.
 type Identity struct {
 	Node       string             `json:"node"`
@@ -364,6 +370,16 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 			return fail(err)
 		}
 		result = res
+	case control.ActSubnets:
+		sx, ok := ex.(SubnetReporter)
+		if !ok {
+			return fail(fmt.Errorf("unsupported action %q", op.Action))
+		}
+		used, err := sx.UsedSubnets()
+		if err != nil {
+			return fail(err)
+		}
+		result = control.SubnetsResult{Used: used}
 	case control.ActUpdate:
 		ux, ok := ex.(Updater)
 		if !ok {

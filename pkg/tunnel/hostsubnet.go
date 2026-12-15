@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -13,6 +14,19 @@ var hostSubnets = func() map[int]bool {
 	for n := range subnetOwners() {
 		out[n] = true
 	}
+	return out
+}
+
+// HostSubnetIndices returns the sorted N of every 10.77.N.0/24 assigned to an
+// interface on this host, for the hub's cross-server subnet check.
+func HostSubnetIndices() []int {
+	out := make([]int, 0)
+	for n := range hostSubnets() {
+		if n > 0 {
+			out = append(out, n)
+		}
+	}
+	sort.Ints(out)
 	return out
 }
 

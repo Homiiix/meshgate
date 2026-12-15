@@ -594,7 +594,8 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 	if kharejN.Address() == "" || iranN.Address() == "" {
 		return h.fail(id, errors.New("a server has no known public address; set it on the Servers page"))
 	}
-	// Index allocation happens on the nodes; serialize deploys that touch them.
+	// Subnet index allocation happens on the hub after querying both servers;
+	// serialize deploys that touch them.
 	first, second := p.Iran, p.Kharej
 	if second < first {
 		first, second = second, first
@@ -616,8 +617,12 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel = "", "" })
 	}
 
+	idx, err := h.pairSubnetIndex(ictx, p)
+	if err != nil {
+		return h.fail(id, err)
+	}
 	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
-		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod}
+		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod, Index: idx}
 	r, err := h.Call(ictx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if err != nil {
 		if ictx.Err() != nil { // cut off: the node may still finish the create

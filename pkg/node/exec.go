@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -154,6 +155,33 @@ func (e *TunnelExecutor) Remove(name string) error {
 	// Drop the add-on's rendered configs too: they hold keys derived from the
 	// removed tunnel's secret (rotation must leave nothing behind).
 	return addon.RemoveRun(filepath.Join(e.StoreDir, "addons"), name)
+}
+
+// UsedSubnets reports every 10.77.N subnet this server must not reuse: all
+// tunnels kept in its store (even stopped ones) plus any 10.77.N address
+// already assigned to an interface by MeshGate, c-tunnel or another tool.
+func (e *TunnelExecutor) UsedSubnets() ([]int, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	st, err := e.store()
+	if err != nil {
+		return nil, err
+	}
+	used := map[int]bool{}
+	for _, tc := range st.Tunnels {
+		if tc.Index > 0 {
+			used[tc.Index] = true
+		}
+	}
+	for _, n := range tunnel.HostSubnetIndices() {
+		used[n] = true
+	}
+	out := make([]int, 0, len(used))
+	for n := range used {
+		out = append(out, n)
+	}
+	sort.Ints(out)
+	return out, nil
 }
 
 func (e *TunnelExecutor) Status(name string) ([]control.TunnelStatus, error) {
