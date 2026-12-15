@@ -161,6 +161,7 @@ canvas{display:block;width:100%}
 
 <script>
 let csrf="",S={nodes:[],pairs:[],methods:[],last_trials:{}},tab="overview",fails=0;const $=id=>document.getElementById(id);
+const num=v=>typeof v==="number"&&isFinite(v)?v:0; // the hub may omit zero values
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(method,path,body){
   const r=await fetch(path,{method,headers:body?{"Content-Type":"application/json","X-MG-CSRF":csrf}:{"X-MG-CSRF":csrf},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});
@@ -170,6 +171,8 @@ async function api(method,path,body){
 function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app)$("pw").focus()}
 async function load(){try{S=await api("GET","/api/state");csrf=S.csrf;fails=0;$("lost").classList.add("hide");show(true);render()}
   catch(e){if(e.message!=="login required"&&++fails>1)$("lost").classList.remove("hide")}}
+// One section failing to draw must not blank the others.
+const safe=f=>{try{f()}catch(e){console.error(e)}};
 const nodeName=id=>(S.nodes.find(n=>n.id===id)||{name:"?"}).name;
 const M=name=>S.methods.find(m=>m.name===name)||{name,family:"",encrypted:false,backups:[]};
 const fam=f=>f?`<span class="b fam">${esc(f)}</span>`:"";
@@ -190,7 +193,7 @@ function render(){
    <td data-l="Address"><input value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"")}</td>
    <td><button class="g s" data-delnode="${esc(n.id)}">Remove</button></td></tr>`).join("")||`<tr><td colspan=4 class="mut">Add both servers to get started: click “Add server”.</td></tr>`;
   const trialRunning=S.trial&&S.trial.running;
-  $("pairs").innerHTML=S.pairs.filter(p=>!(p.name==="trial"&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${t.rtt_ms.toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
+  $("pairs").innerHTML=S.pairs.filter(p=>!(p.name==="trial"&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
    const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
    return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
    <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
@@ -199,13 +202,13 @@ function render(){
    <td><div class="row"><button class="g s" ${busy||p.testing?"disabled":""} data-act="test" data-id="${esc(p.id)}">${p.testing?"Testing…":"Test"}</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
    <button class="g s" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="g s" ${busy?"disabled":""} data-edit="${esc(p.id)}">Edit</button><button class="r s" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
    ||`<tr><td colspan=7 class="mut">No tunnels yet. Run a test on the Testing page, or click “New tunnel”.</td></tr>`;
-  renderTesting();renderGroups();noticeChanges();
+  safe(renderTesting);safe(renderGroups);safe(noticeChanges);
 }
-function sideRes(label,t){if(!t)return"";return `<div class="small ${t.ok?"mut":"err"}">${label}: ${t.ok?`${t.rtt_ms.toFixed(1)} ms · ${t.loss_pct.toFixed(0)}% loss`:esc(t.detail||"no answer")}</div>`}
+function sideRes(label,t){if(!t)return"";return `<div class="small ${t.ok?"mut":"err"}">${label}: ${t.ok?`${num(t.rtt_ms).toFixed(1)} ms · ${num(t.loss_pct).toFixed(0)}% loss`:esc(t.detail||"no answer")}</div>`}
 function testCell(p){if(p.testing)return '<span class="spin"></span><span class="small">testing… (up to 30 s)</span>';
   if(p.test_error)return `<div class="err">Test did not run: ${esc(p.test_error)}</div>`;
   const t=p.iran_test;if(!t)return '<span class="mut small">not tested</span>';
-  return `<b>${t.ok?t.rtt_ms.toFixed(1)+" ms":"–"}</b>${sideRes("Iran side",p.iran_test)}${sideRes("Kharej side",p.kharej_test)}${p.tested_at&&!p.tested_at.startsWith("0001")?`<div class="small mut">tested ${esc(new Date(p.tested_at).toLocaleTimeString())}</div>`:""}`}
+  return `<b>${t.ok?num(t.rtt_ms).toFixed(1)+" ms":"–"}</b>${sideRes("Iran side",p.iran_test)}${sideRes("Kharej side",p.kharej_test)}${p.tested_at&&!p.tested_at.startsWith("0001")?`<div class="small mut">tested ${esc(new Date(p.tested_at).toLocaleTimeString())}</div>`:""}`}
 function toast(html,kind,ms){const d=document.createElement("div");d.className="toast "+(kind||"");d.innerHTML=html+' <button class="g s" style="float:right">×</button>';
   d.querySelector("button").onclick=()=>d.remove();$("toasts").appendChild(d);setTimeout(()=>d.remove(),ms||12000)}
 // Notice finished tests and trials, so a result never appears silently.
@@ -213,7 +216,7 @@ let prevTesting=new Set(),prevTrialRunning=false,watchTests=new Set();
 function noticeChanges(){const now=new Set(S.pairs.filter(p=>p.testing).map(p=>p.id));
   for(const id of new Set([...prevTesting,...watchTests]))if(!now.has(id)){const p=S.pairs.find(x=>x.id===id);watchTests.delete(id);if(!p)continue;
     if(p.test_error)toast(`<b>${esc(p.name)}</b>: test did not run — ${esc(p.test_error)}`,"bad");
-    else{const t=p.iran_test,k=p.kharej_test,ok=t&&k&&t.ok&&k.ok;toast(`<b>${esc(p.name)}</b>: ${ok?`works · ${t.rtt_ms.toFixed(1)} ms · ${t.loss_pct.toFixed(0)}% loss`:`test failed — ${esc(p.hint||p.last_error||(t&&t.detail)||"no answer")}`}`,ok?"ok":"bad")}}
+    else{const t=p.iran_test,k=p.kharej_test,ok=t&&k&&t.ok&&k.ok;toast(`<b>${esc(p.name)}</b>: ${ok?`works · ${num(t.rtt_ms).toFixed(1)} ms · ${num(t.loss_pct).toFixed(0)}% loss`:`test failed — ${esc(p.hint||p.last_error||(t&&t.detail)||"no answer")}`}`,ok?"ok":"bad")}}
   prevTesting=now;const run=!!(S.trial&&S.trial.running);
   if(prevTrialRunning&&!run&&S.trial){const r=S.trial.results||[],okN=r.filter(x=>x.ok).length;
     toast(`<b>Test finished</b>: ${okN} of ${r.length} methods work${S.trial.best?` · best <b>${esc(S.trial.best)}</b>`:""}${S.trial.error?` · <span class="err">${esc(S.trial.error)}</span>`:""} <button class="s" data-goto="testing">Show results</button>`,okN?"ok":"bad",30000);
@@ -254,9 +257,9 @@ function renderTesting(){
   const res=t.results||[],okN=res.filter(r=>r.ok).length;
   $("resHead").textContent=t.running?`Results so far (${okN}/${res.length} work)`:`Results · ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${okN}/${res.length} work · ${new Date(t.finished||t.started).toLocaleString()}`;
   const rows=[...res].sort((a,b)=>(b.ok-a.ok)||(a.loss_pct-b.loss_pct)||(a.rtt_ms-b.rtt_ms)||a.method.localeCompare(b.method));
-  $("tRows").innerHTML=rows.map(r=>{const a=r.advice||{pros:[],cons:[]};return `<tr><td data-l="Method"><b>${esc(r.method)}</b> ${lock(r.method)}${r.method===t.best?' <span class="b works">best</span>':""}<div>${fam(r.family)}</div></td>
+  $("tRows").innerHTML=rows.map(r=>{const a=Object.assign({pros:[],cons:[]},r.advice);a.pros=a.pros||[];a.cons=a.cons||[];return `<tr><td data-l="Method"><b>${esc(r.method)}</b> ${lock(r.method)}${r.method===t.best?' <span class="b works">best</span>':""}<div>${fam(r.family)}</div></td>
    <td data-l="Result">${r.ok?'<span class="b works">works</span>':`<span class="b failed">failed</span><div class="small">${esc(r.reason||r.error)}</div>${r.action?`<div class="small mut">→ ${esc(r.action)}</div>`:""}`}</td>
-   <td data-l="Latency">${r.ok?r.rtt_ms.toFixed(1)+" ms":"–"}</td><td data-l="Loss">${r.ok?r.loss_pct.toFixed(0)+"%":"–"}</td>
+   <td data-l="Latency">${r.ok?num(r.rtt_ms).toFixed(1)+" ms":"–"}</td><td data-l="Loss">${r.ok?num(r.loss_pct).toFixed(0)+"%":"–"}</td>
    <td data-l="Details"><details data-m="${esc(r.method)}" ${openDetails.has(r.method)?"open":""}><summary>${a.pros.length} pros · ${a.cons.length} caveats</summary><ul class="pc pro">${a.pros.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><ul class="pc con">${a.cons.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details></td>
    <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=6 class="mut">Starting…</td></tr>`;
   const rc=t.recommend;if(rc&&!t.running){
@@ -391,7 +394,7 @@ function renderLive(){if(!L)return;
     return `<div class="lc ${open?"open":""}" data-lp="${esc(p.id)}"><div class="hd"><span class="dot ${ok?"on":""}"></span><b>${esc(p.name)}</b><span class="sp" style="flex:1"></span><span class="b ${ok?"healthy":p.up?"degraded":"failed"}">${esc(st)}</span></div>
      <div class="mut small">${esc(p.active_method||p.method)}${p.on_backup?' <span class="b degraded">on backup</span>':""} · ${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</div>
      <div class="nums"><span>↓ <b class="in">${p.traffic_known?fmtRate(p.rx_mbps):"n/a"}</b></span><span>↑ <b class="out">${p.traffic_known?fmtRate(p.tx_mbps):"n/a"}</b></span>
-     <span>ping <b class="lat">${fmtMs(p.rtt)}</b>${p.jitter>=0?` <span class="mut small">±${p.jitter.toFixed(1)}</span>`:""}</span><span>loss <b>${p.loss>=0?p.loss.toFixed(0)+"%":"–"}</b></span></div>
+     <span>ping <b class="lat">${fmtMs(p.rtt)}</b>${p.jitter>=0?` <span class="mut small">±${num(p.jitter).toFixed(1)}</span>`:""}</span><span>loss <b>${p.loss>=0?num(p.loss).toFixed(0)+"%":"–"}</b></span></div>
      <div class="small mut">${p.traffic_known?`used ${fmtBytes(p.used_rx+p.used_tx)} in ${rl} · total ${fmtBytes(p.rx_total+p.tx_total)}`:"this tool reports no traffic counters"}${p.uptime_sec?` · up ${fmtDur(p.uptime_sec)}`:""}${p.probe?` · ping via ${esc(p.probe)}`:""}</div>
      ${open?`<div class="charts"><div><div class="t">Bandwidth</div><canvas data-c="bw" data-id="${esc(p.id)}" data-h="170"></canvas><div class="lg"><span><i style="background:var(--acc)"></i>from Kharej</span><span><i style="background:var(--ok)"></i>to Kharej</span></div></div>
        <div><div class="t">Latency (red marks: packet loss)</div><canvas data-c="lat" data-id="${esc(p.id)}" data-h="170"></canvas></div></div>`
@@ -406,7 +409,7 @@ function renderLive(){if(!L)return;
   $("lNodes").innerHTML=(L.nodes||[]).map(n=>{const open=lOpen.has("n"+n.id),mem=n.mem_total?100*n.mem_used/n.mem_total:0,disk=n.disk_total?100*n.disk_used/n.disk_total:0;
     return `<div class="lc ${open?"open":""}" data-ln="${esc(n.id)}"><div class="hd"><span class="dot ${n.online?"on":""}"></span><b>${esc(n.name)}</b><span class="sp" style="flex:1"></span>
       <span class="small mut">${n.online?(n.has_host?`up ${fmtDur(n.uptime_sec)} · ${n.cores} CPU`:"update MeshGate on this server for usage figures"):"offline"}</span></div>
-      ${n.has_host?`<div class="nums"><span>CPU <b>${n.cpu.toFixed(0)}%</b></span><span>RAM <b>${fmtBytes(n.mem_used)}</b> <span class="mut small">/ ${fmtBytes(n.mem_total)}</span></span><span>load <b>${n.load1.toFixed(2)}</b></span>
+      ${n.has_host?`<div class="nums"><span>CPU <b>${num(n.cpu).toFixed(0)}%</b></span><span>RAM <b>${fmtBytes(n.mem_used)}</b> <span class="mut small">/ ${fmtBytes(n.mem_total)}</span></span><span>load <b>${num(n.load1).toFixed(2)}</b></span>
       <span>↓ <b class="in">${fmtRate(n.rx_mbps)}</b></span><span>↑ <b class="out">${fmtRate(n.tx_mbps)}</b></span></div>
       <div class="small mut">CPU</div>${meter(n.cpu)}<div class="small mut">Memory ${mem.toFixed(0)}%</div>${meter(mem)}<div class="small mut">Disk ${fmtBytes(n.disk_used)} / ${fmtBytes(n.disk_total)}</div>${meter(disk)}`:""}
       ${n.error&&n.online?`<div class="err">${esc(n.error)}</div>`:""}

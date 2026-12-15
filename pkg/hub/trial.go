@@ -12,8 +12,8 @@ import (
 type TrialResult struct {
 	Method   string  `json:"method"`
 	OK       bool    `json:"ok"`
-	RTTms    float64 `json:"rtt_ms,omitempty"`
-	Loss     float64 `json:"loss_pct,omitempty"`
+	RTTms    float64 `json:"rtt_ms"`   // always sent: the dashboard formats it
+	Loss     float64 `json:"loss_pct"` // always sent, 0 included
 	Seconds  float64 `json:"seconds"`
 	Error    string  `json:"error,omitempty"`
 	Leftover bool    `json:"leftover,omitempty"` // removal failed; pair kept for the owner
