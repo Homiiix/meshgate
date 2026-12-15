@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.3.8]
+
+### Tunnel speed test
+
+- Trials and the Test button now measure each working tunnel's throughput: the Iran server uploads 100 MB to the Kharej server through the tunnel and downloads 100 MB back (4 streams, at most 25 s each way).
+- A tunnel below 300 Mbps in either direction is flagged **slow**. Trials rank tunnels at 300 Mbps or more first, then unmeasured ones, then slow ones; the recommendation, the dashboard (Speed column, tunnel test results) and `meshgate-hub trial` show the speeds.
+- Works for kernel tunnels, MeshGate's own layer-4 methods (UDP ones included) and add-ons with a forwarded port.
+- Servers on 2.3.7 or older show "update it" instead of a speed; add-on speed tests also need the Kharej server on 2.3.8.
+
 ## [2.3.7]
 
 ### Hub server updates
