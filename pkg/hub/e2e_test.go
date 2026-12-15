@@ -286,6 +286,7 @@ func TestNodeReconnectsAfterHubRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer h2.Close() // its node handlers write hub.json; stop them before the temp dir goes
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Skipf("port reuse unavailable: %v", err)

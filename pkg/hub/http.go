@@ -5,7 +5,6 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
@@ -14,8 +13,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -30,6 +27,7 @@ import (
 var indexHTML []byte
 
 type ownerRec struct {
+	User string `json:"user,omitempty"` // empty: DefaultUser (hubs from before usernames)
 	Salt []byte `json:"salt"`
 	Hash []byte `json:"hash"`
 }
@@ -40,38 +38,6 @@ func hashPassword(pw string, salt []byte) []byte {
 	h, _ := scrypt.Key([]byte(pw), salt, 1<<14, 8, 1, 32)
 	debug.FreeOSMemory()
 	return h
-}
-
-// SetPassword sets the owner password (min 10 characters).
-func (h *Hub) SetPassword(pw string) error {
-	if len(pw) < 10 {
-		return errors.New("password must be at least 10 characters")
-	}
-	salt := make([]byte, 16)
-	_, _ = rand.Read(salt)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.st.Owner = &ownerRec{Salt: salt, Hash: hashPassword(pw, salt)}
-	h.endAllSessions()
-	_ = os.Remove(filepath.Join(h.opt.Dir, "initial-password")) // the generated one is no longer valid
-	return h.saveLocked()
-}
-
-// HasPassword reports whether an owner password is set.
-func (h *Hub) HasPassword() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.st.Owner != nil
-}
-
-func (h *Hub) checkPassword(pw string) bool {
-	h.mu.Lock()
-	o := h.st.Owner
-	h.mu.Unlock()
-	if o == nil {
-		return false
-	}
-	return subtle.ConstantTimeCompare(hashPassword(pw, o.Salt), o.Hash) == 1
 }
 
 // web is the owner-facing HTTP side: login, JSON API and the embedded UI.
@@ -227,14 +193,15 @@ func (s *web) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := decode(r, &req); err != nil || !s.h.checkPassword(req.Password) {
+	if err := decode(r, &req); err != nil || !s.h.checkLogin(req.Username, req.Password) {
 		fw.mu.Lock()
 		fw.n++
 		fw.mu.Unlock()
 		time.Sleep(300 * time.Millisecond)
-		writeErr(w, http.StatusUnauthorized, errors.New("wrong password"))
+		writeErr(w, http.StatusUnauthorized, errors.New("wrong username or password"))
 		return
 	}
 	val := s.h.newSession()

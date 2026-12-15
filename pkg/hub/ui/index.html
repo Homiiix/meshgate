@@ -63,6 +63,7 @@ canvas{display:block;width:100%}
 <body>
 <div id="login" class="hide"><div class="card">
   <b>MeshGate Hub</b>
+  <label>Username<input id="user" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
   <label>Password<input id="pw" type="password" autocomplete="current-password"></label>
   <button id="loginBtn">Sign in</button><div id="loginErr" class="err"></div>
 </div></div>
@@ -168,7 +169,7 @@ async function api(method,path,body){
   if(r.status===401){show(false);throw new Error("login required")}
   const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.statusText);return j;
 }
-function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app)$("pw").focus()}
+function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app)($("user").value?$("pw"):$("user")).focus()}
 async function load(){try{S=await api("GET","/api/state");csrf=S.csrf;fails=0;$("lost").classList.add("hide");show(true);render()}
   catch(e){if(e.message!=="login required"&&++fails>1)$("lost").classList.remove("hide")}}
 // One section failing to draw must not blank the others.
@@ -276,9 +277,10 @@ function fillForm(){opts("fIran");opts("fKharej");if(S.nodes[1])$("fKharej").val
 function fillBackup(sel){const m=M($("fMethod").value);$("fBackup").innerHTML='<option value="">none</option>'+(m.backups||[]).map(b=>`<option>${esc(b)}</option>`).join("");
   $("fBackup").disabled=!(m.backups||[]).length;$("fBackup").value=sel||"";$("fHint").textContent=m.summary||""}
 $("fMethod").onchange=()=>fillBackup("");
-$("loginBtn").onclick=async()=>{$("loginErr").textContent="";try{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("pw").value})});
+$("loginBtn").onclick=async()=>{$("loginErr").textContent="";try{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("user").value.trim(),password:$("pw").value})});
   const j=await r.json();if(!r.ok)throw new Error(j.error);csrf=j.csrf;$("pw").value="";load()}catch(e){$("loginErr").textContent=e.message}};
 $("pw").onkeydown=e=>{if(e.key==="Enter")$("loginBtn").click()};
+$("user").onkeydown=e=>{if(e.key==="Enter")$("pw").focus()};
 $("logout").onclick=async()=>{await api("POST","/api/logout").catch(()=>{});show(false)};
 $("theme").onclick=()=>{const r=document.documentElement,n=r.classList.contains("light")?"dark":r.classList.contains("dark")?"":"light";r.classList.remove("light","dark");if(n)r.classList.add(n);try{localStorage.setItem("mg-theme",n)}catch(e){}};
 try{const t=localStorage.getItem("mg-theme");if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}

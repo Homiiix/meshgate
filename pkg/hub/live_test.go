@@ -133,9 +133,11 @@ func TestLiveMetricsAnswerDuringADeploy(t *testing.T) {
 	iran := r.join("tehran", "10.0.0.1", iranEx)
 	kh := r.join("frankfurt", "10.0.0.2", newExec("kharej"))
 	p, _ := r.hub.PutPair(hub.PairSpec{Name: "web", Iran: iran, Kharej: kh, Method: "tcp", Ports: []string{"443"}})
-	go func() { _, _ = r.hub.Deploy(r.ctx, p.ID) }()
+	deployed := make(chan struct{})
+	go func() { _, _ = r.hub.Deploy(r.ctx, p.ID); close(deployed) }()
 	<-iranEx.entered
-	defer close(iranEx.block)
+	// Let the deploy finish before the test's temp dirs are removed.
+	defer func() { close(iranEx.block); <-deployed }()
 	ctx, cancel := context.WithTimeout(r.ctx, 3*time.Second)
 	defer cancel()
 	if _, err := r.hub.Call(ctx, iran, "", control.ActMetrics, control.MetricsRequest{}); err != nil {

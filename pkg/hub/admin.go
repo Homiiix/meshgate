@@ -23,13 +23,14 @@ func (h *Hub) AdminHandler() http.Handler {
 	})
 	mux.HandleFunc("POST /passwd", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
+			Username string `json:"username"`
 			Password string `json:"password"`
 		}
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		if err := h.SetPassword(req.Password); err != nil {
+		if err := h.SetCredentials(req.Username, req.Password); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}

@@ -53,7 +53,7 @@ func (c *client) do(method, path string, body any, hdr map[string]string) (int, 
 }
 
 func (c *client) login(pw string) int {
-	code, out := c.do("POST", "/api/login", map[string]string{"password": pw}, nil)
+	code, out := c.do("POST", "/api/login", map[string]string{"username": "admin", "password": pw}, nil)
 	if s, ok := out["csrf"].(string); ok {
 		c.csrf = s
 	}

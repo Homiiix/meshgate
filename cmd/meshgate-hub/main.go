@@ -42,12 +42,13 @@ func main() {
 	tPorts := fs.String("ports", "", "trial: comma-separated forwarded ports (optional)")
 	tPer := fs.Int("per", 15, "trial: seconds a running tunnel gets to answer (installing is not counted)")
 	raw := fs.Bool("raw", false, "join: print only the token (for scripts)")
+	userFlag := fs.String("user", "", "passwd: new dashboard username (default: keep the current one)")
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `Usage: meshgate-hub [command] [flags]
 
 Commands:
   (none)     run the hub
-  passwd     set the dashboard password
+  passwd     set the dashboard username and password (-user NAME)
   join       print a one-time command that installs MeshGate on a server and joins it
   info       print the dashboard address and certificate fingerprint
   trial      deploy, test and remove each method between two servers:
@@ -86,7 +87,7 @@ Flags:
 		fmt.Printf("dashboard: https://%s\ncertificate SHA-256: %s\n", net.JoinHostPort(pubHost, pubPort), pin)
 		return
 	case "join", "passwd":
-		rawJoin = *raw
+		rawJoin, newUser = *raw, *userFlag
 		// Prefer the running hub so its in-memory state stays authoritative.
 		if err := adminCommand(*dir, cmd); err == nil {
 			return
@@ -118,10 +119,10 @@ Flags:
 
 	switch cmd {
 	case "passwd":
-		if err := h.SetPassword(readLine("New dashboard password (min 10 chars): ")); err != nil {
+		if err := h.SetCredentials(askUser(h.User()), readLine("New dashboard password (min 10 chars): ")); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println("Password set.")
+		fmt.Printf("Login set: username %q.\n", h.User())
 		return
 	case "join":
 		tok, err := h.NewJoinToken(time.Hour)
@@ -143,7 +144,7 @@ Flags:
 		if err := os.WriteFile(pwFile, []byte(pw+"\n"), 0o600); err != nil {
 			log.Fatal(err)
 		}
-		fmt.Printf("\n  First start: the dashboard password is in %s (root only).\n  Change it with: meshgate-hub passwd  (that also deletes the file)\n\n", pwFile)
+		fmt.Printf("\n  First start: dashboard username %q, password in %s (root only).\n  Change them with: meshgate-hub passwd  (that also deletes the file)\n\n", h.User(), pwFile)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -196,7 +197,8 @@ func adminCommand(dir, cmd string) error {
 		if _, err := os.Stat(sock); err != nil {
 			return errNoHub
 		}
-		body, _ = json.Marshal(map[string]string{"password": readLine("New dashboard password (min 10 chars): ")})
+		u := askUser("")
+		body, _ = json.Marshal(map[string]string{"username": u, "password": readLine("New dashboard password (min 10 chars): ")})
 	}
 	resp, err := hc.Post("http://hub/"+cmd, "application/json", bytes.NewReader(body))
 	if err != nil {
@@ -212,7 +214,7 @@ func adminCommand(dir, cmd string) error {
 		inst, _ := out["install"].(string)
 		printJoin(out["token"].(string), inst)
 	} else {
-		fmt.Println("Password set.")
+		fmt.Println("Login set. Sign in to the dashboard again.")
 	}
 	return nil
 }
@@ -275,6 +277,36 @@ func readLine(prompt string) string {
 			defer func() { _ = unix.IoctlSetTermios(fd, unix.TCSETS, t); fmt.Println() }()
 		}
 	}
-	s, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	s, _ := in().ReadString('\n')
 	return strings.TrimRight(s, "\r\n")
+}
+
+// in returns one reader per os.Stdin, so two prompts never lose input the
+// first one buffered.
+func in() *bufio.Reader {
+	if stdinF != os.Stdin {
+		stdinF, stdinR = os.Stdin, bufio.NewReader(os.Stdin)
+	}
+	return stdinR
+}
+
+var (
+	stdinF *os.File
+	stdinR *bufio.Reader
+)
+
+var newUser string // passwd -user
+
+// askUser returns the -user flag, or asks (Enter keeps the current name).
+func askUser(current string) string {
+	if newUser != "" {
+		return newUser
+	}
+	hint := "Enter keeps the current one"
+	if current != "" {
+		hint = "Enter keeps " + current
+	}
+	fmt.Printf("Dashboard username (%s): ", hint)
+	s, _ := in().ReadString('\n')
+	return strings.TrimSpace(s)
 }
