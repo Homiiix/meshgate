@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.3.9]
+
+### Trials
+
+- Fixes trials where every method after the first failed with "port 40080 is already forwarded by tunnel tr-…". When a server's hub connection dropped while a test tunnel was being created, the server kept the tunnel but the hub never learned of it, so it stayed on the test port.
+- A trial now removes such leftover test tunnels from both servers before it starts and after any failed method. Tunnels of your own pairs are never touched.
+- When a server's connection drops mid-trial, the trial waits up to 60 s for it to reconnect instead of failing the remaining methods as offline; if it stays offline, the trial stops with one message naming it.
+
 ## [2.3.8]
 
 ### Tunnel speed test
