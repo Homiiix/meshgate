@@ -41,13 +41,15 @@ func main() {
 	tMethods := fs.String("methods", "", "trial: comma-separated methods")
 	tPorts := fs.String("ports", "", "trial: comma-separated forwarded ports (optional)")
 	tPer := fs.Int("per", 15, "trial: seconds a running tunnel gets to answer (installing is not counted)")
+	raw := fs.Bool("raw", false, "join: print only the token (for scripts)")
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `Usage: meshgate-hub [command] [flags]
 
 Commands:
   (none)     run the hub
   passwd     set the dashboard password
-  join       print a one-time command that joins a server to this hub
+  join       print a one-time command that installs MeshGate on a server and joins it
+  info       print the dashboard address and certificate fingerprint
   trial      deploy, test and remove each method between two servers:
              meshgate-hub trial -iran NAME -kharej NAME -methods gre,wireguard,rathole
   version
@@ -75,7 +77,16 @@ Flags:
 			log.Fatal(err)
 		}
 		return
+	case "info":
+		pubHost, pubPort := publicAddr(*public, *listen)
+		_, pin, err := hub.LoadOrCreateCert(*dir, []string{pubHost})
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Printf("dashboard: https://%s\ncertificate SHA-256: %s\n", net.JoinHostPort(pubHost, pubPort), pin)
+		return
 	case "join", "passwd":
+		rawJoin = *raw
 		// Prefer the running hub so its in-memory state stays authoritative.
 		if err := adminCommand(*dir, cmd); err == nil {
 			return
@@ -96,7 +107,11 @@ Flags:
 	if err != nil {
 		log.Fatalf("certificate: %v", err)
 	}
-	h, err := hub.New(hub.Options{Dir: *dir, CertSHA256: pin, PublicURL: "wss://" + net.JoinHostPort(pubHost, pubPort) + "/v1/node"})
+	spki, err := hub.SPKIPin(cert.Certificate[0])
+	if err != nil {
+		log.Fatalf("certificate: %v", err)
+	}
+	h, err := hub.New(hub.Options{Dir: *dir, CertSHA256: pin, SPKIPin: spki, PublicURL: "wss://" + net.JoinHostPort(pubHost, pubPort) + "/v1/node"})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -113,7 +128,7 @@ Flags:
 		if err != nil {
 			log.Fatal(err)
 		}
-		printJoin(tok)
+		printJoin(tok, h.InstallCommand(tok))
 		return
 	}
 
@@ -193,14 +208,26 @@ func adminCommand(dir, cmd string) error {
 		return fmt.Errorf("%v", out["error"])
 	}
 	if cmd == "join" {
-		printJoin(out["token"].(string))
+		inst, _ := out["install"].(string)
+		printJoin(out["token"].(string), inst)
 	} else {
 		fmt.Println("Password set.")
 	}
 	return nil
 }
 
-func printJoin(tok string) {
+var rawJoin bool
+
+func printJoin(tok, install string) {
+	if rawJoin {
+		fmt.Println(tok)
+		return
+	}
+	if install != "" {
+		fmt.Printf("Run on the new server (valid 1 hour, single use). It installs MeshGate from this hub and joins it:\n\n  %s\n\n", install)
+		fmt.Printf("If MeshGate is already installed there, this is enough:\n\n  meshgate node join '%s'\n\n", tok)
+		return
+	}
 	fmt.Printf("Run on the server (valid 1 hour, single use):\n\n  meshgate node join '%s'\n\n", tok)
 }
 

@@ -23,9 +23,10 @@ for target in "amd64 amd64 -" "arm64 arm64 -" "armv7 arm 7"; do
     [[ "${goarm}" == "-" ]] && goarm=""
     CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" go build -trimpath -ldflags="${LDFLAGS}" -o "dist/meshgate-linux-${name}" ./cmd/meshgate
     CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" go build -trimpath -ldflags="${LDFLAGS}" -o "dist/meshgate-engine-linux-${name}" ./cmd/meshgate-engine
+    CGO_ENABLED=0 GOOS=linux GOARCH="${goarch}" GOARM="${goarm}" go build -trimpath -ldflags="${LDFLAGS}" -o "dist/meshgate-hub-linux-${name}" ./cmd/meshgate-hub
 done
 cp scripts/meshgate-kernel.sh systemd/*.service pkg/localproxy/meshgate-proxy.service install.sh dist/
-(cd dist && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-kernel.sh ./*.service install.sh | sed 's#  \./#  #' > SHA256SUMS)
+(cd dist && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-hub-linux-* meshgate-kernel.sh ./*.service install.sh | sed 's#  \./#  #' > SHA256SUMS)
 
 pack_zip() {
     local stage_dir="$1" out_zip="$2"
@@ -63,9 +64,9 @@ make_offline_bundle() {
     cp dist/meshgate-kernel.sh dist/*.service dist/install.sh LICENSE NOTICE "${bundle_dir}/"
     local a
     for a in "$@"; do
-        cp "dist/meshgate-linux-${a}" "dist/meshgate-engine-linux-${a}" "${bundle_dir}/"
+        cp "dist/meshgate-linux-${a}" "dist/meshgate-engine-linux-${a}" "dist/meshgate-hub-linux-${a}" "${bundle_dir}/"
     done
-    chmod 0755 "${bundle_dir}"/meshgate-linux-* "${bundle_dir}"/meshgate-engine-linux-* "${bundle_dir}/meshgate-kernel.sh" "${bundle_dir}/install.sh"
+    chmod 0755 "${bundle_dir}"/meshgate-linux-* "${bundle_dir}"/meshgate-engine-linux-* "${bundle_dir}"/meshgate-hub-linux-* "${bundle_dir}/meshgate-kernel.sh" "${bundle_dir}/install.sh"
     chmod 0644 "${bundle_dir}"/*.service
     cat > "${bundle_dir}/OFFLINE.txt" <<EOF
 MeshGate v${VERSION} — Offline Bundle (${label})
@@ -73,13 +74,18 @@ MeshGate v${VERSION} — Offline Bundle (${label})
 Install or update (no GitHub / internet access required):
   sudo bash meshgate-offline/install.sh
 
+First server (usually Kharej): install MeshGate and the Hub dashboard:
+  sudo bash meshgate-offline/install.sh --hub
+Every other server: in the dashboard click "Add server" and run the one line
+it shows; it downloads MeshGate from the hub (no internet needed) and joins.
+
 Install and immediately connect a tunnel from a setup link:
   sudo bash meshgate-offline/install.sh --apply-link 'ctunnel://...'
 
 The built-in proxy is configured from Manage > Built-in Proxy on the exit server.
 Upgrade both peers before reconnecting a WS/WSS tunnel with Stream encryption enabled.
 EOF
-    (cd "${bundle_dir}" && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-kernel.sh ./*.service install.sh OFFLINE.txt LICENSE NOTICE | sed 's#  \./#  #' > SHA256SUMS)
+    (cd "${bundle_dir}" && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-hub-linux-* meshgate-kernel.sh ./*.service install.sh OFFLINE.txt LICENSE NOTICE | sed 's#  \./#  #' > SHA256SUMS)
     pack_zip "${stage}" "${PWD}/dist/${zip_name}"
     if [[ -n "${tgz_name}" ]]; then
         tar -C "${stage}" -czf "${PWD}/dist/${tgz_name}" meshgate-offline

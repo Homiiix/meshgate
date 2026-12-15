@@ -46,6 +46,8 @@ type Options struct {
 	CertSHA256 string // hex SHA-256 of the TLS leaf certificate nodes must pin
 	PublicURL  string // wss://host:port/v1/node, as nodes should dial it
 	OpTimeout  time.Duration
+	SPKIPin    string // curl --pinnedpubkey value of the TLS certificate (one-line install)
+	BundleDir  string // offline bundle served to servers that install from the hub (default Dir/bundle)
 }
 
 // NodeRec is an enrolled server.

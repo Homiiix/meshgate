@@ -111,6 +111,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/pairs/{id}", w.auth(w.editPair))
 	mux.HandleFunc("POST /api/trial", w.auth(w.startTrial))
 	mux.HandleFunc("POST /api/trial/stop", w.auth(w.stopTrial))
+	mux.HandleFunc("GET /install/{code}", h.serveInstall)
+	mux.HandleFunc("GET /install/{code}/{file}", h.serveInstall)
 	mux.HandleFunc("POST /api/groups", w.auth(w.putGroup))
 	mux.HandleFunc("PUT /api/groups/{id}", w.auth(w.putGroup))
 	mux.HandleFunc("DELETE /api/groups/{id}", w.auth(w.deleteGroup))
@@ -337,6 +339,7 @@ func (s *web) join(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{
 		"token":   tok,
 		"command": "meshgate node join '" + tok + "'",
+		"install": s.h.InstallCommand(tok),
 		"expires": time.Now().Add(time.Hour).Format(time.RFC3339),
 	})
 }

@@ -19,7 +19,7 @@ func (h *Hub) AdminHandler() http.Handler {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]string{"token": tok})
+		writeJSON(w, http.StatusOK, map[string]string{"token": tok, "install": h.InstallCommand(tok)})
 	})
 	mux.HandleFunc("POST /passwd", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {

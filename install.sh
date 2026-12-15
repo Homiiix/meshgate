@@ -10,6 +10,12 @@
 # Offline installation (no GitHub / internet access required):
 #   sudo bash meshgate-offline/install.sh
 #   sudo bash install.sh --offline meshgate-offline.zip
+#
+# Hub (dashboard) on this server too, from an offline bundle; this server
+# joins its own hub, and others install with the one line under "Add server":
+#   sudo bash meshgate-offline/install.sh --hub
+# Join a hub right after installing:
+#   sudo bash meshgate-offline/install.sh --join 'mgjoin1.…'
 # Downloads the latest stable GitHub Release by default and verifies SHA256SUMS.
 # Explicit arguments override MESHGATE_VERSION; source mode uses MESHGATE_LOCAL=1.
 # When run from an extracted offline bundle, offline mode is enabled automatically.
@@ -50,6 +56,8 @@ resolve_installer_version() {
     local positional=()
     APPLY_LINK="${MESHGATE_APPLY_LINK:-}"
     OFFLINE_PATH="${MESHGATE_OFFLINE:-}"
+    HUB_WANTED=0
+    JOIN_TOKEN=""
     if [[ -z "$source_path" && "$launch_name" == "--apply-link" ]]; then
         [[ "$#" -ge 1 && -n "$1" ]] || die "--apply-link requires a ctunnel:// setup link"
         APPLY_LINK="$1"
@@ -87,6 +95,15 @@ resolve_installer_version() {
                 [[ -n "$OFFLINE_PATH" ]] || die "--offline requires a bundle path (.zip, .tar.gz, or directory)"
                 shift
                 ;;
+            --hub)
+                HUB_WANTED=1
+                shift
+                ;;
+            --join)
+                [[ "$#" -ge 2 && -n "$2" ]] || die "--join requires a join token (mgjoin1.…)"
+                JOIN_TOKEN="$2"
+                shift 2
+                ;;
             *)
                 positional+=("$1")
                 shift
@@ -103,6 +120,9 @@ resolve_installer_version() {
     [[ "$VERSION" == latest || "$VERSION" =~ ^v?[0-9][A-Za-z0-9_.-]*$ ]] || die "invalid version"
     if [[ "$VERSION" != latest && "$VERSION" != v* ]]; then
         VERSION="v${VERSION}"
+    fi
+    if [[ -n "$JOIN_TOKEN" ]]; then
+        [[ "${#JOIN_TOKEN}" -le 2048 && "$JOIN_TOKEN" =~ ^mgjoin1\.[A-Za-z0-9_-]+$ ]] || die "invalid join token"
     fi
     if [[ -n "$APPLY_LINK" ]]; then
         [[ "${#APPLY_LINK}" -le 8192 && "$APPLY_LINK" =~ ^ctunnel://[A-Za-z0-9_-]+$ ]] || die "invalid setup link"
@@ -357,6 +377,15 @@ use_offline() {
         awk '$2 == "meshgate-proxy.service" { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
         ASSETS+=(meshgate-proxy.service)
     fi
+    BUNDLE_DIR="${bundle_dir}"
+    # The hub ships in the bundle: install it when asked, update it when present.
+    if awk -v n="meshgate-hub-linux-${ARCH}" '$2 == n { found = 1 } END { exit !found }' "${WORK}/SHA256SUMS"; then
+        if [[ "${HUB_WANTED}" == 1 || -x /usr/local/bin/meshgate-hub ]]; then
+            ASSETS+=("meshgate-hub-linux-${ARCH}" meshgate-hub.service)
+        fi
+    elif [[ "${HUB_WANTED}" == 1 ]]; then
+        die "this offline bundle has no MeshGate Hub for linux/${ARCH}"
+    fi
     for a in "${ASSETS[@]}"; do
         [[ -f "${bundle_dir}/${a}" ]] || die "missing ${a} in offline bundle (this server is linux/${ARCH}; use meshgate-offline-${ARCH}.zip or the universal meshgate-offline.zip)"
         cp "${bundle_dir}/${a}" "${WORK}/${a}"
@@ -378,6 +407,10 @@ use_offline() {
 WORK="$(mktemp -d)"
 install_stage=prepare-assets
 
+BUNDLE_DIR=""
+if [[ "${HUB_WANTED}" == 1 && -z "${OFFLINE_SRC:-}" ]]; then
+    die "--hub installs from the offline bundle: run meshgate-offline/install.sh --hub"
+fi
 if [[ -n "${OFFLINE_SRC:-}" ]]; then
     use_offline "${OFFLINE_SRC}"
 elif [[ "${MESHGATE_LOCAL:-0}" == "1" && -n "${script}" && -f "${script}" && -f "$(dirname "${script}")/scripts/meshgate-kernel.sh" ]]; then
@@ -443,7 +476,64 @@ install_stage=enable-service
 systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
 install_stage=restart-service
 systemctl restart "$failed_service" || die "files installed, but agent did not start; inspect journalctl -u $failed_service"
+# A joined server runs the hub control channel: pick up the new binary.
+failed_service=meshgate-node.service
+systemctl try-restart "$failed_service" || warn "meshgate-node did not restart; inspect journalctl -u meshgate-node"
 failed_service=-
+
+install_hub() {
+    [[ -f "${WORK}/meshgate-hub-linux-${ARCH}" ]] || return 0
+    local fresh=0
+    [[ -x /usr/local/bin/meshgate-hub ]] || fresh=1
+    step "Installing MeshGate Hub..."
+    install_stage=install-hub
+    atomic_binary "${WORK}/meshgate-hub-linux-${ARCH}" /usr/local/bin/meshgate-hub
+    sed 's/\r$//' "${WORK}/meshgate-hub.service" > "${WORK}/unit-normalized"
+    atomic_binary "${WORK}/unit-normalized" /etc/systemd/system/meshgate-hub.service 0644
+    install -d -m 0700 /etc/meshgate-hub
+    # Keep this bundle so the hub can install other servers with one command.
+    if [[ -n "${BUNDLE_DIR}" ]]; then
+        rm -rf /etc/meshgate-hub/bundle.new
+        install -d -m 0700 /etc/meshgate-hub/bundle.new
+        local f
+        for f in "${BUNDLE_DIR}"/*; do
+            [[ -f "$f" ]] && cp "$f" /etc/meshgate-hub/bundle.new/
+        done
+        rm -rf /etc/meshgate-hub/bundle && mv /etc/meshgate-hub/bundle.new /etc/meshgate-hub/bundle
+    fi
+    systemctl daemon-reload
+    failed_service=meshgate-hub.service
+    systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
+    systemctl restart "$failed_service" || die "hub installed, but it did not start; inspect journalctl -u $failed_service"
+    failed_service=-
+    local i
+    for i in $(seq 1 30); do [[ -S /etc/meshgate-hub/admin.sock ]] && break; sleep 1; done
+    if [[ "$fresh" == 1 ]]; then ok "MeshGate Hub installed."; else ok "MeshGate Hub updated."; fi
+    # This server joins its own hub, so it shows up as a server right away.
+    if [[ "${HUB_WANTED}" == 1 ]] && ! /usr/local/bin/meshgate node status >/dev/null 2>&1; then
+        local tok
+        if tok="$(/usr/local/bin/meshgate-hub join -raw 2>/dev/null)" && [[ "$tok" == mgjoin1.* ]]; then
+            /usr/local/bin/meshgate node join "$tok" </dev/null >/dev/null && ok "This server joined its hub as \"$(hostname)\"." \
+                || warn "joining this server to its hub failed; in the dashboard click Add server"
+        fi
+    fi
+    if [[ "${HUB_WANTED}" == 1 ]]; then
+        echo
+        /usr/local/bin/meshgate-hub info | sed 's/^/  /'
+        if [[ -f /etc/meshgate-hub/initial-password ]]; then
+            printf '  password: %s   (change it: meshgate-hub passwd)\n' "$(cat /etc/meshgate-hub/initial-password)"
+        fi
+        echo
+        echo "  Next: open the dashboard, click Add server and run the line it shows on your other server."
+    fi
+}
+install_hub
+
+if [[ -n "${JOIN_TOKEN}" ]]; then
+    install_stage=join-hub
+    step "Joining the hub..."
+    /usr/local/bin/meshgate node join "$JOIN_TOKEN" </dev/null || die "MeshGate installed, but joining the hub failed"
+fi
 install_stage=read-version
 
 echo
@@ -465,7 +555,7 @@ fi
 # Only open the interactive menu in a terminal. Never leave the installation lock
 # or temporary release files attached to the menu's long-running process.
 launch_menu() {
-    [[ -z "${APPLY_LINK:-}" && "${MESHGATE_NO_MENU:-0}" != 1 && -t 0 && -t 1 ]] || return 0
+    [[ -z "${APPLY_LINK:-}" && -z "${JOIN_TOKEN:-}" && "${HUB_WANTED:-0}" != 1 && "${MESHGATE_NO_MENU:-0}" != 1 && -t 0 && -t 1 ]] || return 0
     if command -v flock >/dev/null 2>&1; then
         flock -u 9 2>/dev/null || true
     fi

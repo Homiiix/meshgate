@@ -68,8 +68,9 @@ details summary{cursor:pointer;color:var(--acc);font-size:12px}
 <section data-page="overview" class="card">
   <h2>Servers<span class="sp"></span><button id="addSrv">+ Add server</button></h2>
   <div id="joinBox" class="hide">
-    <div class="small mut">1) Install MeshGate on the server. 2) Run this command there (valid 1 hour, works once):</div>
+    <div id="joinHow" class="small mut"></div>
     <pre id="joinCmd"></pre><div class="row"><button class="g" id="copyJoin">Copy</button><button class="g" id="closeJoin">Done</button></div>
+    <details id="joinAlt" class="hide" style="margin-top:8px"><summary>MeshGate is already installed there</summary><div class="small mut">Then this is enough:</div><pre id="joinCmd2"></pre></details>
   </div>
   <table class="cards"><thead><tr><th>Name</th><th>Address peers use</th><th>Version</th><th></th></tr></thead><tbody id="nodes"></tbody></table>
 </section>
@@ -254,7 +255,11 @@ $("logout").onclick=async()=>{await api("POST","/api/logout").catch(()=>{});show
 $("theme").onclick=()=>{const r=document.documentElement,n=r.classList.contains("light")?"dark":r.classList.contains("dark")?"":"light";r.classList.remove("light","dark");if(n)r.classList.add(n);try{localStorage.setItem("mg-theme",n)}catch(e){}};
 try{const t=localStorage.getItem("mg-theme");if(t==="light"||t==="dark")document.documentElement.classList.add(t)}catch(e){}
 document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
-$("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");$("joinCmd").textContent=j.command;$("joinBox").classList.remove("hide")}catch(e){alert(e.message)}};
+$("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");
+  if(j.install){$("joinHow").textContent="Run this one line on the new server as root (valid 1 hour, works once). It downloads MeshGate from this hub, so the server needs no internet access, only a route to the hub. It installs MeshGate and joins; the server then appears below.";
+    $("joinCmd").textContent=j.install;$("joinCmd2").textContent=j.command;$("joinAlt").classList.remove("hide")}
+  else{$("joinHow").textContent="1) Install MeshGate on the server. 2) Run this command there (valid 1 hour, works once):";$("joinCmd").textContent=j.command;$("joinAlt").classList.add("hide")}
+  $("joinBox").classList.remove("hide")}catch(e){alert(e.message)}};
 $("copyJoin").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("joinCmd").textContent);
 $("closeJoin").onclick=()=>{$("joinBox").classList.add("hide");$("joinCmd").textContent=""};
 let fEdit="";
