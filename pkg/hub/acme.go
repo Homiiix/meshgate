@@ -152,8 +152,8 @@ func (m *CertManager) certFromDER(chain [][]byte) (*tls.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !time.Now().Before(leaf.NotAfter) {
-		return nil, errors.New("certificate expired")
+	if now := time.Now(); now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
+		return nil, errors.New("certificate not valid now")
 	}
 	ipOK := false
 	for _, a := range leaf.IPAddresses {

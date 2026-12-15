@@ -320,6 +320,11 @@ func askUser(current string) string {
 	if newUser != "" {
 		return newUser
 	}
+	// Piped input (printf '%s\n' "$pw" | meshgate-hub passwd) carries only the
+	// password, as before usernames existed: keep the current name.
+	if fi, err := os.Stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
+		return ""
+	}
 	hint := "Enter keeps the current one"
 	if current != "" {
 		hint = "Enter keeps " + current
