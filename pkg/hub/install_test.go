@@ -80,6 +80,11 @@ func TestOneLineInstallServesScriptAndBundlePinned(t *testing.T) {
 	if out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("script does not parse: %v %s", err, out)
 	}
+	// The EXIT trap runs after main returns: a variable local to main is
+	// unbound there under set -u ("T: unbound variable" on a real server).
+	if strings.Contains(script, "local T") {
+		t.Fatal("temp dir variable must not be local to main")
+	}
 	// A different key is refused by curl itself.
 	other, _ := hub.SelfSignedCert([]string{"127.0.0.1"})
 	otherPin, _ := hub.SPKIPin(other.Certificate[0])

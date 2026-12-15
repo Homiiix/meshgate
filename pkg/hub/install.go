@@ -213,7 +213,7 @@ main() {
     *) die "unsupported CPU $(uname -m)" ;;
   esac
   case " $ARCHS " in *" $A "*) ;; *) die "the hub has no MeshGate build for $A (it has: $ARCHS); install the hub from the universal bundle" ;; esac
-  local T; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+  T="$(mktemp -d)"; trap 'rm -rf "${T:-}"' EXIT # T global: the trap runs after main returns
   echo "▸ Downloading MeshGate from the hub..."
   curl -fsSk --pinnedpubkey "$PIN" --retry 3 --connect-timeout 15 --max-time 600 -o "$T/mg.tar.gz" "$HUB/install/$CODE/bundle.tar.gz" \
     || die "download from the hub failed"
