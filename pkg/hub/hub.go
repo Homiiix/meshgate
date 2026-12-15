@@ -103,6 +103,7 @@ type Pair struct {
 	KharejTunnel string              `json:"kharej_tunnel,omitempty"`
 	IranTest     *control.TestResult `json:"iran_test,omitempty"`
 	KharejTest   *control.TestResult `json:"kharej_test,omitempty"`
+	TestedAt     time.Time           `json:"tested_at,omitempty"`
 	Updated      time.Time           `json:"updated"`
 }
 
@@ -141,26 +142,28 @@ func (c *conn) close() {
 
 // Hub holds state and live node connections.
 type Hub struct {
-	opt       Options
-	mu        sync.Mutex // guards st and saves
-	st        state
-	key       ed25519.PrivateKey
-	cmu       sync.Mutex
-	conns     map[string]*conn
-	pairMu    sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
-	nodeMu    sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
-	upgrade   websocket.Upgrader
-	smu       sync.Mutex           // guards sessions
-	sessions  map[string]time.Time // dashboard session token -> expiry (memory only)
-	handlers  sync.WaitGroup       // live node connection handlers
-	closing   bool                 // set by Close (guarded by cmu)
-	tmu       sync.Mutex           // guards job
-	trialRun  sync.Mutex           // held while any trial (dashboard or CLI) runs
-	trialWG   sync.WaitGroup
-	trialShut bool            // set by Close under tmu: no new trials
-	trialStop context.Context // canceled by Close: ends every running trial
-	trialEnd  context.CancelFunc
-	job       *trialJob // the dashboard's current or last trial
+	opt         Options
+	mu          sync.Mutex // guards st and saves
+	st          state
+	key         ed25519.PrivateKey
+	cmu         sync.Mutex
+	conns       map[string]*conn
+	pairMu      sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
+	nodeMu      sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
+	upgrade     websocket.Upgrader
+	smu         sync.Mutex           // guards sessions
+	sessions    map[string]time.Time // dashboard session token -> expiry (memory only)
+	handlers    sync.WaitGroup       // live node connection handlers
+	closing     bool                 // set by Close (guarded by cmu)
+	tmu         sync.Mutex           // guards job
+	trialRun    sync.Mutex           // held while any trial (dashboard or CLI) runs
+	trialWG     sync.WaitGroup
+	trialShut   bool            // set by Close under tmu: no new trials
+	trialStop   context.Context // canceled by Close: ends every running trial
+	trialEnd    context.CancelFunc
+	job         *trialJob // the dashboard's current or last trial
+	testing     sync.Map  // pair id -> start time of a running test
+	testRefused sync.Map  // pair id -> testRefusal
 }
 
 func New(opt Options) (*Hub, error) {
@@ -592,8 +595,11 @@ const StateStopped = "stopped"
 // comes up, and records the verdict. It takes the pair lock, so it never races
 // a Deploy, Stop or Remove of the same pair.
 func (h *Hub) Test(ctx context.Context, id string) (Pair, error) {
+	done, start := h.trackTest(id), time.Now()
 	defer lockFor(&h.pairMu, id)()
-	return h.testWithin(ctx, id, defaultTestWindow)
+	p, err := h.testWithin(ctx, id, defaultTestWindow)
+	done(err, !p.TestedAt.Before(start))
+	return p, err
 }
 
 func (h *Hub) testWithin(ctx context.Context, id string, window time.Duration) (Pair, error) {
@@ -638,7 +644,7 @@ func (h *Hub) testWithin(ctx context.Context, id string, window time.Duration) (
 	}
 	healthy := lastErr == nil && it.OK && kt.OK
 	q, err := h.updatePair(id, func(q *Pair) {
-		q.IranTest, q.KharejTest = &it, &kt
+		q.IranTest, q.KharejTest, q.TestedAt = &it, &kt, time.Now()
 		switch {
 		case healthy:
 			q.State, q.LastError = StateHealthy, ""

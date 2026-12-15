@@ -40,6 +40,9 @@ pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10
 .bar{height:6px;background:var(--bd);border-radius:99px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--acc);transition:width .4s}
 ul.pc{margin:4px 0 0;padding-left:18px}ul.pc li{margin:1px 0}ul.pc.pro li::marker{content:"+ ";color:var(--ok)}ul.pc.con li::marker{content:"– ";color:var(--warn)}
 details summary{cursor:pointer;color:var(--acc);font-size:12px}
+#toasts{position:fixed;right:14px;bottom:14px;z-index:20;display:grid;gap:8px;max-width:min(420px,calc(100vw - 28px))}
+.toast{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--acc);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px #0005}.toast.ok{border-left-color:var(--ok)}.toast.bad{border-left-color:var(--bad)}
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--bd);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite;margin-right:5px;vertical-align:-1px}@keyframes sp{to{transform:rotate(360deg)}}
 #login{max-width:340px;margin:12vh auto}#login .card{display:grid;gap:10px}
 .hide{display:none!important}
 @media(max-width:700px){table.cards thead{display:none}table.cards tr{display:block;border-top:1px solid var(--bd);padding:6px 0}
@@ -164,12 +167,30 @@ function render(){
    return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
    <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
    <td data-l="Backup">${(m.backups||[]).length?`<select data-backup="${esc(p.id)}" ${busy?"disabled":""} style="max-width:130px">${bopts}</select>`:'<span class="mut small">n/a</span>'}</td>
-   <td data-l="State"><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.hint||p.last_error)}</div>${p.hint_action?`<div class="small mut">→ ${esc(p.hint_action)}</div>`:""}`:""}</td><td data-l="Latency">${rtt}</td>
-   <td><div class="row"><button class="g s" ${busy?"disabled":""} data-act="test" data-id="${esc(p.id)}">Test</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
+   <td data-l="State"><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.hint||p.last_error)}</div>${p.hint_action?`<div class="small mut">→ ${esc(p.hint_action)}</div>`:""}`:""}</td><td data-l="Latency">${testCell(p)}</td>
+   <td><div class="row"><button class="g s" ${busy||p.testing?"disabled":""} data-act="test" data-id="${esc(p.id)}">${p.testing?"Testing…":"Test"}</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
    <button class="g s" ${busy?"disabled":""} data-act="${p.state==="stopped"?"start":"stop"}" data-id="${esc(p.id)}">${p.state==="stopped"?"Start":"Stop"}</button><button class="r s" ${busy?"disabled":""} data-del="${esc(p.id)}">Delete</button></div></td></tr>`}).join("")
    ||`<tr><td colspan=7 class="mut">No tunnels yet. Run a test on the Testing page, or click “New tunnel”.</td></tr>`;
-  renderTesting();renderGroups();
+  renderTesting();renderGroups();noticeChanges();
 }
+function sideRes(label,t){if(!t)return"";return `<div class="small ${t.ok?"mut":"err"}">${label}: ${t.ok?`${t.rtt_ms.toFixed(1)} ms · ${t.loss_pct.toFixed(0)}% loss`:esc(t.detail||"no answer")}</div>`}
+function testCell(p){if(p.testing)return '<span class="spin"></span><span class="small">testing… (up to 30 s)</span>';
+  if(p.test_error)return `<div class="err">Test did not run: ${esc(p.test_error)}</div>`;
+  const t=p.iran_test;if(!t)return '<span class="mut small">not tested</span>';
+  return `<b>${t.ok?t.rtt_ms.toFixed(1)+" ms":"–"}</b>${sideRes("Iran side",p.iran_test)}${sideRes("Kharej side",p.kharej_test)}${p.tested_at&&!p.tested_at.startsWith("0001")?`<div class="small mut">tested ${esc(new Date(p.tested_at).toLocaleTimeString())}</div>`:""}`}
+function toast(html,kind,ms){const d=document.createElement("div");d.className="toast "+(kind||"");d.innerHTML=html+' <button class="g s" style="float:right">×</button>';
+  d.querySelector("button").onclick=()=>d.remove();$("toasts").appendChild(d);setTimeout(()=>d.remove(),ms||12000)}
+// Notice finished tests and trials, so a result never appears silently.
+let prevTesting=new Set(),prevTrialRunning=false,watchTests=new Set();
+function noticeChanges(){const now=new Set(S.pairs.filter(p=>p.testing).map(p=>p.id));
+  for(const id of new Set([...prevTesting,...watchTests]))if(!now.has(id)){const p=S.pairs.find(x=>x.id===id);watchTests.delete(id);if(!p)continue;
+    if(p.test_error)toast(`<b>${esc(p.name)}</b>: test did not run — ${esc(p.test_error)}`,"bad");
+    else{const t=p.iran_test,k=p.kharej_test,ok=t&&k&&t.ok&&k.ok;toast(`<b>${esc(p.name)}</b>: ${ok?`works · ${t.rtt_ms.toFixed(1)} ms · ${t.loss_pct.toFixed(0)}% loss`:`test failed — ${esc(p.hint||p.last_error||(t&&t.detail)||"no answer")}`}`,ok?"ok":"bad")}}
+  prevTesting=now;const run=!!(S.trial&&S.trial.running);
+  if(prevTrialRunning&&!run&&S.trial){const r=S.trial.results||[],okN=r.filter(x=>x.ok).length;
+    toast(`<b>Test finished</b>: ${okN} of ${r.length} methods work${S.trial.best?` · best <b>${esc(S.trial.best)}</b>`:""}${S.trial.error?` · <span class="err">${esc(S.trial.error)}</span>`:""} <button class="s" data-goto="testing">Show results</button>`,okN?"ok":"bad",30000);
+    $("tIran").value=S.trial.iran;$("tKharej").value=S.trial.kharej;renderTesting()}
+  prevTrialRunning=run}
 const pairName=id=>(S.pairs.find(p=>p.id===id)||{name:"(deleted)"}).name;
 function renderGroups(){
   $("groups").innerHTML=(S.groups||[]).map(g=>{const busy=g.state==="pending";
@@ -192,7 +213,10 @@ function openGroupForm(g){gEdit=g?g.id:"";opts("gIran");$("gErr").textContent=""
 function currentTrial(){const k=`${$("tIran").value}|${$("tKharej").value}`;
   if(S.trial&&(S.trial.running||`${S.trial.iran}|${S.trial.kharej}`===k))return S.trial;return (S.last_trials||{})[k]}
 function renderTesting(){
-  if(!$("tIran").options.length&&S.nodes.length){opts("tIran");opts("tKharej");if(S.nodes[1])$("tKharej").value=S.nodes[1].id}
+  if(!$("tIran").options.length&&S.nodes.length){opts("tIran");opts("tKharej");if(S.nodes[1])$("tKharej").value=S.nodes[1].id;
+    // Start on the servers of the running or most recent test, so its results show.
+    const last=S.trial||Object.values(S.last_trials||{}).sort((a,b)=>new Date(b.finished)-new Date(a.finished))[0];
+    if(last&&S.nodes.some(n=>n.id===last.iran)&&S.nodes.some(n=>n.id===last.kharej)){$("tIran").value=last.iran;$("tKharej").value=last.kharej}}
   const t=currentTrial(),run=!!(S.trial&&S.trial.running);
   $("tStart").disabled=run;$("tStop").classList.toggle("hide",!run);$("tProg").classList.toggle("hide",!run);
   if(run){const d=S.trial.results.length;$("tBar").style.width=(100*d/Math.max(1,S.trial.total))+"%";
@@ -251,7 +275,9 @@ $("create").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts"
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
   try{if(b.dataset.use){const t=currentTrial();setTab("tunnels");fillForm();$("form").classList.remove("hide");
       if(t){$("fIran").value=t.iran;$("fKharej").value=t.kharej}$("fMethod").value=b.dataset.use;fillBackup(b.dataset.usebackup||"");$("fName").focus();return}
-  if(b.dataset.act){await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);load()}
+  if(b.dataset.goto){setTab(b.dataset.goto);b.closest(".toast")&&b.closest(".toast").remove();return}
+  if(b.dataset.act){if(b.dataset.act==="test"){watchTests.add(b.dataset.id);b.disabled=true;b.textContent="Testing…"}
+    await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);setTimeout(load,400)}
   else if(b.dataset.del){if(!confirm("Delete this tunnel on both servers?"))return;
     try{await api("DELETE",`/api/pairs/${b.dataset.del}`)}catch(err){if(confirm(err.message+"\n\nForget it in the hub anyway?"))await api("DELETE",`/api/pairs/${b.dataset.del}?force=1`)}load()}
   else if(b.dataset.delnode){if(confirm("Remove this server from the hub?")){await api("DELETE",`/api/nodes/${b.dataset.delnode}`);load()}}
@@ -267,7 +293,12 @@ document.addEventListener("change",async e=>{const id=e.target.dataset.addr,bk=e
   else if(bk){if(!confirm(`Set the automatic backup method to "${e.target.value||"none"}"? The tunnel is redeployed on both servers.`)){load();return}
     await api("PUT",`/api/pairs/${bk}/backup`,{backup_method:e.target.value});load()}}catch(err){alert(err.message);load()}});
 load().then(()=>{if($("app").classList.contains("hide"))show(false)});
-setInterval(()=>{if(!$("app").classList.contains("hide")&&!document.activeElement.matches("input,select"))load()},3000);
+// Refresh every 3 s. Only skip while the owner edits a control inside a table
+// that render() rebuilds (server address, backup selector); focus left on any
+// other input (trial port, form fields) must not freeze progress and results.
+setInterval(()=>{const a=document.activeElement;if($("app").classList.contains("hide"))return;
+  if(a&&a.matches("input,select")&&a.closest("#nodes,#pairs"))return;load()},3000);
 </script>
+<div id="toasts"></div>
 </body>
 </html>
