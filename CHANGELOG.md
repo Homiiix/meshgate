@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.3.3]
+
+### Kernel tunnels
+
+- GRE, GRETAP, FOU-GRE, 6to4, 6to4-GRE, SIT, IPIP, GUE-IPIP, IPIP6 and IP6IP6 now coexist with existing external or MeshGate keyless tunnels.
+- A colliding tunnel switches automatically to a keyed GRE or IP6GRE outer carrier; both servers receive the same key through the setup link.
+- The first tunnel in each family remains keyless for router compatibility.
+- Clearer error advice if a keyless collision still occurs.
+
 ## [2.3.2]
 
 ### Testing
