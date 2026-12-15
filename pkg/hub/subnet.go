@@ -2,36 +2,40 @@ package hub
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
 	"meshgate/pkg/control"
 	"meshgate/pkg/tunnel"
 )
 
-// pairSubnetIndex asks both servers which 10.77.N subnets they already use and
-// returns the smallest index free on both. If either node is older and does not
-// support ActSubnets it returns 0, preserving the old behavior where the Iran
-// node picks its own next free index.
-func (h *Hub) pairSubnetIndex(ctx context.Context, p Pair) (int, error) {
-	iranUsed, okIran, err := h.nodeSubnets(ctx, p.Iran)
-	if err != nil {
-		return 0, fmt.Errorf("read used subnets from iran server: %w", err)
-	}
-	kharejUsed, okKharej, err := h.nodeSubnets(ctx, p.Kharej)
-	if err != nil {
-		return 0, fmt.Errorf("read used subnets from kharej server: %w", err)
-	}
-	if !okIran || !okKharej {
-		return 0, nil
-	}
+// freeSubnet returns the smallest 10.77.N index that is unused in every set.
+func freeSubnet(used ...map[int]bool) int {
 	for i := 1; i <= tunnel.MaxIndex; i++ {
-		if !iranUsed[i] && !kharejUsed[i] {
-			return i, nil
+		free := true
+		for _, set := range used {
+			if set[i] {
+				free = false
+				break
+			}
+		}
+		if free {
+			return i
 		}
 	}
-	return 0, errors.New("no free 10.77 subnet is left on both servers (all 1-250 indexes are used)")
+	return 0
+}
+
+// isSubnetConflict reports whether a node error says the chosen 10.77 subnet
+// (or its derived remote address) is already in use, so another candidate
+// index can be tried. Port/name failures are not retried.
+func isSubnetConflict(msg string) bool {
+	if strings.Contains(msg, "subnet index ") && strings.Contains(msg, "is already used by tunnel ") {
+		return true
+	}
+	if strings.Contains(msg, "remote tunnel address ") && strings.Contains(msg, "change subnet index to ") {
+		return true
+	}
+	return strings.Contains(msg, "10.77.") && strings.Contains(msg, "is already used on this server by another interface")
 }
 
 func (h *Hub) nodeSubnets(ctx context.Context, nodeID string) (map[int]bool, bool, error) {

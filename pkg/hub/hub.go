@@ -617,48 +617,142 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel = "", "" })
 	}
 
-	idx, err := h.pairSubnetIndex(ictx, p)
+	iranUsed, okIran, err := h.nodeSubnets(ictx, p.Iran)
 	if err != nil {
-		return h.fail(id, err)
+		return h.fail(id, fmt.Errorf("read used subnets from %s: %w", iranN.Name, err))
+	}
+	kharejUsed, okKharej, err := h.nodeSubnets(ictx, p.Kharej)
+	if err != nil {
+		return h.fail(id, fmt.Errorf("read used subnets from %s: %w", kharejN.Name, err))
 	}
 	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
-		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod, Index: idx}
-	r, err := h.Call(ictx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
-	if err != nil {
-		if ictx.Err() != nil { // cut off: the node may still finish the create
-			h.rollback(id, p.Iran, tc.Name, "", "")
+		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod}
+	var created, imported control.TunnelResult
+	if okIran && okKharej {
+		// Both servers reported their used subnets: pick one free on both.
+		tc.Index = freeSubnet(iranUsed, kharejUsed)
+		if tc.Index == 0 {
+			return h.fail(id, errors.New("no free 10.77 subnet is left on both servers (all 1-250 indexes are used)"))
 		}
-		return h.fail(id, fmt.Errorf("%s (iran): %w", iranN.Name, err))
-	}
-	created, err := decodeResult[control.TunnelResult](r)
-	if err != nil || created.Link == "" {
-		// The node answered success, so the tunnel may exist there: remove it.
-		h.rollback(id, p.Iran, tc.Name, "", "")
-		return h.fail(id, fmt.Errorf("%s (iran) returned no setup link", iranN.Name))
-	}
-	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
-
-	r, err = h.Call(ictx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
-	if err != nil {
-		kharejName := ""
-		if ictx.Err() != nil { // cut off: the import may still complete there
-			kharejName = kharejTunnelName(created.Name)
+		created, imported, _, err = h.attemptDeploy(ictx, id, p, iranN, kharejN, tc)
+		if err != nil {
+			return h.fail(id, err)
 		}
-		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejName)
-		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
+	} else {
+		// One or both nodes predate ActSubnets. If Iran reports its set, try
+		// explicit candidates skipping it. If Iran is old, first let Iran pick
+		// its own next free index (it knows host interfaces too); only when
+		// Kharej rejects that subnet, retry explicit indexes above Iran's pick.
+		const maxSubnetAttempts = 32
+		var lastErr error
+		attempts := 0
+		deployed := false
+		if okIran {
+			for candidate := 1; candidate <= tunnel.MaxIndex && attempts < maxSubnetAttempts; candidate++ {
+				if iranUsed[candidate] || (okKharej && kharejUsed[candidate]) {
+					continue
+				}
+				attempts++
+				tc.Index = candidate
+				c, k, conflict, err := h.attemptDeploy(ictx, id, p, iranN, kharejN, tc)
+				if err == nil {
+					created, imported, deployed, lastErr = c, k, true, nil
+					break
+				}
+				lastErr = err
+				if !conflict {
+					return h.fail(id, err)
+				}
+			}
+		} else {
+			tc.Index = 0
+			c, k, conflict, err := h.attemptDeploy(ictx, id, p, iranN, kharejN, tc)
+			if err == nil {
+				created, imported, deployed = c, k, true
+			} else if !conflict {
+				return h.fail(id, err)
+			} else {
+				lastErr = err
+				// Iran's NextIndex uses every index below its chosen one, so
+				// retries start above the rejected index and never reuse them.
+				firstIdx := 0
+				if c.Link != "" {
+					if decoded, derr := catalog.DecodeSetupLink(c.Link); derr == nil {
+						firstIdx = decoded.Index
+					}
+				}
+				start := firstIdx + 1
+				if start < 1 {
+					start = 1
+				}
+				for candidate := start; candidate <= tunnel.MaxIndex && attempts < maxSubnetAttempts; candidate++ {
+					if okKharej && kharejUsed[candidate] {
+						continue
+					}
+					attempts++
+					tc.Index = candidate
+					c2, k2, conflict, err := h.attemptDeploy(ictx, id, p, iranN, kharejN, tc)
+					if err == nil {
+						created, imported, deployed, lastErr = c2, k2, true, nil
+						break
+					}
+					lastErr = err
+					if !conflict {
+						return h.fail(id, err)
+					}
+				}
+			}
+		}
+		if !deployed {
+			if lastErr != nil {
+				return h.fail(id, fmt.Errorf("could not find a 10.77 subnet free on both servers: %w", lastErr))
+			}
+			return h.fail(id, errors.New("no free 10.77 subnet is left on both servers (all 1-250 indexes are used)"))
+		}
 	}
-	imported, err := decodeResult[control.TunnelResult](r)
-	if err != nil {
-		// Kharej answered success, so its tunnel (named from the link) may exist.
-		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejTunnelName(created.Name))
-		return h.fail(id, fmt.Errorf("%s (kharej): %w", kharejN.Name, err))
-	}
-	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
 	if !created.Started || !imported.Started {
 		msg := strings.TrimSpace(created.StartError + " " + imported.StartError)
 		return h.fail(id, fmt.Errorf("saved on both servers but not started: %s", msg))
 	}
 	return h.testWithin(ctx, id, window)
+}
+
+// attemptDeploy creates the tunnel with tc.Index on Iran and imports it on
+// Kharej. On a subnet conflict it rolls back both sides and reports conflict;
+// other errors are final.
+func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, kharejN NodeRec, tc catalog.TunnelConfig) (created, imported control.TunnelResult, conflict bool, err error) {
+	r, err := h.Call(ctx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
+	if err != nil {
+		if ctx.Err() != nil { // cut off: the node may still finish the create
+			h.rollback(id, p.Iran, tc.Name, "", "")
+		}
+		return created, imported, ctx.Err() == nil && isSubnetConflict(err.Error()), fmt.Errorf("%s (iran): %w", iranN.Name, err)
+	}
+	created, err = decodeResult[control.TunnelResult](r)
+	if err != nil || created.Link == "" {
+		// The node answered success, so the tunnel may exist there: remove it.
+		h.rollback(id, p.Iran, tc.Name, "", "")
+		return created, imported, false, fmt.Errorf("%s (iran) returned no setup link", iranN.Name)
+	}
+	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
+
+	r, err = h.Call(ctx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
+	if err != nil {
+		kharejName := ""
+		if ctx.Err() != nil { // cut off: the import may still complete there
+			kharejName = kharejTunnelName(created.Name)
+		}
+		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejName)
+		return created, imported, ctx.Err() == nil && isSubnetConflict(err.Error()), fmt.Errorf("%s (kharej): %w", kharejN.Name, err)
+	}
+	imported, err = decodeResult[control.TunnelResult](r)
+	if err != nil {
+		// Kharej answered success, so its tunnel (named from the link) may exist.
+		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejTunnelName(created.Name))
+		return created, imported, false, fmt.Errorf("%s (kharej): %w", kharejN.Name, err)
+	}
+	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
+	return created, imported, false, nil
 }
 
 // StateStopped is a pair the owner stopped; tests do not overwrite it.
