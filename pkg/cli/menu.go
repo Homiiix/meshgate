@@ -161,7 +161,7 @@ var methodMenu = []methodFamily{
 		"pinned third-party tunnels, downloaded and checksum-verified on first use: frp, rathole, chisel, gost, hysteria2, BackPack, Xray, pingtunnel, paqet, udp2raw, WaterWall, Backhaul",
 		"",
 		[]methodGroup{
-			{"Reverse port forward", "Kharej dials Iran: frp (TLS), rathole (Noise), chisel (SSH/WebSocket), gost (TLS relay), WaterWall (pooled, encrypted), Backhaul (TCP, TCPMux, WS, WSS, WSMux, WSSMux, AnyTLS)", []string{"frp", "rathole", "chisel", "gost", "waterwall", "backhaul", "backhaul-tcpmux", "backhaul-ws", "backhaul-wss", "backhaul-wsmux", "backhaul-wssmux", "backhaul-anytls"}},
+			{"Reverse port forward", "Kharej dials Iran: frp (TLS), rathole (Noise), chisel (SSH/WebSocket), gost (TLS relay), WaterWall (pooled, encrypted), Backhaul (TCP, TCPMux, X-TCPMux, WS, WSS, WSMux, WSSMux, X-WSMux, AnyTLS, TUN, IPX over ICMP/IPIP/UDP/TCP/GRE/BIP)", []string{"frp", "rathole", "chisel", "gost", "waterwall", "backhaul", "backhaul-tcpmux", "backhaul-xtcpmux", "backhaul-ws", "backhaul-wss", "backhaul-wsmux", "backhaul-wssmux", "backhaul-xwsmux", "backhaul-anytls", "backhaul-tun", "backhaul-ipx-icmp", "backhaul-ipx-ipip", "backhaul-ipx-udp", "backhaul-ipx-tcp", "backhaul-ipx-gre", "backhaul-ipx-bip"}},
 			{"Direct QUIC", "Iran dials Kharej over UDP: hysteria2", []string{"hysteria2"}},
 			{"BackPack", "Kharej dials Iran: stealth TCP, KCP+FEC, PCK, WSS, ICMP", []string{"backpack", "backpack-kcp", "backpack-pck", "backpack-wss", "backpack-icmp"}},
 			{"Xray", "Kharej dials Iran: VLESS+Vision over pinned TLS, or REALITY (needs SNI)", []string{"xray", "xray-reality"}},

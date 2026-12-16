@@ -20,6 +20,7 @@ var DefaultTrialMethods = []string{
 	"tcp", "tcpmux", "ws", "wss", "udp", "game-kcp", "faketcp", "icmp", "quic-v1", "stealth-tcp",
 	"rathole", "frp", "gost", "chisel", "hysteria2", "backpack", "xray", "pingtunnel", "paqet", "udp2raw", "waterwall",
 	"backhaul", "backhaul-tcpmux", "backhaul-wss", "backhaul-wssmux", "backhaul-anytls",
+	"backhaul-xtcpmux", "backhaul-xwsmux", "backhaul-tun",
 }
 
 // allTrialMethods is every active method a plain IPv4 pair can try: methods
