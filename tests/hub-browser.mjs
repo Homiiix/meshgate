@@ -256,6 +256,30 @@ async function check(browser) {
   assert.deepEqual(await chosen(), ['vti'], 'newly recommended catalog method must be selectable');
   assert.equal(await $('#fBackup').inputValue(), 'gre');
   assert.equal(await $('#fName').inputValue(), 'draft');
+
+  // Use native tab order: locator.press() would focus the match even if Tab skips it.
+  await $('#fMethod input[value=gre]').check();
+  await $('#fBackup').selectOption('vxlan');
+  await $('#methodSearch').fill('wireguard');
+  const focus = () => page.evaluate(() => document.activeElement.id || document.activeElement.value || document.activeElement.tagName);
+  for (const target of ['methodEncrypted', 'resetMethods', 'wireguard', 'fPorts']) {
+    await page.keyboard.press('Tab');
+    assert.equal(await focus(), target, 'forward tab with a hidden selection');
+  }
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await focus(), 'wireguard', 'reverse tab with a hidden selection');
+  state.methods = methods;
+  await page.evaluate(() => load());
+  assert.equal(await focus(), 'wireguard', 'catalog changes preserve focus, not just selection');
+  assert.deepEqual(await chosen(), ['gre']);
+  assert.equal(await $('#fBackup').inputValue(), 'vxlan');
+  await page.keyboard.press('Space');
+  assert.deepEqual(await chosen(), ['wireguard']);
+  assert.equal(await $('#fBackup').inputValue(), '');
+  state.methods = methods.filter(m => m.name !== 'wireguard');
+  await page.evaluate(() => load());
+  assert.equal(await focus(), 'methodSearch', 'focused method removed');
+  assert.deepEqual(await chosen(), []);
   assert.deepEqual(errors, []);
 }
 

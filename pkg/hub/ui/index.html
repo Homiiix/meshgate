@@ -440,6 +440,8 @@ function filterMethods(){
     const match=(goal==='all'||goal===kind||goal==='gaming'&&m.family==='Gaming')&&
       (!$('methodEncrypted').checked||m.encrypted)&&
       [m.name,m.title,m.summary,m.family,goals[kind]].some(v=>v?.toLowerCase().includes(q));
+    // A checked, hidden radio makes WebKit skip its entire group on Tab.
+    row.firstElementChild.name=match?'method':'filteredMethod';
     row.classList.toggle('hide',!match);if(match)count++;
   }
   const help={ports:'Built-in forwards for services and groups',ip:'Route IP packets between servers',ethernet:'Link Ethernet networks',gaming:'Gaming transports, including port forwards',addons:'Third-party port forwarding tools'};
@@ -459,9 +461,12 @@ $('resetMethods').onclick=resetMethods;
 let catalogKey='';
 function syncMethods(){
   const key=JSON.stringify(S.methods);if(catalogKey===key)return;
-  const current=formSpec(),focus=$('fMethod').contains(document.activeElement);
+  const current=formSpec(),focused=$('fMethod').querySelector('input:focus')?.value;
   fillMethods(key);chooseMethod(current.method,current.backup_method,true);
-  if(focus)($('fMethod').querySelector(':checked')||$('methodSearch')).focus();
+  if(focused){
+    const visible=$('fMethod').querySelectorAll('label:not(.hide) input');
+    ([...visible].find(input=>input.value===focused)||$('methodSearch')).focus();
+  }
 }
 function fillMethods(key=JSON.stringify(S.methods)){
   catalogKey=key;
@@ -495,7 +500,11 @@ function revealMethod(){
   if(row&&row.offsetHeight)list.scrollTop=row.offsetTop;
 }
 window.addEventListener('resize',()=>{if(tab==='tunnels')revealMethod()});
-$('fMethod').onchange=()=>fillBackup('');
+$('fMethod').oninput=()=>{
+  const previous=$('fMethod').querySelector('.hide :checked');
+  if(previous)previous.checked=false;
+  fillBackup('');
+};
 function formSpec(){
   return {name:$('fName').value.trim(),iran:$('fIran').value,kharej:$('fKharej').value,method:selectedMethod(),
     backup_method:$('fBackup').value,ports:$('fPorts').value.split(/[\s,]+/).filter(Boolean),profile:$('fProfile').value};
