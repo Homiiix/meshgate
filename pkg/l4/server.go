@@ -155,9 +155,9 @@ type server struct {
 	next     int
 	ready    chan struct{}
 	runID    [runIDLen]byte
-	busy    atomic.Int64
-	pinging atomic.Int64
-	pingGen atomic.Uint64
+	busy     atomic.Int64
+	pinging  atomic.Int64
+	pingGen  atomic.Uint64
 	// directWorkers counts the live Direct-mode carrier workers so a profile
 	// change can grow them and let surplus workers retire.
 	directWorkers atomic.Int32

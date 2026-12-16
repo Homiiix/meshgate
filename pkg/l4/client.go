@@ -30,13 +30,13 @@ type client struct {
 	// engine's reload handler grows the pool at once and retires surplus
 	// workers as their connections end, without a restart.
 	muxWorkers atomic.Int32
-	logMu    sync.Mutex
-	lastErr  time.Time
-	pending  admission
-	idle     atomic.Int64
-	busy     atomic.Int64
-	workers  atomic.Int32
-	lastPeer atomic.Int64
+	logMu      sync.Mutex
+	lastErr    time.Time
+	pending    admission
+	idle       atomic.Int64
+	busy       atomic.Int64
+	workers    atomic.Int32
+	lastPeer   atomic.Int64
 }
 
 func (c *client) run(ctx context.Context) error {
