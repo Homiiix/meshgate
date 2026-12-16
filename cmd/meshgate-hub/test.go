@@ -80,7 +80,19 @@ func testStart(c *client, o *opts, args []string) error {
 	if *iran == "" || *kharej == "" {
 		return usageErr(testUsage)
 	}
-	req := hub.TrialRequest{Iran: *iran, Kharej: *kharej, Methods: splitList(*methods), Ports: splitPorts(*ports), PerTry: *per}
+	s, err := c.state()
+	if err != nil {
+		return err
+	}
+	in, err := s.node(*iran)
+	if err != nil {
+		return err
+	}
+	kn, err := s.node(*kharej)
+	if err != nil {
+		return err
+	}
+	req := hub.TrialRequest{Iran: in.ID, Kharej: kn.ID, Methods: splitList(*methods), Ports: splitPorts(*ports), PerTry: *per}
 	if *all {
 		req.Methods, req.Scope = nil, "all"
 	}

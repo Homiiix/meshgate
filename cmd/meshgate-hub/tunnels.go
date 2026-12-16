@@ -487,7 +487,7 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 
 func cmdMethods(o *opts, args []string) error {
 	fs := flags(o, "methods", "methods [-v] [-family F]")
-	verbose := fs.Bool("v", false, "show descriptions and possible backups")
+	verbose := fs.Bool("v", false, "show descriptions")
 	family := fs.String("family", "", "only this family")
 	if _, err := parse(fs, args, 0, 0); err != nil {
 		return err
@@ -521,13 +521,8 @@ func cmdMethods(o *opts, args []string) error {
 			enc = "yes"
 		}
 		t.row(name, m.Family, enc, m.Title)
-		if *verbose {
-			if m.Summary != "" {
-				t.row("", "", "", "  "+m.Summary)
-			}
-			if len(m.Backups) > 0 {
-				t.row("", "", "", "  backup: "+strings.Join(m.Backups, ", "))
-			}
+		if *verbose && m.Summary != "" {
+			t.row("", "", "", "  "+m.Summary)
 		}
 	}
 	t.print(os.Stdout)

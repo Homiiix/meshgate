@@ -235,7 +235,7 @@ func TestCLIManagesServersAndTunnels(t *testing.T) {
 func TestCLIFindsTheBestMethodAndUsesIt(t *testing.T) {
 	dir := cliHub(t)
 
-	code, out := mg(t, dir, "test", "-iran", "tehran", "-kharej", "frankfurt", "-methods", "gre,tcp")
+	code, out := mg(t, dir, "test", "-iran", "teh", "-kharej", "frank", "-methods", "gre,tcp")
 	want(t, code, out, 0, "Testing 2 methods", "gre", "tcp", "2 of 2 methods worked", "Recommended:")
 
 	code, out = mg(t, dir, "test", "results")
