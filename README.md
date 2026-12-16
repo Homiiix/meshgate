@@ -106,6 +106,29 @@ that is already added updates it.
 | Logs | `sudo meshgate` → Logs, or `journalctl -u meshgate-hub -u meshgate-node` |
 | Uninstall | `sudo meshgate` → Uninstall |
 
+## Command line
+
+Everything the dashboard does also works from the command line on the main
+server (as root). `sudo meshgate-hub menu` asks step by step (also option 6 in
+`sudo meshgate`); the commands below are for typing or scripts.
+
+```bash
+meshgate-hub status                              # servers, tunnels, running test
+meshgate-hub server add                          # line for a new server
+meshgate-hub test -iran tehran -kharej frankfurt # find the best method (Ctrl-C keeps it running)
+meshgate-hub tunnel create web -iran tehran -kharej frankfurt -method best -ports 443
+meshgate-hub tunnels                             # state, latency, speed
+meshgate-hub tunnel test web                     # probe and measure again
+meshgate-hub live -watch                         # traffic and server load
+meshgate-hub server update -all                  # every server to the hub's version
+meshgate-hub help                                # every command
+```
+
+Servers, tunnels and groups are found by name, id or a unique beginning of
+either. `-json` prints machine-readable output and `-yes` skips the confirmation
+questions; changes wait until both servers have applied them (`-no-wait`
+returns at once). Tab completion is installed in `/etc/bash_completion.d`.
+
 ### Install without questions
 
 ```bash

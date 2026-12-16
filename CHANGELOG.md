@@ -1,5 +1,30 @@
 # Changelog
 
+## [2.4.0]
+
+### Command line
+
+- `meshgate-hub` now does everything the dashboard does, from the command line on the main server: `status`, `servers` / `server add|show|rename|address|update|remove`, `tunnels` / `tunnel create|edit|test|start|stop|redeploy|backup|remove`, `methods`, `test` (start, watch, status, stop, results), `groups` / `group create|edit|show|remove` and `live`. Run `meshgate-hub help`.
+- `tunnel create … -method best` uses the last test's recommendation (and its backup).
+- Changes wait until both servers applied them and print the result; the exit status says whether the tunnel ended healthy. `-json` for scripts, `-yes` to skip confirmations, `-no-wait` to return at once.
+- `meshgate-hub menu` (also option 6 in `sudo meshgate` on the main server) offers the same through numbered screens.
+- Tab completion for commands, servers, tunnels, groups and methods is installed with the hub.
+- `meshgate-hub trial` still works; it is now `meshgate-hub test`, and Ctrl-C only stops watching (the test keeps running in the hub).
+
+### Fixes
+
+- xgre-ip never started for names of 9-10 characters (all test tunnels): its interface names exceeded Linux's 15 characters. Test tunnels now use 8-character names, and a name/lane combination whose interfaces would not fit is refused when the tunnel is created, with the longest name that works.
+- Multi-lane tunnels (ecmp-lanes, xgre, gre with lanes) failed their connectivity check: the probe was bound to the first lane while the peer answers on any lane. It now binds to the tunnel's own address.
+- A tunnel test reported "test on node timed out" when the servers had in fact answered (for example "peer not reachable"): a retry started after the time window replaced their answer. The servers' answer is reported now.
+- Add-on tests (for example backpack-pck) could fail because the Iran side probed before the Kharej side's echo responder was started. The Kharej side is tested first.
+- The hub no longer sends an operation whose caller already gave up waiting (it could create a tunnel the hub never recorded).
+- Tunnel names over 10 characters were accepted but could never be deployed; they are refused at once (the name field takes 10 characters).
+- Names reserved for test tunnels (`trial`, `tr-…`) are refused for your own tunnels: every test removes tunnels with those names.
+- sit (IPv6 only) is no longer part of "test every method", and is refused with forwarded ports at creation.
+- Updating a server is refused while a test runs on it (the update blocked the test for minutes).
+- Removing a tunnel or group is no longer cut short when the browser tab closes.
+- Sign-in: parallel wrong passwords from one address are limited to 5 tries like sequential ones, at most two password checks run at once (each needs 16 MiB), and old failure records are forgotten.
+
 ## [2.3.10]
 
 ### Add server
