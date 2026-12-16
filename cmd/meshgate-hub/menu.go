@@ -419,7 +419,12 @@ func (m *menu) tunnelForm(p pairInfo) {
 	kv("Backup", orDefault(s.BackupMethod, "none"))
 	kv("Ports", orDefault(strings.Join(s.Ports, ", "), "none"))
 	kv("Profile", s.Profile)
-	if confirm(m.o, prompt) {
+	// The menu always confirms the reviewed draft, independent of script flags.
+	if !isTerminal(os.Stdin) {
+		fmt.Println(yellow("No terminal: use tunnel create or tunnel edit for scripts."))
+		return
+	}
+	if confirm(&opts{}, prompt) {
 		m.run("tunnel", args...)
 	}
 }
