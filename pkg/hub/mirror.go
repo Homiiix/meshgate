@@ -77,9 +77,15 @@ func (h *Hub) fetchToMirror(ctx context.Context, sha string, a addon.Asset, path
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	raw, err := addon.Upstream(ctx, a)
-	if err == nil {
-		raw, err = addon.Verify(a, raw)
+	var raw []byte
+	var err error
+	if len(a.Embedded) > 0 {
+		raw, err = addon.Verify(a, a.Embedded)
+	} else {
+		raw, err = addon.Upstream(ctx, a)
+		if err == nil {
+			raw, err = addon.Verify(a, raw)
+		}
 	}
 	if err == nil {
 		_ = os.MkdirAll(filepath.Dir(path), 0o700)
