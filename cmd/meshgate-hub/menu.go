@@ -12,7 +12,10 @@ import (
 	"strconv"
 	"strings"
 
+	"meshgate/pkg/catalog"
 	"meshgate/pkg/hub"
+	"meshgate/pkg/l4"
+	"meshgate/pkg/tunnel"
 )
 
 func clearScreen() {
@@ -314,90 +317,142 @@ func (m *menu) tunnelActions(p pairInfo) {
 	pause()
 }
 
-// askMethod offers the last test's recommendation and lists methods on "?".
-func (m *menu) askMethod(iran, kharej, current string) string {
-	def := current
-	if p, b, err := best(m.s, iran, kharej); err == nil {
-		fmt.Printf("The last test recommends %s", bold(p))
-		if b != "" {
-			fmt.Printf(" with %s as backup", b)
-		}
-		fmt.Println(" (type best to use it).")
-		if def == "" {
-			def = "best"
-		}
-	} else if current == "" {
-		fmt.Println(gray("No test between these servers yet; type ? to list methods (gre, wireguard, tcp, ...)."))
-	}
-	for {
-		v := ask("Method", def)
-		if v != "?" {
-			return v
-		}
-		m.run("methods")
-	}
-}
-
 func (m *menu) createTunnel() {
 	clearScreen()
 	fmt.Println(bold("Create a tunnel"))
-	fmt.Println()
+	m.tunnelForm(pairInfo{})
+}
+
+func (m *menu) editTunnel(p pairInfo) {
+	fmt.Println(gray("Enter keeps the current value."))
+	m.tunnelForm(p)
+}
+
+func (m *menu) tunnelForm(p pairInfo) {
 	if len(m.s.Nodes) < 2 {
 		fmt.Println("Add two servers first (Servers → Add a server).")
 		return
 	}
-	name := ask("Name (1-10 characters: a-z, 0-9, -)", "")
-	if name == "" {
+	edit := p.ID != ""
+	s := p.PairSpec
+	fmt.Println(bold("\n1 · Route"))
+	for {
+		s.Name = strings.ToLower(ask("Name (1-10 letters, numbers or hyphens)", p.Name))
+		if s.Name == "" {
+			return
+		}
+		if len(s.Name) <= tunnel.MaxNameLen && s.Name[0] != '-' && tunnel.SanitizeName(s.Name) == s.Name {
+			break
+		}
+		fmt.Println(yellow("Start with a letter or number. Use only a-z, 0-9 and hyphens."))
+	}
+	if !edit || strings.EqualFold(ask("Change the servers? (y/N)", "n"), "y") {
+		in, ok := m.pickServer("Iran server (where users connect)")
+		if !ok {
+			return
+		}
+		s.Iran = in.ID
+		for {
+			kh, ok := m.pickServer("Kharej server (the far end)")
+			if !ok {
+				return
+			}
+			if kh.ID != s.Iran {
+				s.Kharej = kh.ID
+				break
+			}
+			fmt.Println(yellow("Choose two different servers."))
+		}
+	}
+	route := m.s.nodeName(s.Iran) + " → " + m.s.nodeName(s.Kharej)
+	fmt.Println(bold(route))
+	s.Method, s.BackupMethod = m.askMethod(s)
+	if s.Method == "" {
 		return
 	}
-	in, ok := m.pickServer("Iran server (where users connect)")
+	mi, _ := m.s.method(s.Method)
+	fmt.Printf("%s · %s\n", bold(mi.Name), mi.Title)
+	fmt.Println(bold("\n3 · Forwarding & backup"))
+	var ok bool
+	s.Ports, ok = askForwards(mi, s.Ports)
 	if !ok {
 		return
 	}
-	kh, ok := m.pickServer("Kharej server (the far end)")
+	for {
+		v := ask("Profile: auto, eco, turbo or hyper", orDefault(p.Profile, "auto"))
+		if v == "q" {
+			return
+		}
+		if s.Profile, ok = catalog.NormalizeProfile(v); ok {
+			break
+		}
+		fmt.Println(yellow("Unknown profile."))
+	}
+	s.BackupMethod, ok = m.askBackup(mi, s.BackupMethod)
 	if !ok {
 		return
 	}
-	method := m.askMethod(in.ID, kh.ID, "")
-	ports := ask("Ports to forward, comma-separated (e.g. 443,8443=443; none)", "none")
-	profile := ask("Profile: auto, eco, turbo or hyper", "auto")
-	args := []string{"create", name, "-iran", in.ID, "-kharej", kh.ID, "-method", method, "-ports", ports, "-profile", profile}
-	if b := ask("Backup method (Enter: none, or the recommended one with best)", ""); b != "" {
-		args = append(args, "-backup", b)
-	}
-	m.run("tunnel", args...)
-}
-
-func (m *menu) editTunnel(p pairInfo) {
-	fmt.Println()
-	fmt.Println(gray("Enter keeps the current value."))
-	args := []string{"edit", p.ID}
-	if v := ask("Name", p.Name); v != p.Name {
-		args = append(args, "-name", v)
-	}
-	if ask("Change the servers? (y/N)", "n") == "y" {
-		if in, ok := m.pickServer("Iran server"); ok {
-			args = append(args, "-iran", in.ID)
-		}
-		if kh, ok := m.pickServer("Kharej server"); ok {
-			args = append(args, "-kharej", kh.ID)
+	args := []string{"create", s.Name}
+	prompt := "Create this tunnel on both servers?"
+	if edit {
+		args = []string{"edit", p.ID}
+		prompt = "Rebuild this tunnel? Traffic will pause briefly."
+		if s.Name != p.Name {
+			args = append(args, "-name", s.Name)
 		}
 	}
-	if v := m.askMethod(p.Iran, p.Kharej, p.Method); v != p.Method {
-		args = append(args, "-method", v)
-	}
-	cur := orDefault(strings.Join(p.Ports, ","), "none")
-	if v := ask("Ports (none: no ports)", cur); v != cur {
-		args = append(args, "-ports", v)
-	}
-	if v := ask("Profile", p.Profile); v != p.Profile {
-		args = append(args, "-profile", v)
+	for _, field := range [][3]string{
+		{"-iran", s.Iran, p.Iran}, {"-kharej", s.Kharej, p.Kharej}, {"-method", s.Method, p.Method},
+		{"-ports", strings.Join(s.Ports, ","), strings.Join(p.Ports, ",")},
+		{"-profile", s.Profile, p.Profile}, {"-backup", s.BackupMethod, p.BackupMethod},
+	} {
+		if !edit || field[1] != field[2] {
+			args = append(args, field[0], orDefault(field[1], "none"))
+		}
 	}
 	if len(args) == 2 {
 		fmt.Println("Nothing changed.")
 		return
 	}
-	m.run("tunnel", args...)
+	fmt.Println(bold("\nReview · " + s.Name + " · " + route))
+	kv("Method", s.Method)
+	kv("Backup", orDefault(s.BackupMethod, "none"))
+	kv("Ports", orDefault(strings.Join(s.Ports, ", "), "none"))
+	kv("Profile", s.Profile)
+	if confirm(m.o, prompt) {
+		m.run("tunnel", args...)
+	}
+}
+
+func askForwards(mi methodInfo, current []string) ([]string, bool) {
+	for {
+		v := ask("Ports (443,8443=443; none to clear; q cancel)", orDefault(strings.Join(current, ","), "none"))
+		if v == "q" {
+			return nil, false
+		}
+		ports := splitPorts(v)
+		if len(ports) == 0 && mi.Family == string(catalog.FamilyAddon) {
+			fmt.Println(yellow("Add-ons need a port to forward."))
+			continue
+		}
+		if len(ports) > 0 && tunnel.IPv6Only(mi.Name) {
+			fmt.Println(yellow("This IPv6-only method cannot forward ports. Enter none."))
+			continue
+		}
+		forwards, err := l4.ParseForwards(ports)
+		if err != nil {
+			fmt.Println(yellow(err.Error()))
+			continue
+		}
+		seen := map[int]bool{}
+		for _, f := range forwards {
+			seen[f.Listen] = true
+		}
+		if len(seen) == len(forwards) {
+			return ports, true
+		}
+		fmt.Println(yellow("Use each Iran port only once."))
+	}
 }
 
 func (m *menu) test() {

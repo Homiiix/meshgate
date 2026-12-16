@@ -1,0 +1,90 @@
+package main
+
+import (
+	"bufio"
+	"io"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"meshgate/pkg/hub"
+)
+
+// Feed the production menu reader, including all retries and cancellations.
+func menuInput(t *testing.T, keys string, fn func()) string {
+	t.Helper()
+	stdoutMu.Lock()
+	defer stdoutMu.Unlock()
+	oldIn, oldReader, oldOut := stdinF, stdinR, os.Stdout
+	defer func() { stdinF, stdinR, os.Stdout = oldIn, oldReader, oldOut }()
+	stdinF, stdinR = os.Stdin, bufio.NewReader(strings.NewReader(keys))
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	os.Stdout = w
+	done := make(chan string, 1)
+	go func() { b, _ := io.ReadAll(r); done <- string(b) }()
+	fn()
+	w.Close()
+	out := <-done
+	if left, _ := io.ReadAll(stdinR); len(left) != 0 {
+		t.Fatalf("unused menu input %q; output:\n%s", left, out)
+	}
+	return out
+}
+
+func TestGuidedTunnelMenu(t *testing.T) {
+	dir := cliHub(t)
+	m := &menu{o: &opts{dir: dir, yes: true}, c: newClient(dir)}
+	if !m.refresh() {
+		t.Fatal("load")
+	}
+	// Servers sorted by name: Frankfurt 1, Tehran 2. Invalid input stays on the current step.
+	out := menuInput(t, "bad!\nweb\n2\n2\n1\n2\n/nothing-here\n/wireguard\ne\n1\n0\n443,443=80\n443,8443=443\nfastest\neco\ntcp\n?\n/gre\ngre\n", m.createTunnel)
+	want(t, 0, out, 0, "Port forwarding", "IP tunnels", "Ethernet", "Gaming", "Add-ons", "different", "No matching", "Review", "tehran → frankfurt", "healthy")
+	if !m.refresh() || len(m.s.Pairs) != 1 {
+		t.Fatal(out)
+	}
+	p := m.s.Pairs[0]
+	if p.Name != "web" || p.Method != "wireguard" || p.BackupMethod != "gre" || p.Profile != "eco" || strings.Join(p.Ports, ",") != "443,8443=443" || p.Iran != m.s.Nodes[1].ID || p.Kharej != m.s.Nodes[0].ID {
+		t.Fatalf("bad create: %+v", p.PairSpec)
+	}
+	out = menuInput(t, "\nn\n\n\n\n\n", func() { m.editTunnel(p) })
+	want(t, 0, out, 0, "Nothing changed")
+	// Only the new direction has a saved recommendation in the displayed snapshot.
+	// The live hub has none: re-resolving 'best' behind the review would fail.
+	m.s.LastTrials = map[string]*hub.TrialView{p.Kharej + "|" + p.Iran: {
+		Iran: p.Kharej, Kharej: p.Iran, Finished: time.Now(),
+		Recommend: &hub.Recommendation{Primary: "tcp", Backup: "game-kcp", BackupBuiltIn: true},
+	}}
+	out = menuInput(t, "\ny\n1\n2\nbest\n\n\n\n", func() { m.editTunnel(p) })
+	want(t, 0, out, 0, "Recommended", "frankfurt → tehran", "game-kcp", "healthy")
+	if !m.refresh() || len(m.s.Pairs) != 1 {
+		t.Fatal(out)
+	}
+	q := m.s.Pairs[0]
+	if q.ID != p.ID || q.Iran != p.Kharej || q.Kharej != p.Iran || q.Method != "tcp" || q.BackupMethod != "game-kcp" || q.Profile != p.Profile || strings.Join(q.Ports, ",") != strings.Join(p.Ports, ",") {
+		t.Fatalf("bad edit: %+v", q.PairSpec)
+	}
+	out = menuInput(t, "\nn\ngre\n\n\n\n", func() { m.editTunnel(q) })
+	if !m.refresh() || m.s.Pairs[0].Method != "gre" || m.s.Pairs[0].BackupMethod != "" {
+		t.Fatalf("incompatible fallback survived: %s", out)
+	}
+}
+
+func TestGuidedCancelAndNoImplicitDeployment(t *testing.T) {
+	dir := cliHub(t)
+	m := &menu{o: &opts{dir: dir}, c: newClient(dir)}
+	if !m.refresh() {
+		t.Fatal("load")
+	}
+	menuInput(t, "skip\n2\n1\nbest\n?\nn\np\n0\nq\n", m.createTunnel)
+	menuInput(t, "skip\n2\n1\nfrp\nnone\n80\n\n", m.createTunnel)
+	if !m.refresh() || len(m.s.Pairs) != 0 {
+		t.Fatal("cancellation or missing confirmation created a tunnel")
+	}
+}
