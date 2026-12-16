@@ -32,16 +32,18 @@ type Forward struct {
 
 // Side is everything a spec needs to render one end of a tunnel.
 type Side struct {
-	Tunnel      string // tunnel name (unique on this server)
-	Role        string // "iran" or "kharej"
-	LocalIP     string
-	RemoteIP    string
-	Port        int    // the tool's own control/data port (on whichever side listens)
-	Secret      string // 64 hex chars shared by both sides
-	Forwards    []Forward
-	ForwardHost string // where Kharej reaches the service; default 127.0.0.1
-	SNI         string // TLS server name for tools that borrow a real site (xray-reality)
-	Dir         string // private directory for rendered config files
+	Tunnel       string // tunnel name (unique on this server)
+	Role         string // "iran" or "kharej"
+	LocalIP      string
+	RemoteIP     string
+	Port         int    // the tool's own control/data port (on whichever side listens)
+	Secret       string // 64 hex chars shared by both sides
+	Forwards     []Forward
+	ForwardHost  string // where Kharej reaches the service; default 127.0.0.1
+	SNI          string // TLS server name for tools that borrow a real site (xray-reality)
+	Profile      string // MeshGate performance profile: auto, eco, turbo, hyper
+	RealClientIP bool   // send a PROXY v2 header to forwarded TCP destinations
+	Dir          string // private directory for rendered config files
 }
 
 // Iran reports whether this side is the Iran server.
@@ -142,7 +144,8 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 		return Side{}, err
 	}
 	s := Side{Tunnel: env["NAME"], Role: env["ROLE"], LocalIP: env["LOCAL_IP"], RemoteIP: env["REMOTE_IP"],
-		Port: port, Secret: env["SECRET"], Forwards: fw, ForwardHost: env["FORWARD_HOST"], SNI: env["SNI"], Dir: dir}
+		Port: port, Secret: env["SECRET"], Forwards: fw, ForwardHost: env["FORWARD_HOST"], SNI: env["SNI"], Profile: env["PROFILE"],
+		RealClientIP: env["SEND_REAL_CLIENT_IP"] == "1", Dir: dir}
 	if s.ForwardHost == "" {
 		s.ForwardHost = "127.0.0.1"
 	}

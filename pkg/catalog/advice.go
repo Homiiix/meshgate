@@ -55,10 +55,23 @@ var methodAdvice = map[string]Advice{
 	"xray":       {Pros: []string{"VLESS reverse over TLS 1.3: looks like normal HTTPS"}},
 	"xray-reality": {Pros: []string{"REALITY: borrows a real site's TLS identity; very hard to detect"},
 		Cons: []string{"Needs a real TLS 1.3 site name (SNI)"}},
-	"pingtunnel": {Pros: []string{"Rides on ping (ICMP): survives when TCP/UDP is cut"}, Cons: []string{"Low throughput"}},
-	"paqet":      {Pros: []string{"KCP over crafted TCP packets: fast and hard to classify"}, Cons: []string{"Raw packets; adds root nftables rules while running"}},
-	"udp2raw":    {Pros: []string{"Disguises UDP as TCP"}, Cons: []string{"Carries UDP only", "Raw packets; adds root firewall rules while running"}},
-	"waterwall":  {Pros: []string{"Pre-opened encrypted links: new connections start instantly"}, Cons: []string{"Uses 2 ports per forward"}},
+	"pingtunnel":      {Pros: []string{"Rides on ping (ICMP): survives when TCP/UDP is cut"}, Cons: []string{"Low throughput"}},
+	"paqet":           {Pros: []string{"KCP over crafted TCP packets: fast and hard to classify"}, Cons: []string{"Raw packets; adds root nftables rules while running"}},
+	"udp2raw":         {Pros: []string{"Disguises UDP as TCP"}, Cons: []string{"Carries UDP only", "Raw packets; adds root firewall rules while running"}},
+	"waterwall":       {Pros: []string{"Pre-opened encrypted links: new connections start instantly"}, Cons: []string{"Uses 2 ports per forward"}},
+	"backhaul":        {Pros: []string{"Simple TCP reverse tunnel; UDP-over-TCP on each forward"}},
+	"backhaul-tcpmux": {Pros: []string{"Muxed TCP: many streams over one connection"}},
+	"backhaul-ws":     {Pros: []string{"WebSocket handshake: passes filters that allow HTTP upgrades"}},
+	"backhaul-wss":    {Pros: []string{"TLS-encrypted WebSocket: looks like HTTPS traffic"}},
+	"backhaul-wsmux":  {Pros: []string{"Multiplexed WebSocket streams"}},
+	"backhaul-wssmux": {Pros: []string{"TLS-encrypted multiplexed WebSocket: looks like HTTPS"}},
+	"backhaul-anytls": {Pros: []string{"AnyTLS borrows a real site's TLS identity via SNI"}, Cons: []string{"Use an SNI host reachable from Iran"}},
+}
+
+// plaintextMethods are add-on tools whose pinned setup carries no encryption
+// even though the add-on family usually does.
+var plaintextMethods = map[string]bool{
+	"backhaul": true, "backhaul-tcpmux": true, "backhaul-ws": true, "backhaul-wsmux": true,
 }
 
 // AdviceFor returns the merged family and method advice.
@@ -75,6 +88,10 @@ func AdviceFor(name string) Advice {
 		if s.Encrypted {
 			out.Encrypted = true
 		}
+	}
+	if plaintextMethods[m.Name] {
+		out.Encrypted = false
+		out.Cons = append([]string{"Transport is not encrypted: the token only authenticates the client"}, out.Cons...)
 	}
 	return out
 }
