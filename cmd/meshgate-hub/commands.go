@@ -43,7 +43,8 @@ Tunnels
   tunnel redeploy TUNNEL         set it up again on both servers
   tunnel backup TUNNEL METHOD|none   automatic fallback method
   tunnel remove TUNNEL [-force]
-  methods [-v] [-family F]       the tunnel methods (* = in the default test shortlist)
+  methods [-v] [-family F] [-goal ports|ip|ethernet|gaming|addons] [-search TEXT] [-encrypted]
+                                filter methods (* = in the default test shortlist)
 
 Finding the best method
   test -iran SERVER -kharej SERVER [-methods a,b | -all] [-ports 40080] [-per 15] [-detach]

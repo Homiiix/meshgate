@@ -321,14 +321,18 @@ func contains(list []string, s string) bool {
 // best turns "-method best" into the last test's recommendation.
 func best(s *apiState, iran, kharej string) (primary, backup string, err error) {
 	t := s.LastTrials[iran+"|"+kharej]
-	if t == nil || t.Recommend == nil || t.Recommend.Primary == "" {
+	if t == nil || t.Running || t.Finished.IsZero() || t.Iran != iran || t.Kharej != kharej || t.Recommend == nil || t.Recommend.Primary == "" {
 		return "", "", fmt.Errorf("no test results for %s → %s yet; run: meshgate-hub test -iran %q -kharej %q",
 			s.nodeName(iran), s.nodeName(kharej), s.nodeName(iran), s.nodeName(kharej))
 	}
-	if t.Recommend.BackupBuiltIn {
-		backup = t.Recommend.Backup
+	m, ok := s.method(t.Recommend.Primary)
+	if !ok {
+		return "", "", fmt.Errorf("recommended method %q is no longer available; run a new test", t.Recommend.Primary)
 	}
-	return t.Recommend.Primary, backup, nil
+	if b, ok := s.method(t.Recommend.Backup); ok && t.Recommend.BackupBuiltIn && contains(m.Backups, b.Name) {
+		backup = b.Name
+	}
+	return m.Name, backup, nil
 }
 
 func tunnelCreate(c *client, o *opts, args []string) error {
@@ -486,22 +490,26 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 // ---- methods --------------------------------------------------------------
 
 func cmdMethods(o *opts, args []string) error {
-	fs := flags(o, "methods", "methods [-v] [-family F]")
+	const usage = "methods [-v] [-family F] [-goal ports|ip|ethernet|gaming|addons] [-search TEXT] [-encrypted]"
+	fs := flags(o, "methods", usage)
 	verbose := fs.Bool("v", false, "show descriptions")
-	family := fs.String("family", "", "only this family")
+	var f methodFilter
+	fs.StringVar(&f.family, "family", "", "only this family")
+	fs.StringVar(&f.goal, "goal", "", "filter by purpose: "+strings.Join(goalKeys(), ", "))
+	fs.StringVar(&f.search, "search", "", "search names, families and descriptions")
+	fs.BoolVar(&f.encrypted, "encrypted", false, "only encrypted methods")
 	if _, err := parse(fs, args, 0, 0); err != nil {
 		return err
+	}
+	f.goal = strings.ToLower(f.goal)
+	if f.goal != "" && !contains(goalKeys(), f.goal) {
+		return usageErr(usage)
 	}
 	s, err := newClient(o.dir).state()
 	if err != nil {
 		return err
 	}
-	var ms []methodInfo
-	for _, m := range s.Methods {
-		if *family == "" || strings.EqualFold(m.Family, *family) {
-			ms = append(ms, m)
-		}
-	}
+	ms := f.apply(s.Methods)
 	if o.json {
 		return printJSON(ms)
 	}

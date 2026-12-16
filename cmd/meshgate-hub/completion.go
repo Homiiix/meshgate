@@ -42,7 +42,7 @@ var flagsOf = map[string][]string{
 	"group edit":    {"-name", "-iran", "-port", "-members", "-policy", "-no-wait"},
 	"server update": {"-all", "-no-wait"},
 	"live":          {"-watch", "-range", "-every"},
-	"methods":       {"-v", "-family"},
+	"methods":       {"-v", "-family", "-goal", "-search", "-encrypted"},
 }
 
 // cmdComplete prints candidates for the word after args, one per line.
@@ -77,6 +77,9 @@ func cmdComplete(o *opts, args []string) error {
 		key = cmd + " " + sub
 	}
 	prev := args[len(args)-1]
+	if cmd == "methods" && prev == "-goal" {
+		return out(goalKeys())
+	}
 	// The value of a flag.
 	s, err := newClient(o.dir).state()
 	if err != nil {
