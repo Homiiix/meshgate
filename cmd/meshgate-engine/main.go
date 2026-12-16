@@ -336,9 +336,9 @@ func workerCount(kind, profile string) int {
 	cpus := runtime.NumCPU()
 	switch p, _ := catalog.NormalizeProfile(profile); p {
 	case catalog.ProfileHyper:
-		return min(max(cpus*2, 4), 16)
+		return min(max(cpus*2, 4), 32)
 	case catalog.ProfileTurbo:
-		return min(max(cpus, 2), 8)
+		return min(max(cpus, 2), 16)
 	default: // ProfileEco
 		return min(max(cpus/2, 1), 2)
 	}
@@ -351,7 +351,7 @@ func socketBufferFor(profile string) int {
 	case catalog.ProfileTurbo:
 		return 16 << 20
 	default: // ProfileEco
-		return 4 << 20
+		return 8 << 20
 	}
 }
 

@@ -379,8 +379,8 @@ func TestProfileTuningScalingAndCrossTierInterop(t *testing.T) {
 	if !(eco.kcpWindow < turbo.kcpWindow && turbo.kcpWindow < hyper.kcpWindow) {
 		t.Fatalf("KCP window must scale eco < turbo < hyper")
 	}
-	if eco.busyPoll || turbo.busyPoll || !hyper.busyPoll {
-		t.Fatalf("busyPoll must only be enabled on hyper")
+	if eco.busyPoll || !turbo.busyPoll || !hyper.busyPoll {
+		t.Fatalf("busyPoll must be enabled on turbo and hyper, not on eco")
 	}
 
 	// Cross-tier interop: Iran on ECO talking to Kharej on HYPER must pass traffic cleanly.

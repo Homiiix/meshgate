@@ -1,6 +1,7 @@
 package l4
 
 import (
+	"bufio"
 	"context"
 	crand "crypto/rand"
 	"encoding/binary"
@@ -53,15 +54,23 @@ type stealthRecordConn struct {
 	tx, rx  *crypto.FastAEAD
 	padding uint8
 
-	wmu     sync.Mutex
-	wbuf    []byte
-	rmu     sync.Mutex
-	hdr     [5]byte
-	rbuf    []byte
+	wmu  sync.Mutex
+	wbuf []byte
+	rmu  sync.Mutex
+	br   *bufio.Reader
+	hdr  [5]byte
+	rbuf []byte
+	// rplain holds the decrypted bytes of the record being handed to the
+	// caller; it is reused for every record.
+	rplain  []byte
 	pending []byte
 }
 
-const stealthMaxChunk = 16000
+const (
+	stealthMaxChunk = 16000
+	// stealthFlushSize is how many framed records share one socket write.
+	stealthFlushSize = 64 << 10
+)
 
 func newStealthRecordConn(c net.Conn, cfg *Config) (*stealthRecordConn, error) {
 	if cfg.sharedTX == nil {
@@ -78,32 +87,60 @@ func newStealthRecordConn(c net.Conn, cfg *Config) (*stealthRecordConn, error) {
 		tx:      cfg.sharedTX,
 		rx:      rx,
 		padding: pad,
-		wbuf:    make([]byte, 0, 5+stealthMaxChunk+128),
+		wbuf:    make([]byte, 0, stealthFlushSize+stealthMaxChunk+256),
+		br:      bufio.NewReaderSize(c, 32<<10),
 		rbuf:    make([]byte, 20480),
+		rplain:  make([]byte, 0, 20480),
 	}, nil
 }
 
 func (s *stealthRecordConn) Write(p []byte) (int, error) {
 	s.wmu.Lock()
 	defer s.wmu.Unlock()
-	total := 0
+	total := 0  // bytes the socket accepted
+	sealed := 0 // bytes sealed into wbuf but not yet written
+	flush := func() error {
+		if len(s.wbuf) == 0 {
+			return nil
+		}
+		_, err := s.Conn.Write(s.wbuf)
+		s.wbuf = s.wbuf[:0]
+		if err != nil {
+			return err
+		}
+		total += sealed
+		sealed = 0
+		return nil
+	}
 	for len(p) > 0 {
 		chunk := p
 		if len(chunk) > stealthMaxChunk {
 			chunk = chunk[:stealthMaxChunk]
 		}
-		ct := s.tx.Seal(s.wbuf[:5], chunk, s.padding)
-		n := len(ct) - 5
+		// Reserve the record header, seal the payload after it, then fill
+		// the header in place. Several records share one buffer and leave
+		// in a single socket write.
+		start := len(s.wbuf)
+		s.wbuf = append(s.wbuf, 0, 0, 0, 0, 0)
+		ct := s.tx.Seal(s.wbuf, chunk, s.padding)
+		n := len(ct) - start - 5
 		if n > 0xffff {
+			_ = flush()
 			return total, errors.New("stealth record overflow")
 		}
-		ct[0], ct[1], ct[2] = 0x17, 0x03, 0x03
-		binary.BigEndian.PutUint16(ct[3:5], uint16(n))
-		if _, err := s.Conn.Write(ct); err != nil {
-			return total, err
-		}
-		total += len(chunk)
+		ct[start], ct[start+1], ct[start+2] = 0x17, 0x03, 0x03
+		binary.BigEndian.PutUint16(ct[start+3:start+5], uint16(n))
+		s.wbuf = ct
+		sealed += len(chunk)
 		p = p[len(chunk):]
+		if len(s.wbuf) >= stealthFlushSize {
+			if err := flush(); err != nil {
+				return total, err
+			}
+		}
+	}
+	if err := flush(); err != nil {
+		return total, err
 	}
 	return total, nil
 }
@@ -112,7 +149,7 @@ func (s *stealthRecordConn) Read(p []byte) (int, error) {
 	s.rmu.Lock()
 	defer s.rmu.Unlock()
 	for len(s.pending) == 0 {
-		if _, err := io.ReadFull(s.Conn, s.hdr[:]); err != nil {
+		if _, err := io.ReadFull(s.br, s.hdr[:]); err != nil {
 			return 0, err
 		}
 		if s.hdr[0] != 0x17 || s.hdr[1] != 0x03 || s.hdr[2] != 0x03 {
@@ -123,10 +160,10 @@ func (s *stealthRecordConn) Read(p []byte) (int, error) {
 			return 0, errors.New("stealth record size out of bounds")
 		}
 		frame := s.rbuf[:rlen]
-		if _, err := io.ReadFull(s.Conn, frame); err != nil {
+		if _, err := io.ReadFull(s.br, frame); err != nil {
 			return 0, err
 		}
-		pt, err := s.rx.Open(nil, frame)
+		pt, err := s.rx.Open(s.rplain[:0], frame)
 		if err != nil {
 			return 0, err
 		}

@@ -34,8 +34,8 @@ func TestWorkerCountScaling(t *testing.T) {
 		}
 	}
 	wantEco := min(max(runtime.NumCPU()/2, 1), 2)
-	wantTurbo := min(max(runtime.NumCPU(), 2), 8)
-	wantHyper := min(max(runtime.NumCPU()*2, 4), 16)
+	wantTurbo := min(max(runtime.NumCPU(), 2), 16)
+	wantHyper := min(max(runtime.NumCPU()*2, 4), 32)
 	for _, kind := range []string{"game-dtls", "wg-stealth", "eoip", "game-udp"} {
 		if got := workerCount(kind, catalog.ProfileEco); got != wantEco {
 			t.Fatalf("workerCount(%q, eco) = %d, want %d", kind, got, wantEco)

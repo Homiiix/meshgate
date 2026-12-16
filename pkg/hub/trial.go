@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
 )
 
@@ -117,7 +118,17 @@ func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialRes
 		}
 		start := time.Now()
 		r := TrialResult{Method: m}
-		p, err := h.putTrialPair(PairSpec{Iran: iran, Kharej: kharej, Method: m, Ports: req.Ports})
+		// Engine-carried methods are measured at the HYPER profile: every
+		// method gets the same strong engine tuning, so the comparison is
+		// fair, and the trial is not cut short by an AUTO boost restarting
+		// the engine in the middle of its own speed test. Kernel methods
+		// keep AUTO: they have no engine tiers, and HYPER would switch
+		// their direct carrier on and measure a different data path.
+		profile := ""
+		if spec, ok := catalog.LookupMethod(m); ok && spec.Userspace {
+			profile = catalog.ProfileHyper
+		}
+		p, err := h.putTrialPair(PairSpec{Iran: iran, Kharej: kharej, Method: m, Ports: req.Ports, Profile: profile})
 		if err != nil {
 			r.Error = err.Error()
 			r.Seconds = time.Since(start).Seconds()

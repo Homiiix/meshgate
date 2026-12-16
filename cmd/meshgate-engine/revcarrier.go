@@ -39,14 +39,20 @@ const (
 	revStreamIDLen = 16               // random stream ID carried in the handshake
 )
 
+// revPacketMax bounds one carrier packet read from the tunnel device: the
+// tunnel MTU is at most 9000 (plus an Ethernet header on TAP carriers). The
+// queued copy of a packet holds a whole buffer, so 16 KiB instead of 64 KiB
+// keeps bursts in cache and queue memory bounded.
+const revPacketMax = 16 << 10
+
 func carrierProfileTuning(profile string) (streams, bufSize, queueLen int, busyPoll bool) {
 	switch p, _ := catalog.NormalizeProfile(profile); p {
 	case catalog.ProfileHyper:
-		return 16, 512 << 10, 4096, true
+		return 16, 512 << 10, 1024, true
 	case catalog.ProfileTurbo:
-		return 8, 256 << 10, 2048, false
+		return 10, 256 << 10, 512, true
 	default: // ProfileEco
-		return 4, 128 << 10, 1024, false
+		return 6, 128 << 10, 256, false
 	}
 }
 
@@ -93,7 +99,7 @@ type revStream struct {
 	queueMu sync.Mutex
 }
 
-var revPktPool = sync.Pool{New: func() any { b := make([]byte, maxPacket); return &b }}
+var revPktPool = sync.Pool{New: func() any { b := make([]byte, revPacketMax); return &b }}
 
 const (
 	revSecureWSBufferSize = 17 << 10
@@ -402,15 +408,24 @@ func (r *revCarrier) writer(st *revStream) {
 	}
 	flushAt := bufSize * 3 / 4
 	bw := bufio.NewWriterSize(st.c, bufSize)
-	sealBuf := make([]byte, 0, maxPacket+256)
-	wireBuf := make([]byte, 5+maxPacket+256)
+	wireBuf := make([]byte, 5+revPacketMax+256)
 	hb := time.NewTicker(revHeartbeat)
 	defer hb.Stop()
 	sent := false
 	send := func(p []byte) bool {
-		ct := st.tx.Seal(sealBuf[:0], p, r.cfg.padding)
+		// The record header sits in front of the sealed payload in the same
+		// buffer: seal appends straight after the reserved header, so the
+		// payload is copied only once on its way into bufio.
+		ct := st.tx.Seal(wireBuf[:5], p, r.cfg.padding)
+		n := len(ct) - 5
+		if n > 65530 {
+			return false
+		}
+		wireBuf[0], wireBuf[1], wireBuf[2] = 0x17, 0x03, 0x03
+		binary.BigEndian.PutUint16(wireBuf[3:5], uint16(n))
 		_ = st.c.SetWriteDeadline(time.Now().Add(10 * time.Second))
-		return writeFrame(bw, ct, wireBuf) == nil
+		_, err := bw.Write(ct[:5+n])
+		return err == nil
 	}
 	for {
 		select {
@@ -535,8 +550,8 @@ func (r *revCarrier) serveConn(c net.Conn, tx, rx *crypto.FastAEAD) {
 	}
 	br := bufio.NewReaderSize(c, bufSize)
 	hdr := make([]byte, 5)
-	body := make([]byte, maxPacket+256)
-	plainBuf := make([]byte, maxPacket)
+	body := make([]byte, revPacketMax+256)
+	plainBuf := make([]byte, revPacketMax)
 
 	if accepted {
 		tokenTx, tokenRx, err := r.handshakeCiphers(c)

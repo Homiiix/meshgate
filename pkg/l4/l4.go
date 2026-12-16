@@ -157,27 +157,27 @@ func profileTuning(profile string) profileSpec {
 	switch p {
 	case catalog.ProfileHyper:
 		return profileSpec{
-			pool: 32, maxBurst: 128, conns: 8, pckConns: 4,
+			pool: 48, maxBurst: 192, conns: 16, pckConns: 8,
 			smuxRecvBuf: 128 << 20, smuxStreamBuf: 32 << 20,
-			kcpWindow: 8192, kcpPCKWindow: 16384, kcpGameWindow: 2048,
-			kcpInterval: 5, kcpGameTick: 3, kcpSockBuf: 16 << 20,
-			udpQueue: 512, wsBuf: 128 << 10, busyPoll: true,
+			kcpWindow: 16384, kcpPCKWindow: 32768, kcpGameWindow: 4096,
+			kcpInterval: 3, kcpGameTick: 2, kcpSockBuf: 32 << 20,
+			udpQueue: 1024, wsBuf: 128 << 10, busyPoll: true,
 		}
 	case catalog.ProfileTurbo:
 		return profileSpec{
-			pool: 16, maxBurst: 64, conns: 4, pckConns: 2,
+			pool: 24, maxBurst: 96, conns: 8, pckConns: 4,
 			smuxRecvBuf: 64 << 20, smuxStreamBuf: 16 << 20,
-			kcpWindow: 4096, kcpPCKWindow: 8192, kcpGameWindow: 1024,
-			kcpInterval: 10, kcpGameTick: 5, kcpSockBuf: 8 << 20,
-			udpQueue: 256, wsBuf: 64 << 10, busyPoll: false,
+			kcpWindow: 8192, kcpPCKWindow: 16384, kcpGameWindow: 2048,
+			kcpInterval: 5, kcpGameTick: 3, kcpSockBuf: 16 << 20,
+			udpQueue: 512, wsBuf: 64 << 10, busyPoll: true,
 		}
 	default: // ProfileEco
 		return profileSpec{
-			pool: 8, maxBurst: 32, conns: 2, pckConns: 1,
-			smuxRecvBuf: 16 << 20, smuxStreamBuf: 4 << 20,
-			kcpWindow: 2048, kcpPCKWindow: 4096, kcpGameWindow: 512,
-			kcpInterval: 12, kcpGameTick: 5, kcpSockBuf: 4 << 20,
-			udpQueue: 128, wsBuf: 32 << 10, busyPoll: false,
+			pool: 12, maxBurst: 48, conns: 4, pckConns: 2,
+			smuxRecvBuf: 32 << 20, smuxStreamBuf: 8 << 20,
+			kcpWindow: 4096, kcpPCKWindow: 8192, kcpGameWindow: 1024,
+			kcpInterval: 8, kcpGameTick: 4, kcpSockBuf: 8 << 20,
+			udpQueue: 256, wsBuf: 32 << 10, busyPoll: false,
 		}
 	}
 }
@@ -422,10 +422,12 @@ func readDatagram(r io.Reader, buf []byte) ([]byte, error) {
 const (
 	streamIdle    = 10 * time.Minute
 	halfCloseIdle = 30 * time.Second
-	copyChunk     = 64 << 10
+	// copyChunk matches smux's maximum frame payload, so one pipe read
+	// becomes one mux frame instead of a full frame plus a 1-byte tail frame.
+	copyChunk = 65535
 )
 
-var copyBufs = sync.Pool{New: func() any { b := make([]byte, 64<<10); return &b }}
+var copyBufs = sync.Pool{New: func() any { b := make([]byte, copyChunk); return &b }}
 
 func pipe(ctx context.Context, a, b net.Conn, ab, ba *atomic.Int64, limAB, limBA *rateLimiter, protected bool) {
 	stop := context.AfterFunc(ctx, func() {
