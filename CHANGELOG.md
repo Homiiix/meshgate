@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.6.1]
+
+### Fixes
+
+- `stealth-ws` works on networks that filter WebSocket by client fingerprint. The plain WebSocket upgrade sent Go's default `Go-http-client/1.1` User-Agent; such a filtered path blackholed the connection a few hundred KB in, so the tunnel came up and pinged but forwarded TCP stalled and "Find best method" reported the method as "not measured". The upgrade now presents a browser User-Agent, which the same filtered path carries at full speed. Protected streams (`STREAM_TLS`) are unchanged.
+- AUTO profile switches on layer-4 engine tunnels (`tcp`, `tcpmux`, `pck`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `udpmux`, `game-kcp`, QUIC DATAGRAM and the zero-interface carriers) no longer restart the tunnel. The agent signals the engine instead of restarting it; the engine re-reads the tunnel env file and resizes its carrier pool live: missing connections are dialed at once, surplus ones retire as their streams end. Active forwarded connections survive the tier change. Other engine carriers (stealth, UDP-Crypt, raw IP) keep the restart, and kernel tunnels keep their live txqueuelen change.
+
 ## [2.6.0]
 
 ### Performance
@@ -12,7 +19,7 @@
 
 ### Testing
 
-- "Find best method" runs engine-carried methods at the HYPER profile: every method is measured at full engine speed, and the speed test can no longer be cut short when its tunnel's AUTO profile switches tiers in the middle of the measurement (a `stealth-ws` trial that showed "not measured" was caused by that restart). Kernel methods keep AUTO, so their direct carrier is not switched on by the trial.
+- "Find best method" runs engine-carried methods at the HYPER profile so every method is measured at full engine speed, and a trial no longer trips an AUTO tier change in the middle of its own measurement. Kernel methods keep AUTO, so their direct carrier is not switched on by the trial.
 
 ## [2.5.0]
 
