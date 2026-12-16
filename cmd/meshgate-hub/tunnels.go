@@ -1,0 +1,536 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"net/url"
+	"os"
+	"strings"
+	"time"
+
+	"meshgate/pkg/hub"
+)
+
+// ---- tunnels --------------------------------------------------------------
+
+func rtt(p pairInfo) string {
+	if t := p.IranTest; t != nil && t.OK && t.RTTms > 0 {
+		return fmt.Sprintf("%.0f ms", t.RTTms)
+	}
+	return "–"
+}
+
+func speed(sc *hub.SpeedCheck) string {
+	if sc == nil || !sc.Measured {
+		if sc != nil && sc.Error != "" {
+			return "not measured"
+		}
+		return "–"
+	}
+	s := fmt.Sprintf("%.0f/%.0f", sc.UpMbps, sc.DownMbps)
+	if sc.Slow {
+		s += " slow"
+	}
+	return s
+}
+
+func methodLabel(p hub.PairSpec) string {
+	if p.BackupMethod != "" {
+		return p.Method + " (+" + p.BackupMethod + ")"
+	}
+	return p.Method
+}
+
+func printTunnels(s *apiState) {
+	if len(s.Pairs) == 0 {
+		fmt.Println("No tunnels yet. Create one: meshgate-hub tunnel create NAME -iran SERVER -kharej SERVER -method best")
+		return
+	}
+	t := &table{}
+	t.row("TUNNEL", "METHOD", "IRAN → KHAREJ", "PORTS", "STATE", "RTT", "MBPS UP/DOWN", "TESTED")
+	for _, p := range s.Pairs {
+		st := p.State
+		if p.Testing {
+			st = "testing"
+		}
+		tested := "–"
+		if !p.TestedAt.IsZero() {
+			tested = ago(p.TestedAt)
+		}
+		var sp func(string) string
+		if p.Speed != nil && p.Speed.Slow {
+			sp = yellow
+		}
+		t.rowc([]string{p.Name, methodLabel(p.PairSpec), s.nodeName(p.Iran) + " → " + s.nodeName(p.Kharej),
+			orDash(strings.Join(p.Ports, ",")), st, rtt(p), speed(p.Speed), tested},
+			[]func(string) string{nil, nil, nil, nil, stateColor(st), nil, sp})
+	}
+	t.print(os.Stdout)
+	for _, p := range s.Pairs {
+		if p.State == hub.StateFailed || p.State == hub.StateDegraded {
+			fmt.Printf("  %s %s: %s\n", red("!"), p.Name, problem(p))
+		}
+	}
+}
+
+// problem is the plain-language cause and next step of a failed tunnel.
+func problem(p pairInfo) string {
+	msg := p.LastError
+	if p.Hint != "" {
+		msg = p.Hint
+	}
+	if p.HintAction != "" {
+		msg += " → " + p.HintAction
+	}
+	if msg == "" && p.IranTest != nil && !p.IranTest.OK {
+		msg = p.IranTest.Detail
+	}
+	return orDash(msg)
+}
+
+func cmdTunnels(o *opts, args []string) error {
+	if _, err := parse(flags(o, "tunnels", "tunnels"), args, 0, 0); err != nil {
+		return err
+	}
+	s, err := newClient(o.dir).state()
+	if err != nil {
+		return err
+	}
+	if o.json {
+		return printJSON(s.Pairs)
+	}
+	printTunnels(s)
+	return nil
+}
+
+func showTunnel(s *apiState, p pairInfo) {
+	st := p.State
+	if p.Testing {
+		st = "testing"
+	}
+	kv("Tunnel", bold(p.Name))
+	kv("ID", p.ID)
+	kv("Method", methodLabel(p.PairSpec))
+	kv("Iran", fmt.Sprintf("%s  (tunnel %s)", s.nodeName(p.Iran), orDash(p.IranTunnel)))
+	kv("Kharej", fmt.Sprintf("%s  (tunnel %s)", s.nodeName(p.Kharej), orDash(p.KharejTunnel)))
+	kv("Ports", strings.Join(p.Ports, ", "))
+	kv("Profile", p.Profile)
+	kv("State", stateColor(st)(st))
+	if p.State == hub.StateFailed || p.State == hub.StateDegraded {
+		kv("Problem", problem(p))
+		if p.Hint != "" && p.LastError != "" && p.Hint != p.LastError {
+			kv("Details", gray(p.LastError))
+		}
+	}
+	if t := p.IranTest; t != nil {
+		res := green("works")
+		if !t.OK {
+			res = red("failed") + " " + t.Detail
+		}
+		if t.RTTms > 0 {
+			res += fmt.Sprintf(", %.1f ms, %.0f%% loss", t.RTTms, t.Loss)
+		}
+		kv("Last test", fmt.Sprintf("%s (%s)", res, ago(p.TestedAt)))
+	}
+	if p.TestError != "" {
+		kv("Test", red(p.TestError))
+	}
+	if sc := p.Speed; sc != nil {
+		line := speed(sc) + " Mbps (Iran→Kharej / Kharej→Iran)"
+		if !sc.Measured {
+			line = "not measured"
+		}
+		if sc.Error != "" {
+			line += " – " + sc.Error
+		}
+		kv("Speed", line)
+	}
+	for _, g := range s.Groups {
+		for _, m := range g.Members {
+			if m.Pair == p.ID {
+				kv("Group", fmt.Sprintf("%s (port %d → %d)", g.Name, g.Port, m.Target))
+			}
+		}
+	}
+	kv("Changed", fmt.Sprintf("%s (revision %d)", ago(p.Updated), p.Revision))
+}
+
+// reportPair prints the outcome of a waited change; a tunnel that does not
+// end healthy (or stopped, when asked) is an error for the exit status.
+func reportPair(s *apiState, p pairInfo, want string) error {
+	fmt.Println()
+	showTunnel(s, p)
+	if p.State == want {
+		return nil
+	}
+	return errQuiet
+}
+
+func pairPath(id, action string, wait bool) string {
+	p := "/api/pairs/" + url.PathEscape(id)
+	if action != "" {
+		p += "/" + action
+	}
+	if wait {
+		p += "?wait=1"
+	}
+	return p
+}
+
+func cmdTunnel(o *opts, sub string, args []string) error {
+	c := newClient(o.dir)
+	switch sub {
+	case "", "list", "ls":
+		return cmdTunnels(o, args)
+	case "show", "info", "status":
+		if _, err := parse(flags(o, "tunnel show", "tunnel show TUNNEL"), args, 1, 1); err != nil {
+			return err
+		}
+		s, err := c.state()
+		if err != nil {
+			return err
+		}
+		p, err := s.pair(args[0])
+		if err != nil {
+			return err
+		}
+		if o.json {
+			return printJSON(p)
+		}
+		showTunnel(s, p)
+		return nil
+	case "create", "add", "new":
+		return tunnelCreate(c, o, args)
+	case "edit", "set":
+		return tunnelEdit(c, o, args)
+	case "test", "start", "stop", "redeploy", "deploy":
+		usage := "tunnel " + sub + " TUNNEL [-no-wait]"
+		fs := flags(o, "tunnel "+sub, usage)
+		noWait := fs.Bool("no-wait", false, "return at once")
+		if _, err := parse(fs, args, 1, 1); err != nil {
+			return err
+		}
+		s, err := c.state()
+		if err != nil {
+			return err
+		}
+		p, err := s.pair(args[0])
+		if err != nil {
+			return err
+		}
+		action := map[string]string{"redeploy": "deploy"}[sub]
+		if action == "" {
+			action = sub
+		}
+		verb := map[string]string{"test": "Testing", "start": "Starting", "stop": "Stopping", "deploy": "Setting up"}[action]
+		fmt.Printf("▸ %s %s (%s)...\n", verb, p.Name, p.Method)
+		var out pairInfo
+		if err := c.do("POST", pairPath(p.ID, action, !*noWait), nil, &out, 0); err != nil {
+			return err
+		}
+		if o.json {
+			return printJSON(out)
+		}
+		if *noWait {
+			fmt.Println("Started; follow it with: meshgate-hub tunnel show " + p.Name)
+			return nil
+		}
+		want := hub.StateHealthy
+		if action == "stop" {
+			want = hub.StateStopped
+		}
+		return reportPair(s, out, want)
+	case "backup":
+		fs := flags(o, "tunnel backup", "tunnel backup TUNNEL METHOD|none [-no-wait]")
+		noWait := fs.Bool("no-wait", false, "return at once")
+		if _, err := parse(fs, args, 2, 2); err != nil {
+			return err
+		}
+		s, err := c.state()
+		if err != nil {
+			return err
+		}
+		p, err := s.pair(args[0])
+		if err != nil {
+			return err
+		}
+		m := args[1]
+		if strings.EqualFold(m, "none") || m == "-" {
+			m = ""
+		}
+		if m != "" {
+			mi, ok := s.method(p.Method)
+			if ok && !contains(mi.Backups, m) {
+				return fmt.Errorf("%s cannot back up %s; possible: %s", m, p.Method, orDash(strings.Join(mi.Backups, ", ")))
+			}
+		}
+		var out pairInfo
+		if err := c.do("PUT", pairPath(p.ID, "backup", !*noWait), map[string]string{"backup_method": m}, &out, 0); err != nil {
+			return err
+		}
+		if o.json {
+			return printJSON(out)
+		}
+		if *noWait {
+			fmt.Println("Applying; follow it with: meshgate-hub tunnel show " + p.Name)
+			return nil
+		}
+		return reportPair(s, out, hub.StateHealthy)
+	case "remove", "rm", "delete":
+		fs := flags(o, "tunnel remove", "tunnel remove TUNNEL [-force] [-yes]")
+		force := fs.Bool("force", false, "forget it in the hub even if a server cannot remove it")
+		if _, err := parse(fs, args, 1, 1); err != nil {
+			return err
+		}
+		s, err := c.state()
+		if err != nil {
+			return err
+		}
+		p, err := s.pair(args[0])
+		if err != nil {
+			return err
+		}
+		if !confirm(o, fmt.Sprintf("Remove tunnel %s from both servers?", p.Name)) {
+			return errQuiet
+		}
+		path := pairPath(p.ID, "", false)
+		if *force {
+			path += "?force=1"
+		}
+		if err := c.do("DELETE", path, nil, nil, 3*time.Minute); err != nil {
+			if !*force {
+				return fmt.Errorf("%v\n  (if a server is gone for good: meshgate-hub tunnel remove %s -force)", err, p.Name)
+			}
+			return err
+		}
+		fmt.Printf("%s Removed %s.\n", green("✓"), p.Name)
+		return nil
+	}
+	return usageErr("tunnel show|create|edit|test|start|stop|redeploy|backup|remove ...  (meshgate-hub help)")
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// best turns "-method best" into the last test's recommendation.
+func best(s *apiState, iran, kharej string) (primary, backup string, err error) {
+	t := s.LastTrials[iran+"|"+kharej]
+	if t == nil || t.Recommend == nil || t.Recommend.Primary == "" {
+		return "", "", fmt.Errorf("no test results for %s → %s yet; run: meshgate-hub test -iran %q -kharej %q",
+			s.nodeName(iran), s.nodeName(kharej), s.nodeName(iran), s.nodeName(kharej))
+	}
+	if t.Recommend.BackupBuiltIn {
+		backup = t.Recommend.Backup
+	}
+	return t.Recommend.Primary, backup, nil
+}
+
+func tunnelCreate(c *client, o *opts, args []string) error {
+	const usage = "tunnel create NAME -iran SERVER -kharej SERVER -method METHOD|best [-ports P] [-profile P] [-backup M] [-no-wait]"
+	fs := flags(o, "tunnel create", usage)
+	name := fs.String("name", "", "tunnel name (1-10 characters: a-z, 0-9, -)")
+	iran := fs.String("iran", "", "Iran server")
+	kharej := fs.String("kharej", "", "Kharej server")
+	method := fs.String("method", "", "tunnel method, or best (the last test's recommendation)")
+	ports := fs.String("ports", "", "ports to forward, comma-separated (443, 8443=443)")
+	profile := fs.String("profile", "", "performance profile: auto, eco, turbo or hyper")
+	backup := fs.String("backup", "", "automatic fallback method")
+	noWait := fs.Bool("no-wait", false, "return at once")
+	pos, err := parse(fs, args, 0, 1)
+	if err != nil {
+		return err
+	}
+	if len(pos) == 1 {
+		*name = pos[0]
+	}
+	if *name == "" || *iran == "" || *kharej == "" || *method == "" {
+		return usageErr(usage)
+	}
+	s, err := c.state()
+	if err != nil {
+		return err
+	}
+	in, err := s.node(*iran)
+	if err != nil {
+		return err
+	}
+	kn, err := s.node(*kharej)
+	if err != nil {
+		return err
+	}
+	m, bk := *method, *backup
+	if strings.EqualFold(m, "best") {
+		var rb string
+		if m, rb, err = best(s, in.ID, kn.ID); err != nil {
+			return err
+		}
+		if bk == "" {
+			bk = rb
+		}
+		fmt.Printf("▸ Best method from the last test: %s", m)
+		if bk != "" {
+			fmt.Printf(" (backup %s)", bk)
+		}
+		fmt.Println()
+	}
+	if strings.EqualFold(bk, "none") {
+		bk = ""
+	}
+	spec := hub.PairSpec{Name: *name, Iran: in.ID, Kharej: kn.ID, Method: m, Ports: splitPorts(*ports), Profile: *profile, BackupMethod: bk}
+	fmt.Printf("▸ Creating %s: %s between %s (Iran) and %s (Kharej)...\n", spec.Name, m, in.Name, kn.Name)
+	var out pairInfo
+	if err := c.do("POST", "/api/pairs"+map[bool]string{true: "?wait=1"}[!*noWait], spec, &out, 0); err != nil {
+		return err
+	}
+	if o.json {
+		return printJSON(out)
+	}
+	if *noWait {
+		fmt.Println("Started; follow it with: meshgate-hub tunnel show " + out.Name)
+		return nil
+	}
+	return reportPair(s, out, hub.StateHealthy)
+}
+
+func tunnelEdit(c *client, o *opts, args []string) error {
+	const usage = "tunnel edit TUNNEL [-name N] [-iran S] [-kharej S] [-method M] [-ports P|none] [-profile P] [-backup M|none] [-no-wait]"
+	fs := flags(o, "tunnel edit", usage)
+	name := fs.String("name", "", "new name")
+	iran := fs.String("iran", "", "Iran server")
+	kharej := fs.String("kharej", "", "Kharej server")
+	method := fs.String("method", "", "tunnel method, or best")
+	ports := fs.String("ports", "", "ports to forward (none: no ports)")
+	profile := fs.String("profile", "", "auto, eco, turbo or hyper")
+	backup := fs.String("backup", "", "fallback method (none: no fallback)")
+	noWait := fs.Bool("no-wait", false, "return at once")
+	if _, err := parse(fs, args, 1, 1); err != nil {
+		return err
+	}
+	s, err := c.state()
+	if err != nil {
+		return err
+	}
+	p, err := s.pair(args[0])
+	if err != nil {
+		return err
+	}
+	spec := p.PairSpec
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["name"] {
+		spec.Name = *name
+	}
+	if set["iran"] {
+		n, err := s.node(*iran)
+		if err != nil {
+			return err
+		}
+		spec.Iran = n.ID
+	}
+	if set["kharej"] {
+		n, err := s.node(*kharej)
+		if err != nil {
+			return err
+		}
+		spec.Kharej = n.ID
+	}
+	if set["method"] {
+		spec.Method = *method
+		if strings.EqualFold(*method, "best") {
+			m, bk, err := best(s, spec.Iran, spec.Kharej)
+			if err != nil {
+				return err
+			}
+			spec.Method = m
+			if !set["backup"] {
+				spec.BackupMethod = bk
+			}
+		}
+	}
+	if set["ports"] {
+		spec.Ports = splitPorts(*ports)
+	}
+	if set["profile"] {
+		spec.Profile = *profile
+	}
+	if set["backup"] {
+		spec.BackupMethod = *backup
+		if strings.EqualFold(*backup, "none") {
+			spec.BackupMethod = ""
+		}
+	}
+	if len(set) == 0 || (len(set) == 1 && set["no-wait"]) {
+		return fmt.Errorf("nothing to change: give at least one of -name -iran -kharej -method -ports -profile -backup")
+	}
+	fmt.Printf("▸ Changing %s and setting it up again...\n", p.Name)
+	var out pairInfo
+	if err := c.do("PUT", pairPath(p.ID, "", !*noWait), spec, &out, 0); err != nil {
+		return err
+	}
+	if o.json {
+		return printJSON(out)
+	}
+	if *noWait {
+		fmt.Println("Started; follow it with: meshgate-hub tunnel show " + out.Name)
+		return nil
+	}
+	return reportPair(s, out, hub.StateHealthy)
+}
+
+// ---- methods --------------------------------------------------------------
+
+func cmdMethods(o *opts, args []string) error {
+	fs := flags(o, "methods", "methods [-v] [-family F]")
+	verbose := fs.Bool("v", false, "show descriptions and possible backups")
+	family := fs.String("family", "", "only this family")
+	if _, err := parse(fs, args, 0, 0); err != nil {
+		return err
+	}
+	s, err := newClient(o.dir).state()
+	if err != nil {
+		return err
+	}
+	var ms []methodInfo
+	for _, m := range s.Methods {
+		if *family == "" || strings.EqualFold(m.Family, *family) {
+			ms = append(ms, m)
+		}
+	}
+	if o.json {
+		return printJSON(ms)
+	}
+	short := map[string]bool{}
+	for _, m := range s.Shortlist {
+		short[m] = true
+	}
+	t := &table{}
+	t.row("METHOD", "FAMILY", "ENCRYPTED", "DESCRIPTION")
+	for _, m := range ms {
+		name := m.Name
+		if short[m.Name] {
+			name += " *"
+		}
+		enc := "no"
+		if m.Encrypted {
+			enc = "yes"
+		}
+		t.row(name, m.Family, enc, m.Title)
+		if *verbose {
+			if m.Summary != "" {
+				t.row("", "", "", "  "+m.Summary)
+			}
+			if len(m.Backups) > 0 {
+				t.row("", "", "", "  backup: "+strings.Join(m.Backups, ", "))
+			}
+		}
+	}
+	t.print(os.Stdout)
+	fmt.Printf("\n%d methods. * = tested by default (meshgate-hub test); -all tests every method.\n", len(ms))
+	return nil
+}

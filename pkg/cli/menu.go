@@ -1462,7 +1462,7 @@ func uninstallScreen() {
 	hub := hubInstalled()
 	if hub && Confirm("Also remove the dashboard (MeshGate Hub) and its data (servers, tunnels list, login)?", false) {
 		_ = systemctlRun("disable", "--now", "meshgate-hub.service")
-		for _, p := range []string{"/etc/meshgate-hub", hubBin, "/etc/systemd/system/meshgate-hub.service"} {
+		for _, p := range []string{"/etc/meshgate-hub", hubBin, "/etc/systemd/system/meshgate-hub.service", "/etc/bash_completion.d/meshgate-hub"} {
 			_ = os.RemoveAll(p)
 		}
 	}

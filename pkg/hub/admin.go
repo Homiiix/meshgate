@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,11 +9,14 @@ import (
 )
 
 // AdminHandler serves local administration for the meshgate-hub CLI over a
-// 0600 unix socket in the state directory, so `meshgate-hub join` and
-// `meshgate-hub passwd` act on the running hub instead of racing it for
-// hub.json. Only root (the socket owner) can reach it.
+// 0600 unix socket in the state directory, so the command line acts on the
+// running hub instead of racing it for hub.json. Only root (the socket owner)
+// can reach it, so it needs no sign-in: it serves the dashboard's whole API
+// under /api/ plus a few CLI-only calls.
 func (h *Hub) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
+	(&web{h: h, sessionKey: h.sessionKey(), bg: context.Background()}).apiRoutes(mux,
+		func(f http.HandlerFunc) http.HandlerFunc { return f })
 	mux.HandleFunc("POST /join", func(w http.ResponseWriter, r *http.Request) {
 		tok, err := h.NewJoinToken(time.Hour)
 		if err != nil {

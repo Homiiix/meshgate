@@ -583,6 +583,11 @@ install_hub() {
     step "Installing MeshGate Hub..."
     install_stage=install-hub
     atomic_binary "${WORK}/meshgate-hub-linux-${ARCH}" /usr/local/bin/meshgate-hub
+    # Tab completion for the meshgate-hub command line (best effort).
+    if [[ -d /etc/bash_completion.d ]]; then
+        /usr/local/bin/meshgate-hub completion bash > /etc/bash_completion.d/meshgate-hub 2>/dev/null \
+            || rm -f /etc/bash_completion.d/meshgate-hub
+    fi
     sed 's/\r$//' "${WORK}/meshgate-hub.service" > "${WORK}/unit-normalized"
     atomic_binary "${WORK}/unit-normalized" /etc/systemd/system/meshgate-hub.service 0644
     install -d -m 0700 /etc/meshgate-hub

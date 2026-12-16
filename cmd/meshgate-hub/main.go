@@ -32,33 +32,27 @@ import (
 )
 
 func main() {
+	// The command line (status, servers, tunnels, test, ...) has its own
+	// flags; everything else below is the hub itself and its setup commands.
+	if len(os.Args) > 1 && cliCommands[os.Args[1]] {
+		os.Exit(runCLI(envOr("MESHGATE_HUB_DIR", "/etc/meshgate-hub"), os.Args[1], os.Args[2:]))
+	}
 	fs := flag.NewFlagSet("meshgate-hub", flag.ExitOnError)
 	dir := fs.String("dir", envOr("MESHGATE_HUB_DIR", "/etc/meshgate-hub"), "state directory")
 	listen := fs.String("listen", ":8443", "HTTPS listen address for the dashboard and nodes")
 	public := fs.String("public", "", "address nodes dial (IP or host[:port]); default: detected public IPv4 + listen port")
-	tIran := fs.String("iran", "", "trial: Iran server (name, address or id)")
-	tKharej := fs.String("kharej", "", "trial: Kharej server (name, address or id)")
-	tMethods := fs.String("methods", "", "trial: comma-separated methods")
-	tPorts := fs.String("ports", "", "trial: comma-separated forwarded ports (optional)")
-	tPer := fs.Int("per", 15, "trial: seconds a running tunnel gets to answer (installing is not counted)")
 	raw := fs.Bool("raw", false, "join: print only the token (for scripts)")
 	userFlag := fs.String("user", "", "passwd: new dashboard username (default: keep the current one)")
 	publicCert := fs.Bool("public-cert", envOr("MESHGATE_HUB_PUBLIC_CERT", "") == "1", "get a free browser-trusted certificate for the public IP from Let's Encrypt (TCP port 80 must be reachable)")
 	acmeDir := fs.String("acme-directory", hub.LetsEncrypt, "ACME directory URL (testing)")
 	acmeHTTP := fs.String("acme-http", ":80", "where the certificate check (http-01) is answered")
 	fs.Usage = func() {
-		fmt.Fprintf(os.Stderr, `Usage: meshgate-hub [command] [flags]
+		fmt.Fprint(os.Stderr, helpText)
+		fmt.Fprintf(os.Stderr, `
+Running the hub (systemd does this): meshgate-hub [flags]
+  join [-raw]    same as: server add
 
-Commands:
-  (none)     run the hub
-  passwd     set the dashboard username and password (-user NAME)
-  join       print a one-time command that installs MeshGate on a server and joins it
-  info       print the dashboard address and certificate fingerprint
-  trial      deploy, test and remove each method between two servers:
-             meshgate-hub trial -iran NAME -kharej NAME -methods gre,wireguard,rathole
-  version
-
-Flags:
+Flags for running the hub:
 `)
 		fs.PrintDefaults()
 	}
@@ -75,11 +69,6 @@ Flags:
 	switch cmd {
 	case "version":
 		fmt.Println("meshgate-hub", version.Version)
-		return
-	case "trial":
-		if err := trialCommand(*dir, hub.TrialRequest{Iran: *tIran, Kharej: *tKharej, Methods: splitList(*tMethods), Ports: splitList(*tPorts), PerTry: *tPer}); err != nil {
-			log.Fatal(err)
-		}
 		return
 	case "info":
 		pubHost, pubPort := publicAddr(*public, *listen)

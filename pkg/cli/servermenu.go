@@ -101,9 +101,16 @@ func RunServerMenu() {
 		Opt("3", "Update", "install the latest version")
 		Opt("4", "Logs", "last messages of the MeshGate services")
 		Opt("5", "Uninstall", "remove MeshGate from this server")
+		if hub {
+			Opt("6", "Servers and tunnels", "manage everything here, like in the dashboard")
+		}
 		Opt("0", "Exit", "")
 		fmt.Println()
-		fmt.Printf(" %sTunnels are created and changed in the dashboard.%s\n", Gray, Reset)
+		if hub {
+			fmt.Printf(" %sTunnels are managed in the dashboard, with option 6, or with: meshgate-hub help%s\n", Gray, Reset)
+		} else {
+			fmt.Printf(" %sTunnels are created and changed in the dashboard.%s\n", Gray, Reset)
+		}
 		Rule()
 		switch Ask("Choice", "") {
 		case "1":
@@ -123,6 +130,12 @@ func RunServerMenu() {
 			logsScreen()
 		case "5":
 			uninstallScreen()
+		case "6":
+			if hub {
+				cmd := exec.Command(hubBin, "menu")
+				cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+				_ = cmd.Run()
+			}
 		case "0", "q", "exit", "":
 			fmt.Println()
 			return

@@ -21,6 +21,7 @@ import (
 	"golang.org/x/crypto/scrypt"
 
 	"meshgate/pkg/catalog"
+	"meshgate/pkg/version"
 )
 
 //go:embed ui/index.html
@@ -66,26 +67,33 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", w.index)
 	mux.HandleFunc("POST /api/login", w.login)
 	mux.HandleFunc("POST /api/logout", w.auth(w.logout))
-	mux.HandleFunc("GET /api/state", w.auth(w.state))
-	mux.HandleFunc("POST /api/join", w.auth(w.join))
-	mux.HandleFunc("PUT /api/nodes/{id}", w.auth(w.putNode))
-	mux.HandleFunc("POST /api/nodes/{id}/update", w.auth(w.updateNode))
-	mux.HandleFunc("DELETE /api/nodes/{id}", w.auth(w.deleteNode))
-	mux.HandleFunc("POST /api/pairs", w.auth(w.createPair))
-	mux.HandleFunc("POST /api/pairs/{id}/{action}", w.auth(w.pairAction))
-	mux.HandleFunc("DELETE /api/pairs/{id}", w.auth(w.deletePair))
-	mux.HandleFunc("PUT /api/pairs/{id}/backup", w.auth(w.setBackup))
-	mux.HandleFunc("PUT /api/pairs/{id}", w.auth(w.editPair))
-	mux.HandleFunc("POST /api/trial", w.auth(w.startTrial))
-	mux.HandleFunc("POST /api/trial/stop", w.auth(w.stopTrial))
-	mux.HandleFunc("GET /api/live", w.auth(w.live))
+	w.apiRoutes(mux, w.auth)
 	mux.HandleFunc("GET /install/{code}", h.serveInstall)
 	mux.HandleFunc("GET /install/{code}/{file}", h.serveInstall)
-	mux.HandleFunc("POST /api/groups", w.auth(w.putGroup))
-	mux.HandleFunc("PUT /api/groups/{id}", w.auth(w.putGroup))
-	mux.HandleFunc("DELETE /api/groups/{id}", w.auth(w.deleteGroup))
-	mux.HandleFunc("GET /api/groups/{id}/status", w.auth(w.groupStatus))
 	return securityHeaders(mux)
+}
+
+// apiRoutes is the owner's JSON API. The dashboard reaches it with a signed-in
+// session (auth); the meshgate-hub command line through the root-only admin
+// socket, so both always offer the same features.
+func (s *web) apiRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
+	mux.HandleFunc("GET /api/state", auth(s.state))
+	mux.HandleFunc("POST /api/join", auth(s.join))
+	mux.HandleFunc("PUT /api/nodes/{id}", auth(s.putNode))
+	mux.HandleFunc("POST /api/nodes/{id}/update", auth(s.updateNode))
+	mux.HandleFunc("DELETE /api/nodes/{id}", auth(s.deleteNode))
+	mux.HandleFunc("POST /api/pairs", auth(s.createPair))
+	mux.HandleFunc("POST /api/pairs/{id}/{action}", auth(s.pairAction))
+	mux.HandleFunc("DELETE /api/pairs/{id}", auth(s.deletePair))
+	mux.HandleFunc("PUT /api/pairs/{id}/backup", auth(s.setBackup))
+	mux.HandleFunc("PUT /api/pairs/{id}", auth(s.editPair))
+	mux.HandleFunc("POST /api/trial", auth(s.startTrial))
+	mux.HandleFunc("POST /api/trial/stop", auth(s.stopTrial))
+	mux.HandleFunc("GET /api/live", auth(s.live))
+	mux.HandleFunc("POST /api/groups", auth(s.putGroup))
+	mux.HandleFunc("PUT /api/groups/{id}", auth(s.putGroup))
+	mux.HandleFunc("DELETE /api/groups/{id}", auth(s.deleteGroup))
+	mux.HandleFunc("GET /api/groups/{id}/status", auth(s.groupStatus))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -314,6 +322,7 @@ func (s *web) state(w http.ResponseWriter, r *http.Request) {
 		"groups":          s.h.Groups(),
 		"cert":            s.h.CertStatus(),
 		"user":            s.h.User(),
+		"hub":             map[string]string{"version": version.Version, "url": s.h.hubBaseURL()},
 		"csrf":            s.csrfFor(sess),
 	})
 }
@@ -381,6 +390,30 @@ func (s *web) background(f func(ctx context.Context)) {
 	}()
 }
 
+// runOp runs a long operation: in the background by default (the dashboard
+// follows it through /api/state), or before answering with ?wait=1 (the
+// command line). A caller that stops waiting does not cut it short.
+func (s *web) runOp(r *http.Request, f func(ctx context.Context)) (waited bool) {
+	if r.URL.Query().Get("wait") != "1" {
+		s.background(f)
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Minute)
+	defer cancel()
+	f(ctx)
+	return true
+}
+
+// writePair answers with a pair's current state after a waited operation.
+func (s *web) writePair(w http.ResponseWriter, id string) {
+	p, ok := s.h.Pair(id)
+	if !ok {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("unknown pair %q", id))
+		return
+	}
+	writeJSON(w, http.StatusOK, s.h.pairViews([]Pair{p})[0])
+}
+
 // startTrial begins "find best method" between two servers; the UI follows
 // it through /api/state.
 func (s *web) startTrial(w http.ResponseWriter, r *http.Request) {
@@ -416,7 +449,10 @@ func (s *web) createPair(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.background(func(ctx context.Context) { _, _ = s.h.Deploy(ctx, p.ID) })
+	if s.runOp(r, func(ctx context.Context) { _, _ = s.h.Deploy(ctx, p.ID) }) {
+		s.writePair(w, p.ID)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, p)
 }
 
@@ -439,7 +475,10 @@ func (s *web) editPair(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, p)
 		return
 	}
-	s.background(func(ctx context.Context) { _, _ = s.h.EditPair(ctx, id, spec) })
+	if s.runOp(r, func(ctx context.Context) { _, _ = s.h.EditPair(ctx, id, spec) }) {
+		s.writePair(w, id)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, p)
 }
 
@@ -464,7 +503,10 @@ func (s *web) pairAction(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errors.New("unknown action"))
 		return
 	}
-	s.background(run)
+	if s.runOp(r, run) {
+		s.writePair(w, id)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, p)
 }
 
@@ -493,7 +535,10 @@ func (s *web) setBackup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.background(func(ctx context.Context) { _, _ = s.h.SetBackupMethod(ctx, id, req.BackupMethod) })
+	if s.runOp(r, func(ctx context.Context) { _, _ = s.h.SetBackupMethod(ctx, id, req.BackupMethod) }) {
+		s.writePair(w, id)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
 }
 

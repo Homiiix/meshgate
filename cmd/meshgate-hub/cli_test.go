@@ -1,0 +1,296 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"meshgate/pkg/catalog"
+	"meshgate/pkg/control"
+	"meshgate/pkg/hub"
+	"meshgate/pkg/node"
+	"meshgate/pkg/tunnel"
+)
+
+// fakeServer is a stand-in MeshGate server: tunnels exist in memory and pass
+// every test while running.
+type fakeServer struct {
+	mu      sync.Mutex
+	role    string
+	running map[string]bool
+}
+
+func (f *fakeServer) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	tc.Token = "tok"
+	f.running[tc.Name] = true
+	link, err := catalog.EncodeSetupLink(tc)
+	return control.TunnelResult{Name: tc.Name, Link: link, Started: true}, err
+}
+
+func (f *fakeServer) Import(p control.ImportPayload) (control.TunnelResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	tc, err := catalog.DecodeSetupLink(p.Link)
+	if err != nil {
+		return control.TunnelResult{}, err
+	}
+	tc.Name = tunnel.SanitizeName(tunnel.MirrorName(tc.Name, "kharej"))
+	f.running[tc.Name] = true
+	return control.TunnelResult{Name: tc.Name, Started: true}, nil
+}
+
+func (f *fakeServer) set(n string, v bool) error {
+	f.mu.Lock()
+	f.running[n] = v
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeServer) Start(n string) error { return f.set(n, true) }
+func (f *fakeServer) Stop(n string) error  { return f.set(n, false) }
+func (f *fakeServer) Remove(n string) error {
+	f.mu.Lock()
+	delete(f.running, n)
+	f.mu.Unlock()
+	return nil
+}
+
+func (f *fakeServer) Status(name string) ([]control.TunnelStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []control.TunnelStatus
+	for n, up := range f.running {
+		if name == "" || n == name {
+			out = append(out, control.TunnelStatus{Name: n, Up: up, LinkUp: up, Service: map[bool]string{true: "active", false: "inactive"}[up]})
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeServer) Test(ctx context.Context, name string) (control.TestResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return control.TestResult{Name: name, OK: f.running[name], RTTms: 42}, nil
+}
+
+// cliHub runs a hub with two joined fake servers and its admin socket; it
+// returns the state directory the CLI talks to.
+func cliHub(t *testing.T) string {
+	t.Helper()
+	cert, err := hub.SelfSignedCert([]string{"127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(cert.Certificate[0])
+	// A short directory: unix socket paths are limited to 108 bytes.
+	dir, err := os.MkdirTemp("", "mgh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := hub.New(hub.Options{Dir: dir, CertSHA256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(h.Handler())
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
+	srv.StartTLS()
+	h.SetPublicURL("wss://" + srv.Listener.Addr().String() + "/v1/node")
+	ln, err := net.Listen("unix", filepath.Join(dir, "admin.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin := &http.Server{Handler: h.AdminHandler()}
+	go func() { _ = admin.Serve(ln) }()
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() { cancel(); admin.Close(); h.Close(); srv.Close(); os.RemoveAll(dir) })
+	for _, n := range []struct{ name, ip, role string }{{"tehran", "10.0.0.1", "iran"}, {"frankfurt", "10.0.0.2", "kharej"}} {
+		tok, err := h.NewJoinToken(time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		nd := t.TempDir()
+		id, err := node.Join(ctx, tok, nd, n.name, n.ip)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go node.Run(ctx, nd, &fakeServer{role: n.role, running: map[string]bool{}})
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			online := false
+			for _, v := range h.Nodes() {
+				online = online || (v.ID == id.Node && v.Online)
+			}
+			if online {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s never came online", n.name)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	return dir
+}
+
+var stdoutMu sync.Mutex
+
+// mg runs one command line against the hub and returns its exit code and output.
+func mg(t *testing.T, dir string, args ...string) (int, string) {
+	t.Helper()
+	stdoutMu.Lock()
+	defer stdoutMu.Unlock()
+	r, w, _ := os.Pipe()
+	oldOut, oldErr := os.Stdout, os.Stderr
+	os.Stdout, os.Stderr = w, w
+	done := make(chan string)
+	go func() { b, _ := io.ReadAll(r); done <- string(b) }()
+	code := runCLI(dir, args[0], args[1:])
+	w.Close()
+	os.Stdout, os.Stderr = oldOut, oldErr
+	return code, <-done
+}
+
+func want(t *testing.T, code int, out string, wantCode int, parts ...string) {
+	t.Helper()
+	if code != wantCode {
+		t.Fatalf("exit %d, want %d; output:\n%s", code, wantCode, out)
+	}
+	for _, p := range parts {
+		if !strings.Contains(out, p) {
+			t.Fatalf("output lacks %q:\n%s", p, out)
+		}
+	}
+}
+
+func TestCLIManagesServersAndTunnels(t *testing.T) {
+	dir := cliHub(t)
+
+	code, out := mg(t, dir, "servers")
+	want(t, code, out, 0, "tehran", "frankfurt", "online")
+
+	code, out = mg(t, dir, "server", "rename", "teh", "tehran-1")
+	want(t, code, out, 0, "Renamed tehran to tehran-1")
+
+	code, out = mg(t, dir, "tunnel", "create", "web", "-iran", "tehran-1", "-kharej", "frank", "-method", "gre", "-ports", "443")
+	want(t, code, out, 0, "Creating web", "healthy", "443")
+
+	code, out = mg(t, dir, "tunnels")
+	want(t, code, out, 0, "web", "gre", "tehran-1 → frankfurt", "healthy")
+
+	code, out = mg(t, dir, "tunnel", "stop", "web")
+	want(t, code, out, 0, "stopped")
+
+	code, out = mg(t, dir, "tunnel", "start", "web")
+	want(t, code, out, 0, "healthy")
+
+	code, out = mg(t, dir, "tunnel", "edit", "web", "-ports", "443,8443", "-profile", "eco")
+	want(t, code, out, 0, "443, 8443", "eco", "healthy")
+
+	code, out = mg(t, dir, "tunnel", "test", "web")
+	want(t, code, out, 0, "works")
+
+	code, out = mg(t, dir, "tunnel", "show", "web", "-json")
+	var p pairInfo
+	if code != 0 || json.Unmarshal([]byte(out), &p) != nil || p.Name != "web" || p.Profile != "eco" {
+		t.Fatalf("show -json: exit %d %q", code, out)
+	}
+
+	code, out = mg(t, dir, "status")
+	want(t, code, out, 0, "2 (2 online)", "1 healthy", "web")
+
+	// Removing a server that a tunnel uses is refused with the hub's reason.
+	code, out = mg(t, dir, "server", "remove", "frankfurt", "-yes")
+	want(t, code, out, 1, "web")
+
+	code, out = mg(t, dir, "tunnel", "remove", "web")
+	want(t, code, out, 1, "add -yes") // no terminal: refuses without -yes
+
+	code, out = mg(t, dir, "tunnel", "remove", "web", "-yes")
+	want(t, code, out, 0, "Removed web")
+
+	code, out = mg(t, dir, "tunnels")
+	want(t, code, out, 0, "No tunnels yet")
+
+	code, out = mg(t, dir, "tunnel", "show", "nope")
+	want(t, code, out, 1, `no tunnel "nope"`)
+
+	code, out = mg(t, dir, "tunnel", "create", "x")
+	want(t, code, out, 2, "usage:")
+}
+
+func TestCLIFindsTheBestMethodAndUsesIt(t *testing.T) {
+	dir := cliHub(t)
+
+	code, out := mg(t, dir, "test", "-iran", "tehran", "-kharej", "frankfurt", "-methods", "gre,tcp")
+	want(t, code, out, 0, "Testing 2 methods", "gre", "tcp", "2 of 2 methods worked", "Recommended:")
+
+	code, out = mg(t, dir, "test", "results")
+	want(t, code, out, 0, "tehran", "frankfurt", "Recommended:")
+
+	code, out = mg(t, dir, "tunnel", "create", "best1", "-iran", "tehran", "-kharej", "frankfurt", "-method", "best", "-ports", "443")
+	want(t, code, out, 0, "Best method from the last test", "healthy")
+
+	code, out = mg(t, dir, "test", "status", "-json")
+	var tv hub.TrialView
+	if code != 0 || json.Unmarshal([]byte(out), &tv) != nil || len(tv.Results) != 2 || tv.Running {
+		t.Fatalf("test status -json: exit %d %q", code, out)
+	}
+
+	// The old command name and flags still work.
+	code, out = mg(t, dir, "trial", "-iran", "tehran", "-kharej", "frankfurt", "-methods", "gre")
+	want(t, code, out, 0, "1 of 1 methods worked")
+}
+
+func TestCLIHelpCompletionAndErrors(t *testing.T) {
+	dir := cliHub(t)
+
+	code, out := mg(t, dir, "help")
+	want(t, code, out, 0, "tunnel create", "server update", "group create", "test results")
+
+	code, out = mg(t, dir, "tunnel", "create", "-h")
+	want(t, code, out, 0, "-method", "-backup")
+
+	code, out = mg(t, dir, "__complete", "tunnel")
+	want(t, code, out, 0, "create", "remove")
+
+	code, out = mg(t, dir, "__complete", "tunnel", "create", "x", "-iran")
+	want(t, code, out, 0, "tehran", "frankfurt")
+
+	code, out = mg(t, dir, "__complete", "tunnel", "create", "x", "-method")
+	want(t, code, out, 0, "best", "gre", "wireguard")
+
+	code, out = mg(t, dir, "completion", "bash")
+	want(t, code, out, 0, "complete -o default -F _meshgate_hub meshgate-hub")
+
+	code, out = mg(t, dir, "methods")
+	want(t, code, out, 0, "gre *", "wireguard")
+
+	code, out = mg(t, dir, "server", "add", "-raw")
+	if code != 0 || !strings.HasPrefix(strings.TrimSpace(out), "mgjoin1.") {
+		t.Fatalf("server add -raw: %d %q", code, out)
+	}
+
+	code, out = mg(t, dir, "live")
+	want(t, code, out, 0, "SERVER", "tehran")
+
+	code, out = mg(t, dir, "groups")
+	want(t, code, out, 0, "No groups")
+
+	code, out = mg(t, filepath.Join(dir, "missing"), "servers")
+	want(t, code, out, 1, "hub is not running")
+	_ = fmt.Sprint()
+}

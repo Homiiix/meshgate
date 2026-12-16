@@ -19,7 +19,15 @@ func (s *web) putGroup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	s.background(func(ctx context.Context) { _, _ = s.h.DeployGroup(ctx, g.ID) })
+	if s.runOp(r, func(ctx context.Context) { _, _ = s.h.DeployGroup(ctx, g.ID) }) {
+		for _, x := range s.h.Groups() {
+			if x.ID == g.ID {
+				g = x
+			}
+		}
+		writeJSON(w, http.StatusOK, g)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, g)
 }
 
