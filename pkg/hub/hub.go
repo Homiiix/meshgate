@@ -160,30 +160,34 @@ func (c *conn) close() {
 
 // Hub holds state and live node connections.
 type Hub struct {
-	opt         Options
-	mu          sync.Mutex // guards st and saves
-	st          state
-	key         ed25519.PrivateKey
-	cmu         sync.Mutex
-	conns       map[string]*conn
-	pairMu      sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
-	nodeMu      sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
-	upgrade     websocket.Upgrader
-	handlers    sync.WaitGroup // live node connection handlers
-	closing     bool           // set by Close (guarded by cmu)
-	tmu         sync.Mutex     // guards job
-	trialRun    sync.Mutex     // held while any trial (dashboard or CLI) runs
-	trialWG     sync.WaitGroup
-	trialShut   bool            // set by Close under tmu: no new trials
-	trialStop   context.Context // canceled by Close: ends every running trial
-	trialEnd    context.CancelFunc
-	job         *trialJob // the dashboard's current or last trial
-	testing     sync.Map  // pair id -> start time of a running test
-	testRefused sync.Map  // pair id -> testRefusal
-	mon         *monitor  // live metrics (see monitor.go)
-	certs       *CertManager
-	umu         sync.Mutex // guards updates (in-memory per-run node update state)
-	updates     map[string]*nodeUpdate
+	opt            Options
+	mu             sync.Mutex // guards st and saves
+	st             state
+	key            ed25519.PrivateKey
+	cmu            sync.Mutex
+	conns          map[string]*conn
+	pairMu         sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
+	nodeMu         sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
+	upgrade        websocket.Upgrader
+	handlers       sync.WaitGroup // live node connection handlers
+	closing        bool           // set by Close (guarded by cmu)
+	tmu            sync.Mutex     // guards job
+	trialRun       sync.Mutex     // held while any trial (dashboard or CLI) runs
+	trialWG        sync.WaitGroup
+	trialShut      bool            // set by Close under tmu: no new trials
+	trialStop      context.Context // canceled by Close: ends every running trial
+	trialEnd       context.CancelFunc
+	job            *trialJob // the dashboard's current or last trial
+	testing        sync.Map  // pair id -> start time of a running test
+	testRefused    sync.Map  // pair id -> testRefusal
+	mon            *monitor  // live metrics (see monitor.go)
+	certs          *CertManager
+	umu            sync.Mutex // guards updates (in-memory per-run node update state)
+	updates        map[string]*nodeUpdate
+	vmu            sync.Mutex // guards versionCached/versionChecked
+	versionCached  VersionStatus
+	versionChecked time.Time
+	hubuMu         sync.Mutex // serializes starting a hub self-update
 }
 
 func New(opt Options) (*Hub, error) {

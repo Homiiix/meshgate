@@ -78,8 +78,12 @@ func (h *Hub) Handler() http.Handler {
 // socket, so both always offer the same features.
 func (s *web) apiRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
 	mux.HandleFunc("GET /api/state", auth(s.state))
+	mux.HandleFunc("GET /api/version", auth(s.versionInfo))
+	mux.HandleFunc("GET /api/hub/update", auth(s.hubUpdateStatus))
+	mux.HandleFunc("POST /api/hub/update", auth(s.startHubUpdate))
 	mux.HandleFunc("POST /api/join", auth(s.join))
 	mux.HandleFunc("PUT /api/nodes/{id}", auth(s.putNode))
+	mux.HandleFunc("POST /api/nodes/update-all", auth(s.updateAllNodes))
 	mux.HandleFunc("POST /api/nodes/{id}/update", auth(s.updateNode))
 	mux.HandleFunc("DELETE /api/nodes/{id}", auth(s.deleteNode))
 	mux.HandleFunc("POST /api/pairs", auth(s.createPair))
@@ -399,6 +403,39 @@ func (s *web) putNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *web) versionInfo(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.h.VersionStatus(r.URL.Query().Get("refresh") == "1"))
+}
+
+func (s *web) hubUpdateStatus(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, ReadHubUpdateStatus())
+}
+
+func (s *web) startHubUpdate(w http.ResponseWriter, r *http.Request) {
+	vs, err := s.h.StartHubUpdate()
+	if err != nil {
+		code := http.StatusConflict
+		switch {
+		case errors.Is(err, errHubUpdateCheck):
+			code = http.StatusServiceUnavailable
+		case errors.Is(err, errHubUpdateLaunch):
+			code = http.StatusInternalServerError
+		}
+		writeErr(w, code, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"started": true, "from": vs.Current, "latest": vs.Latest})
+}
+
+func (s *web) updateAllNodes(w http.ResponseWriter, r *http.Request) {
+	res, err := s.h.StartAllNodeUpdates()
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, res)
 }
 
 func (s *web) updateNode(w http.ResponseWriter, r *http.Request) {

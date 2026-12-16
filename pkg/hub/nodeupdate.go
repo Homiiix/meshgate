@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"meshgate/pkg/control"
+	"meshgate/pkg/version"
 )
 
 // updateResultWindow is how long after the installer starts the hub waits for
@@ -76,6 +77,50 @@ func (h *Hub) StartNodeUpdate(id string) error {
 		u.Err, u.Started = msg, time.Now()
 	}()
 	return nil
+}
+
+// UpdateAllResult says what a bulk server update started.
+type UpdateAllResult struct {
+	Started []string          `json:"started"`           // server ids the hub is updating
+	Skipped []string          `json:"skipped,omitempty"` // server ids already current, newer, offline or updating
+	Failed  map[string]string `json:"failed,omitempty"`  // server id -> why its update did not start
+}
+
+// StartAllNodeUpdates asks every online server older than the hub's version
+// to update itself from the hub's bundle. Each server updates on its own; one
+// failure does not stop the others.
+func (h *Hub) StartAllNodeUpdates() (UpdateAllResult, error) {
+	if _, archs := h.bundleInfo(); len(archs) == 0 {
+		return UpdateAllResult{}, errors.New("this hub has no update package; reinstall the hub from the offline bundle so it can update servers")
+	}
+	var res UpdateAllResult
+	for _, n := range h.Nodes() {
+		if !n.Online || n.Updating || !nodeNeedsUpdate(n.Software, version.Version) {
+			res.Skipped = append(res.Skipped, n.ID)
+			continue
+		}
+		if err := h.StartNodeUpdate(n.ID); err != nil {
+			if res.Failed == nil {
+				res.Failed = map[string]string{}
+			}
+			res.Failed[n.ID] = err.Error()
+			continue
+		}
+		res.Started = append(res.Started, n.ID)
+	}
+	return res, nil
+}
+
+// nodeNeedsUpdate reports whether a server runs an older MeshGate than the
+// hub (or its version is unknown). A newer server is never downgraded.
+func nodeNeedsUpdate(software, hubVersion string) bool {
+	if software == hubVersion {
+		return false
+	}
+	if software == "" {
+		return true
+	}
+	return !newerVersion(software, hubVersion)
 }
 
 // updateCallLimit bounds the node's download, check and installer run.

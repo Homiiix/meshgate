@@ -55,6 +55,31 @@ func SetGitHubBase(u string) (restore func()) {
 	return func() { githubBase = old }
 }
 
+// SetFetchLatestReleaseForTest answers the version check without GitHub.
+func SetFetchLatestReleaseForTest(f func() (tag, htmlURL string, err error)) (restore func()) {
+	old := fetchLatestRelease
+	fetchLatestRelease = f
+	return func() { fetchLatestRelease = old }
+}
+
+// SetHubUpdateForTest replaces the systemd launcher, the unit check and the
+// log file used by the hub self-update.
+func SetHubUpdateForTest(start func(slug string) error, running func() bool, logPath string) (restore func()) {
+	oldStart, oldRunning, oldLog := startHubUpdateRun, hubUpdateRunning, hubUpdateLog
+	if start != nil {
+		startHubUpdateRun = start
+	}
+	if running != nil {
+		hubUpdateRunning = running
+	}
+	if logPath != "" {
+		hubUpdateLog = logPath
+	}
+	return func() {
+		startHubUpdateRun, hubUpdateRunning, hubUpdateLog = oldStart, oldRunning, oldLog
+	}
+}
+
 // PutPairUnchecked stores a pair without the reserved-name check, as older
 // versions (or an interrupted trial) could leave one behind.
 func (h *Hub) PutPairUnchecked(s PairSpec) (Pair, error) { return h.putPair(s) }

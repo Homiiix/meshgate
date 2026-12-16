@@ -61,6 +61,7 @@ Groups (several tunnels behind one port on the Iran server)
 
 Dashboard
   info                           dashboard address and certificate fingerprint
+  update [-status] [-no-wait]    update the hub itself to the latest release from GitHub
   passwd [-user NAME]            set the dashboard username and password
   completion bash                shell completion: source <(meshgate-hub completion bash)
   version
@@ -75,7 +76,7 @@ Changes wait until the hub has applied them; add -no-wait to return at once.
 var cliCommands = map[string]bool{
 	"status": true, "servers": true, "server": true, "tunnels": true, "tunnel": true,
 	"methods": true, "test": true, "trial": true, "groups": true, "group": true,
-	"live": true, "menu": true, "help": true, "completion": true, "__complete": true,
+	"live": true, "menu": true, "update": true, "help": true, "completion": true, "__complete": true,
 	"node": true, "nodes": true, "pair": true, "pairs": true,
 }
 
@@ -140,6 +141,8 @@ func dispatch(o *opts, cmd string, args []string) error {
 		return cmdLive(o, args)
 	case "menu":
 		return runMenu(o)
+	case "update", "upgrade":
+		return cmdHubUpdate(o, args)
 	case "completion":
 		return cmdCompletion(args)
 	case "__complete":
@@ -563,4 +566,103 @@ func orDash(s string) string {
 		return "–"
 	}
 	return s
+}
+
+// ---- hub self-update --------------------------------------------------------
+
+func cmdHubUpdate(o *opts, args []string) error {
+	fs := flags(o, "update", "update [-status] [-no-wait]")
+	status := fs.Bool("status", false, "show the last or running hub update")
+	noWait := fs.Bool("no-wait", false, "do not wait for the hub to come back")
+	if _, err := parse(fs, args, 0, 0); err != nil {
+		return err
+	}
+	c := newClient(o.dir)
+	if *status {
+		var st hub.HubUpdateStatus
+		if err := c.do("GET", "/api/hub/update", nil, &st, 30*time.Second); err != nil {
+			return err
+		}
+		if o.json {
+			return printJSON(st)
+		}
+		printHubUpdateStatus(st)
+		return nil
+	}
+	var vs hub.VersionStatus
+	if err := c.do("GET", "/api/version?refresh=1", nil, &vs, 30*time.Second); err != nil {
+		return err
+	}
+	if vs.Error != "" {
+		return fmt.Errorf("cannot check for updates: %s", vs.Error)
+	}
+	if !vs.UpdateAvailable {
+		fmt.Printf("MeshGate %s is already the latest version.\n", vs.Current)
+		return nil
+	}
+	var started struct {
+		Started bool   `json:"started"`
+		From    string `json:"from"`
+		Latest  string `json:"latest"`
+	}
+	if err := c.do("POST", "/api/hub/update", nil, &started, 30*time.Second); err != nil {
+		return err
+	}
+	if *noWait {
+		if o.json {
+			return printJSON(started)
+		}
+		fmt.Printf("▸ Updating MeshGate Hub from %s to %s...\n", started.From, started.Latest)
+		fmt.Println("The hub restarts when the update runs; follow it with: meshgate-hub update -status")
+		return nil
+	}
+	if !o.json {
+		fmt.Printf("▸ Updating MeshGate Hub from %s to %s...\n", started.From, started.Latest)
+	}
+	deadline := time.Now().Add(5 * time.Minute)
+	time.Sleep(2 * time.Second)
+	for time.Now().Before(deadline) {
+		var st hub.HubUpdateStatus
+		if err := c.do("GET", "/api/hub/update", nil, &st, 15*time.Second); err == nil && st.Done {
+			if o.json {
+				return printJSON(st)
+			}
+			if st.OK {
+				fmt.Printf("%s Hub updated to %s.\n", green("✓"), orDash(st.DiskVersion))
+				return nil
+			}
+			printHubUpdateStatus(st)
+			return errQuiet
+		}
+		time.Sleep(2 * time.Second)
+	}
+	fmt.Printf("%s The hub did not report a result within 5 minutes; check it with: meshgate-hub update -status\n", yellow("!"))
+	return errQuiet
+}
+
+func printHubUpdateStatus(st hub.HubUpdateStatus) {
+	switch {
+	case st.Running:
+		fmt.Printf("%s Updating the hub...\n", yellow("▸"))
+	case st.Done && st.OK:
+		fmt.Printf("%s Hub updated to %s.\n", green("✓"), orDash(st.DiskVersion))
+	case st.Done:
+		msg := "Hub update failed"
+		if st.Stage != "" {
+			msg += " at " + st.Stage
+		}
+		fmt.Printf("%s %s.\n", red("✗"), msg)
+		if st.FailedService != "" {
+			fmt.Printf("  failed service: %s\n", st.FailedService)
+		}
+		lines := strings.Split(strings.TrimRight(st.Log, "\n"), "\n")
+		if len(lines) > 12 {
+			lines = lines[len(lines)-12:]
+		}
+		if log := strings.TrimSpace(strings.Join(lines, "\n")); log != "" {
+			fmt.Println(log)
+		}
+	default:
+		fmt.Println("No hub update is running.")
+	}
 }

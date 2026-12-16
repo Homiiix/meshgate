@@ -276,6 +276,15 @@ func TestCLIHelpCompletionAndErrors(t *testing.T) {
 	code, out = mg(t, dir, "completion", "bash")
 	want(t, code, out, 0, "complete -o default -F _meshgate_hub meshgate-hub")
 
+	code, out = mg(t, dir, "help")
+	want(t, code, out, 0, "update [-status]")
+
+	code, out = mg(t, dir, "__complete", "update")
+	want(t, code, out, 0, "-status", "-no-wait")
+
+	code, out = mg(t, dir, "update", "-status")
+	want(t, code, out, 0, "No hub update is running.")
+
 	code, out = mg(t, dir, "methods")
 	want(t, code, out, 0, "gre *", "wireguard")
 
