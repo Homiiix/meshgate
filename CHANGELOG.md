@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.7.0]
+
+### New add-on methods
+
+- **Backhaul** reverse tunnel methods for Kharej → Iran port forwards: `backhaul` (TCP with UDP-over-TCP, so one forward carries both protocols), `backhaul-tcpmux`, `backhaul-ws`, `backhaul-wss` (TLS), `backhaul-wsmux`, `backhaul-wssmux` (TLS + mux) and `backhaul-anytls` (TLS with a configurable SNI, default `www.digikala.com`). The Backhaul TUN/IPX and xtcpmux/xwsmux modes are not included yet.
+- These methods ran a closed-source build of Backhaul that MeshGate had no right to distribute. It was removed in 2.14.0.
+- Backhaul options follow MeshGate's existing settings: the performance profile maps to Backhaul tuning and buffer profiles, `Send Real Client IP` enables PROXY protocol where the transport supports it, and only AnyTLS exposes the SNI field.
+- Backhaul is linux/amd64 only.
+
 ## [2.6.1]
 
 ### Fixes
