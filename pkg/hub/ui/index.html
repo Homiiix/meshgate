@@ -58,7 +58,7 @@ code,.mono{font-family:var(--mono)}
 .gate .card{width:min(100%,430px);padding:clamp(22px,4vw,36px);display:grid;gap:20px;border-radius:24px;box-shadow:inset 0 1px 0 var(--rim),0 2px 5px var(--edge-shadow),0 24px 60px -24px var(--edge-shadow)}
 .gate .brand{gap:10px;margin:0}
 .gate .brand strong{font-size:15px;letter-spacing:-.025em}
-.gate .logo,.gate .logo svg{width:56px;height:56px}
+.gate .logo,.gate .logo svg{width:46px;height:46px}
 .gate .version{margin-inline-start:auto;color:var(--mu);font:12px/1.5 var(--mono);border:1px solid var(--ln);border-radius:999px;padding:2px 9px}
 .gate h1{font-size:clamp(27px,3.4vw,33px);line-height:1.17;letter-spacing:-.045em;margin:0;font-weight:700}
 .gate p{color:var(--mu);font-size:13px;line-height:1.55;margin:8px 0 0}
@@ -72,8 +72,8 @@ code,.mono{font-family:var(--mono)}
 .shell{max-width:1420px;margin:auto;padding:0 24px 40px;display:grid;position:relative}
 .top{display:flex;align-items:center;gap:10px;min-height:66px;border-bottom:1px solid var(--ln);background:var(--bg);margin:0 -24px;padding:10px 24px;position:sticky;top:0;z-index:20}
 .brand{display:flex;align-items:center;gap:11px;min-width:0;margin-right:auto}
-.logo{width:38px;height:38px;flex:none;display:grid;place-items:center;color:#183c39}
-.logo svg{width:36px;height:36px;fill:currentColor;stroke:none}
+.logo{width:38px;height:38px;flex:none;display:grid;place-items:center;color:var(--ok)}
+.logo svg{width:34px;height:34px;fill:none;stroke:currentColor}
 .brand b{display:block;font-size:17px;line-height:1.15;letter-spacing:-.03em;font-weight:700}
 .host-meta{display:block;font-size:12px;color:var(--mu);line-height:1.3}
 .update-pill{white-space:nowrap;min-height:34px;padding:0 12px;border:1px solid color-mix(in srgb,var(--wr) 45%,transparent);background:color-mix(in srgb,var(--wr) 8%,transparent);color:var(--wr);border-radius:999px;font-size:12px;font-weight:600;cursor:pointer}
@@ -305,7 +305,7 @@ canvas{display:block;width:100%}
 <div id="login" class="gate hide">
   <div class="card">
     <div class="brand">
-      <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="none" fill="currentColor"><path d="M5 18 32 3 58 17 43 25 32 19 19 26Z"/><path d="M5 23 19 31 19 38 32 45 47 37 60 45 32 61 5 46Z"/></g></svg></div>
+      <div class="logo"><svg viewBox="0 0 28 28" aria-hidden="true"><path stroke-width="3.5" d="M3 21V7l11 12L25 7v14M9 5l5 5 5-5"/></svg></div>
       <strong>MeshGate</strong><span class="version">Hub</span>
     </div>
     <div>
@@ -322,7 +322,7 @@ canvas{display:block;width:100%}
 <div id="app" class="shell hide">
 <header class="top">
   <div class="brand">
-    <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><g stroke="none" fill="currentColor"><path d="M5 18 32 3 58 17 43 25 32 19 19 26Z"/><path d="M5 23 19 31 19 38 32 45 47 37 60 45 32 61 5 46Z"/></g></svg></div>
+    <div class="logo"><svg viewBox="0 0 28 28" aria-hidden="true"><path stroke-width="3.5" d="M3 21V7l11 12L25 7v14M9 5l5 5 5-5"/></svg></div>
     <div><b>MeshGate</b><span class="host-meta">hub · <span id="sideVer" class="num">v—</span></span></div>
   </div>
   <button id="updPill" class="update-pill hide" type="button" title="Update hub">Update <b></b></button>
@@ -464,7 +464,6 @@ canvas{display:block;width:100%}
 </div>
 <footer class="foot-links">
   <a href="https://github.com/Homiiix/meshgate" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>GitHub</a>
-  <a href="https://t.me/CiAUB_CH" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21.5 4.5L2.8 11.7c-.8.3-.8 1.4 0 1.7l4.6 1.6 1.8 5.6c.2.7 1.1.9 1.6.4l2.6-2.5 4.8 3.5c.6.4 1.4.1 1.6-.6L22.8 5.8c.2-.9-.6-1.6-1.3-1.3z"/><path d="M7.4 15l10.8-7.3-8.6 8.9"/></svg>Telegram</a>
 </footer>
 </div>
 
