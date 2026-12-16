@@ -3,6 +3,7 @@ package addon
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"os"
 	"strings"
@@ -20,14 +21,124 @@ func TestBackhaulRenderAllTransports(t *testing.T) {
 			t.Fatalf("%s not registered", name)
 		}
 		v := backhaulVariants[name]
-		s := Side{Tunnel: "web", Port: 24001, Secret: secret, RemoteIP: "203.0.113.1",
-			ForwardHost: "127.0.0.1", Forwards: []Forward{{443, 443}, {2053, 8443}}, Profile: "turbo"}
+		base := Side{Tunnel: "web", Port: 24001, Secret: secret, LocalIP: "198.51.100.1", RemoteIP: "203.0.113.1",
+			ForwardHost: "127.0.0.1", Forwards: []Forward{{443, 443}, {2053, 8443}}, Profile: "turbo",
+			TunLocal4: "10.77.9.1", TunRemote4: "10.77.9.2"}
+		s := base
 		s.Role = "iran"
 		p, err := spec.Render(s)
 		if err != nil {
 			t.Fatalf("%s iran: %v", name, err)
 		}
 		srv := string(p.Files["backhaul.toml"])
+		if got := strings.Join(p.Args, " "); got != "-c backhaul.toml" {
+			t.Errorf("%s argv = %q", name, got)
+		}
+		if v.tun {
+			if !p.TunRelay {
+				t.Errorf("%s must set Plan.TunRelay", name)
+			}
+			if _, ok := p.Files["cert.pem"]; ok {
+				t.Errorf("%s unexpectedly has a certificate", name)
+			}
+			if !strings.Contains(srv, `type = "tun"`) {
+				t.Errorf("%s server lacks transport tun:\n%s", name, srv)
+			}
+			if !strings.Contains(srv, `name = "mg`) {
+				t.Errorf("%s server lacks per-tunnel TUN name:\n%s", name, srv)
+			}
+			if !strings.Contains(srv, `local_addr = "10.77.9.1/24"`) || !strings.Contains(srv, `remote_addr = "10.77.9.2/24"`) {
+				t.Errorf("%s server lacks TUN addresses:\n%s", name, srv)
+			}
+			if !strings.Contains(srv, "health_port = 1234") {
+				t.Errorf("%s server lacks health_port:\n%s", name, srv)
+			}
+			if !strings.Contains(srv, `mapping = ["443=443", "2053=8443"]`) || !strings.Contains(srv, `forwarder = "backhaul"`) {
+				t.Errorf("%s server lacks TUN port mapping:\n%s", name, srv)
+			}
+			if strings.Contains(srv, "remote_addr = \"203.0.113.1:24001\"") {
+				t.Errorf("%s server has client-only dialer:\n%s", name, srv)
+			}
+			if v.ipxProfile != "" {
+				for _, want := range []string{
+					`encapsulation = "ipx"`, `mtu = 1320`, `mode = "server"`, `profile = "` + v.ipxProfile + `"`,
+					`listen_ip = "198.51.100.1"`, `dst_ip = "203.0.113.1"`, `interface = "eth0"`,
+					"enable_encryption = true", `algorithm = "aes-256-gcm"`, `kdf_iterations = 100000`,
+					"auto_tuning = false", "channel_size = 10000", "batch_size = 2048",
+				} {
+					if !strings.Contains(srv, want) {
+						t.Errorf("%s server lacks %q:\n%s", name, want, srv)
+					}
+				}
+				if v.ipxProfile == "icmp" && (!strings.Contains(srv, "icmp_type = 0") || !strings.Contains(srv, "icmp_code = 0")) {
+					t.Errorf("%s lacks icmp type/code:\n%s", name, srv)
+				}
+				if v.ipxProfile != "icmp" && strings.Contains(srv, "icmp_type") {
+					t.Errorf("%s has icmp keys for non-icmp profile:\n%s", name, srv)
+				}
+				if !strings.Contains(srv, `psk = "`+backhaulPSK(secret)+`"`) {
+					t.Errorf("%s lacks deterministic PSK:\n%s", name, srv)
+				}
+				if strings.Contains(srv, "[listener]") || strings.Contains(srv, "[dialer]") || strings.Contains(srv, "token =") {
+					t.Errorf("%s IPX server has listener/token keys:\n%s", name, srv)
+				}
+			} else {
+				for _, want := range []string{
+					"[listener]", `bind_addr = "0.0.0.0:24001"`, `encapsulation = "tcp"`, `mtu = 1500`,
+					"nodelay = true", `token = "` + secret + `"`, "auto_tuning = false", "channel_size = 10000",
+				} {
+					if !strings.Contains(srv, want) {
+						t.Errorf("%s server lacks %q:\n%s", name, want, srv)
+					}
+				}
+				if strings.Contains(srv, "accept_udp") || strings.Contains(srv, "[mux]") || strings.Contains(srv, "connection_pool") {
+					t.Errorf("%s TUN server has non-TUN keys:\n%s", name, srv)
+				}
+			}
+
+			s = base
+			s.Role = "kharej"
+			s.TunLocal4, s.TunRemote4 = "10.77.9.2", "10.77.9.1"
+			p, err = spec.Render(s)
+			if err != nil {
+				t.Fatalf("%s kharej: %v", name, err)
+			}
+			cli := string(p.Files["backhaul.toml"])
+			if !p.TunRelay {
+				t.Errorf("%s must set Plan.TunRelay on kharej", name)
+			}
+			if !strings.Contains(cli, `local_addr = "10.77.9.2/24"`) || !strings.Contains(cli, `remote_addr = "10.77.9.1/24"`) {
+				t.Errorf("%s client lacks swapped TUN addresses:\n%s", name, cli)
+			}
+			if v.ipxProfile != "" {
+				for _, want := range []string{
+					`encapsulation = "ipx"`, `mode = "client"`, `profile = "` + v.ipxProfile + `"`,
+					`listen_ip = "198.51.100.1"`, `dst_ip = "203.0.113.1"`, "enable_encryption = true",
+					`psk = "` + backhaulPSK(secret) + `"`,
+				} {
+					if !strings.Contains(cli, want) {
+						t.Errorf("%s client lacks %q:\n%s", name, want, cli)
+					}
+				}
+				if strings.Contains(cli, "[listener]") || strings.Contains(cli, "[dialer]") || strings.Contains(cli, "mapping =") || strings.Contains(cli, "[ports]") {
+					t.Errorf("%s IPX client has server/connection keys:\n%s", name, cli)
+				}
+			} else {
+				for _, want := range []string{
+					"[dialer]", `remote_addr = "203.0.113.1:24001"`, `encapsulation = "tcp"`,
+					`token = "` + secret + `"`, "nodelay = true", "auto_tuning = false",
+				} {
+					if !strings.Contains(cli, want) {
+						t.Errorf("%s client lacks %q:\n%s", name, want, cli)
+					}
+				}
+				if strings.Contains(cli, "mapping =") || strings.Contains(cli, "[listener]") || strings.Contains(cli, "connection_pool") || strings.Contains(cli, "[ports]") {
+					t.Errorf("%s TUN client has server/non-TUN keys:\n%s", name, cli)
+				}
+			}
+			continue
+		}
+
 		for _, want := range []string{
 			"[listener]", `bind_addr = "0.0.0.0:24001"`, `type = "` + v.transport + `"`,
 			`token = "` + secret + `"`, "auto_tuning = false", "nodelay = true",
@@ -93,9 +204,6 @@ func TestBackhaulRenderAllTransports(t *testing.T) {
 		if v.anytls != strings.Contains(cli, "[tls]") {
 			t.Errorf("%s client tls block wrong (want %v):\n%s", name, v.anytls, cli)
 		}
-		if got := strings.Join(p.Args, " "); got != "-c backhaul.toml" {
-			t.Errorf("%s argv = %q", name, got)
-		}
 	}
 }
 
@@ -121,6 +229,24 @@ func TestBackhaulProfileTuning(t *testing.T) {
 				t.Errorf("profile %q: lacks %q:\n%s", profile, w, cfg)
 			}
 		}
+	}
+}
+
+func TestBackhaulIPXPSK(t *testing.T) {
+	a := backhaulPSK(strings.Repeat("ab", 32))
+	if a != backhaulPSK(strings.Repeat("ab", 32)) {
+		t.Fatal("PSK is not deterministic")
+	}
+	if a == backhaulPSK(strings.Repeat("cd", 32)) {
+		t.Fatal("different secrets produced the same PSK")
+	}
+	if raw, err := base64.StdEncoding.DecodeString(a); err != nil || len(raw) != 32 {
+		t.Fatalf("PSK must be base64 of 32 bytes: %q (%v, %d bytes)", a, err, len(raw))
+	}
+	// The TUN name must fit IFNAMSIZ and be stable per tunnel.
+	n := backhaulTunName("web")
+	if len(n) >= 16 || !strings.HasPrefix(n, "mg") || n != backhaulTunName("web") || n == backhaulTunName("web2") {
+		t.Fatalf("bad TUN name %q", n)
 	}
 }
 

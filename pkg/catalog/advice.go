@@ -55,23 +55,33 @@ var methodAdvice = map[string]Advice{
 	"xray":       {Pros: []string{"VLESS reverse over TLS 1.3: looks like normal HTTPS"}},
 	"xray-reality": {Pros: []string{"REALITY: borrows a real site's TLS identity; very hard to detect"},
 		Cons: []string{"Needs a real TLS 1.3 site name (SNI)"}},
-	"pingtunnel":      {Pros: []string{"Rides on ping (ICMP): survives when TCP/UDP is cut"}, Cons: []string{"Low throughput"}},
-	"paqet":           {Pros: []string{"KCP over crafted TCP packets: fast and hard to classify"}, Cons: []string{"Raw packets; adds root nftables rules while running"}},
-	"udp2raw":         {Pros: []string{"Disguises UDP as TCP"}, Cons: []string{"Carries UDP only", "Raw packets; adds root firewall rules while running"}},
-	"waterwall":       {Pros: []string{"Pre-opened encrypted links: new connections start instantly"}, Cons: []string{"Uses 2 ports per forward"}},
-	"backhaul":        {Pros: []string{"Simple TCP reverse tunnel; UDP-over-TCP on each forward"}},
-	"backhaul-tcpmux": {Pros: []string{"Muxed TCP: many streams over one connection"}},
-	"backhaul-ws":     {Pros: []string{"WebSocket handshake: passes filters that allow HTTP upgrades"}},
-	"backhaul-wss":    {Pros: []string{"TLS-encrypted WebSocket: looks like HTTPS traffic"}},
-	"backhaul-wsmux":  {Pros: []string{"Multiplexed WebSocket streams"}},
-	"backhaul-wssmux": {Pros: []string{"TLS-encrypted multiplexed WebSocket: looks like HTTPS"}},
-	"backhaul-anytls": {Pros: []string{"AnyTLS borrows a real site's TLS identity via SNI"}, Cons: []string{"Use an SNI host reachable from Iran"}},
+	"pingtunnel":        {Pros: []string{"Rides on ping (ICMP): survives when TCP/UDP is cut"}, Cons: []string{"Low throughput"}},
+	"paqet":             {Pros: []string{"KCP over crafted TCP packets: fast and hard to classify"}, Cons: []string{"Raw packets; adds root nftables rules while running"}},
+	"udp2raw":           {Pros: []string{"Disguises UDP as TCP"}, Cons: []string{"Carries UDP only", "Raw packets; adds root firewall rules while running"}},
+	"waterwall":         {Pros: []string{"Pre-opened encrypted links: new connections start instantly"}, Cons: []string{"Uses 2 ports per forward"}},
+	"backhaul":          {Pros: []string{"Simple TCP reverse tunnel; UDP-over-TCP on each forward"}},
+	"backhaul-tcpmux":   {Pros: []string{"Muxed TCP: many streams over one connection"}},
+	"backhaul-xtcpmux":  {Pros: []string{"X-TCP mux: alternate multiplexed TCP transport"}},
+	"backhaul-ws":       {Pros: []string{"WebSocket handshake: passes filters that allow HTTP upgrades"}},
+	"backhaul-wss":      {Pros: []string{"TLS-encrypted WebSocket: looks like HTTPS traffic"}},
+	"backhaul-wsmux":    {Pros: []string{"Multiplexed WebSocket streams"}},
+	"backhaul-wssmux":   {Pros: []string{"TLS-encrypted multiplexed WebSocket: looks like HTTPS"}},
+	"backhaul-xwsmux":   {Pros: []string{"X-WebSocket + mux: alternate WebSocket transport"}},
+	"backhaul-anytls":   {Pros: []string{"AnyTLS borrows a real site's TLS identity via SNI"}, Cons: []string{"Use an SNI host reachable from Iran"}},
+	"backhaul-tun":      {Pros: []string{"TUN mode using TCP encapsulation; MeshGate relays the Kharej TUN address to the target"}, Cons: []string{"TCP forwards only", "Requires a TUN device on both servers"}},
+	"backhaul-ipx-icmp": {Pros: []string{"ICMP raw-packet profile; encrypted with a MeshGate-derived PSK"}, Cons: []string{"Raw sockets; drops RSTs for the peer while running", "Extra memory for the packet ring", "TCP forwards only"}},
+	"backhaul-ipx-ipip": {Pros: []string{"IPIP raw-packet profile; encrypted with a MeshGate-derived PSK"}, Cons: []string{"Raw sockets; drops RSTs for the peer while running", "Extra memory for the packet ring", "TCP forwards only"}},
+	"backhaul-ipx-udp":  {Pros: []string{"UDP raw-packet profile; encrypted with a MeshGate-derived PSK"}, Cons: []string{"Raw sockets; drops RSTs for the peer while running", "Extra memory for the packet ring", "TCP forwards only"}},
+	"backhaul-ipx-tcp":  {Pros: []string{"TCP raw-packet profile; encrypted with a MeshGate-derived PSK"}, Cons: []string{"Raw sockets; drops RSTs for the peer while running", "Extra memory for the packet ring", "TCP forwards only"}},
+	"backhaul-ipx-gre":  {Pros: []string{"GRE raw-packet profile; encrypted with a MeshGate-derived PSK"}, Cons: []string{"Raw sockets; drops RSTs for the peer while running", "Extra memory for the packet ring", "TCP forwards only"}},
+	"backhaul-ipx-bip":  {Pros: []string{"BIP raw-packet profile; encrypted with a MeshGate-derived PSK"}, Cons: []string{"Raw sockets; drops RSTs for the peer while running", "Extra memory for the packet ring", "TCP forwards only"}},
 }
 
 // plaintextMethods are add-on tools whose pinned setup carries no encryption
 // even though the add-on family usually does.
 var plaintextMethods = map[string]bool{
-	"backhaul": true, "backhaul-tcpmux": true, "backhaul-ws": true, "backhaul-wsmux": true,
+	"backhaul": true, "backhaul-tcpmux": true, "backhaul-xtcpmux": true, "backhaul-ws": true,
+	"backhaul-wsmux": true, "backhaul-xwsmux": true, "backhaul-tun": true,
 }
 
 // AdviceFor returns the merged family and method advice.
