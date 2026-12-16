@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.8.1]
+
+### Server stability fix
+
+- Capped the transmit queue length of TUN/TAP tunnel interfaces to 1000. With the `hyper` profile a multi-queue TUN/TAP interface used `txqueuelen 20000`, which makes the kernel's `mq`/`fq_codel` qdisc reserve about 200 MB of unreclaimable slab per interface; on a 1 GB server this exhausted memory during an EoIP connection test and the OOM killer killed the hub. TUN/TAP interfaces now keep their queue short regardless of profile; kernel tunnel types are unchanged.
+- An orphaned test tunnel left behind by an interrupted connection test can no longer exhaust memory when it starts after a reboot.
+
 ## [2.8.0]
 
 ### More Backhaul methods
