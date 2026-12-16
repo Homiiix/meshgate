@@ -283,20 +283,21 @@ func groupPut(c *client, o *opts, sub string, args []string) error {
 type liveView struct {
 	Range string `json:"range"`
 	Pairs []struct {
-		ID        string  `json:"id"`
-		Name      string  `json:"name"`
-		Method    string  `json:"method"`
-		Active    string  `json:"active_method"`
-		OnBackup  bool    `json:"on_backup"`
-		State     string  `json:"state"`
-		Up        bool    `json:"up"`
-		RxMbps    float32 `json:"rx_mbps"`
-		TxMbps    float32 `json:"tx_mbps"`
-		UsedRx    uint64  `json:"used_rx"`
-		UsedTx    uint64  `json:"used_tx"`
-		RTT       float32 `json:"rtt"`
-		Loss      float32 `json:"loss"`
-		UptimeSec uint64  `json:"uptime_sec"`
+		ID           string  `json:"id"`
+		Name         string  `json:"name"`
+		Method       string  `json:"method"`
+		Active       string  `json:"active_method"`
+		OnBackup     bool    `json:"on_backup"`
+		State        string  `json:"state"`
+		Up           bool    `json:"up"`
+		RxMbps       float32 `json:"rx_mbps"`
+		TxMbps       float32 `json:"tx_mbps"`
+		UsedRx       uint64  `json:"used_rx"`
+		UsedTx       uint64  `json:"used_tx"`
+		RTT          float32 `json:"rtt"`
+		Loss         float32 `json:"loss"`
+		UptimeSec    uint64  `json:"uptime_sec"`
+		TrafficKnown bool    `json:"traffic_known"`
 	} `json:"pairs"`
 	Nodes []struct {
 		Name      string  `json:"name"`
@@ -377,24 +378,41 @@ func cmdLive(o *opts, args []string) error {
 	c := newClient(o.dir)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	for {
+	fetch := func() (*liveView, json.RawMessage, error) {
 		var v liveView
 		var raw json.RawMessage
 		if err := c.do("GET", "/api/live?range="+url.QueryEscape(*rng), nil, &raw, 30*time.Second); err != nil {
+			return nil, nil, err
+		}
+		return &v, raw, json.Unmarshal(raw, &v)
+	}
+	// The hub samples quickly only while someone watches, and a rate needs
+	// two samples: right after a quiet period, wait briefly for them.
+	v, raw, err := fetch()
+	for i := 0; err == nil && !*watch && !v.hasRates() && i < 5; i++ {
+		if i == 0 && !o.json {
+			fmt.Fprintln(os.Stderr, gray("Collecting live samples…"))
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(3 * time.Second):
+		}
+		v, raw, err = fetch()
+	}
+	for {
+		if err != nil {
 			return err
 		}
 		if o.json {
 			_, err := os.Stdout.Write(append(raw, '\n'))
 			return err
 		}
-		if err := json.Unmarshal(raw, &v); err != nil {
-			return err
-		}
 		if *watch {
 			fmt.Print("\033[H\033[2J")
 			fmt.Printf("%s  %s  (every %ds, Ctrl-C to quit)\n\n", bold("MeshGate live"), time.Now().Format("15:04:05"), *every)
 		}
-		printLive(&v)
+		printLive(v)
 		if !*watch {
 			return nil
 		}
@@ -404,5 +422,21 @@ func cmdLive(o *opts, args []string) error {
 			return nil
 		case <-time.After(time.Duration(max(*every, 1)) * time.Second):
 		}
+		v, raw, err = fetch()
 	}
+}
+
+// hasRates reports whether the hub had two samples to compute rates from.
+func (v *liveView) hasRates() bool {
+	for _, n := range v.Nodes {
+		if n.Online && n.RxMbps >= 0 {
+			return true
+		}
+	}
+	for _, p := range v.Pairs {
+		if p.TrafficKnown {
+			return true
+		}
+	}
+	return len(v.Nodes) == 0 && len(v.Pairs) == 0
 }
