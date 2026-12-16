@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.8.0]
+
+### More Backhaul methods
+
+- Added `backhaul-xtcpmux` (X-TCP mux) and `backhaul-xwsmux` (X-WebSocket + mux) reverse transports.
+- Added `backhaul-tun`: Backhaul's TUN mode with TCP encapsulation. MeshGate gives each tunnel its own TUN name and address block, and the Kharej engine relays the TUN address back to the normal forward target (usually `127.0.0.1`) so services work without binding to the TUN interface. TCP forwards only; token auth, not encrypted.
+- Added the IPX raw-packet profiles as separate methods: `backhaul-ipx-icmp`, `backhaul-ipx-ipip`, `backhaul-ipx-udp`, `backhaul-ipx-tcp`, `backhaul-ipx-gre` and `backhaul-ipx-bip`. These use TUN over raw packets, encrypt traffic with AES-256-GCM using a MeshGate-derived PSK, and add an iptables RST-drop rule for the peer while running. TCP forwards only; raw sockets and extra memory are required.
+- The Testing shortlist now includes the X transports and `backhaul-tun`; IPX methods are available in the full method list and tunnel builder. Catalog now has 90 methods.
+
 ## [2.7.2]
 
 ### Hub dashboard
