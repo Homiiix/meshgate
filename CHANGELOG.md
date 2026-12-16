@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.1]
+
+### Hub dashboard
+
+- The hub dashboard now uses the same visual design as the node web panel: light default with a dark mode toggle, a card-style section menu on desktop and a 2×2 tab bar on mobile, rounded cards, pill status badges, a version/update pill in the header, an "Updated" timestamp in the menu, and a footer with project links.
+- All hub views keep their existing behaviour: server overview and updates, live traffic charts, connection testing, tunnels, groups, and join/update dialogs.
+
 ## [2.7.0]
 
 ### New add-on methods
