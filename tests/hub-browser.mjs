@@ -1,0 +1,268 @@
+// Local Hub replay. Run: node tests/hub-browser.mjs [chromium firefox webkit]
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+
+const pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT_PATH || 'playwright');
+const html = readFileSync(new URL('../pkg/hub/ui/index.html', import.meta.url), 'utf8');
+const nodes = ['Central', 'West', 'Branch-'.padEnd(40, 'x')].map((name, i) =>
+  ({ id: String(i), name, online: i !== 2 }));
+const methods = [
+  { name: 'gre', title: 'GRE', family: 'L3-Direct', backups: ['wireguard', 'vxlan'] },
+  { name: 'wireguard', title: 'WireGuard', family: 'L3-Direct', encrypted: true, backups: ['gre', 'vxlan'] },
+  { name: 'vxlan', title: 'Ethernet over UDP', family: 'L2-Direct', backups: ['wireguard', 'gre'] },
+  { name: 'game-kcp', title: 'Fast KCP', family: 'Gaming', groupable: true, encrypted: true, backups: ['tcp'] },
+  { name: 'tcp', title: 'TCP', family: 'Reverse-L4', groupable: true, encrypted: true, backups: ['game-kcp'] },
+  { name: 'frp', title: 'FRP', family: 'Add-on', summary: 'Reverse proxy', encrypted: true },
+];
+const route = { iran: '0', kharej: '1' };
+const speed = { measured: true, up_mbps: 1200, down_mbps: 1050 };
+const trial = { ...route, finished: '2026-01-01T10:00:00Z', best: 'wireguard',
+  results: [{ method: 'wireguard', ok: true, speed }, { method: 'vxlan', ok: true }, { method: 'tcp', ok: false }],
+  recommend: { primary: 'wireguard', backup: 'vxlan', backup_builtin: true } };
+const pair = { ...route, name: 'web', method: 'tcp', backup_method: 'game-kcp', ports: ['443'], profile: 'eco' };
+const pairs = [{ ...pair, id: 'p', state: 'healthy', iran_test: { ok: true, rtt_ms: 21 }, speed },
+  { ...route, name: 'backup', method: 'gre', id: 'q', state: 'failed', test_error: 'Timeout: ' + 'x'.repeat(100) }];
+
+async function check(browser) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(5000);
+  const errors = [], writes = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  const state = { nodes, pairs, methods, last_trials: { '0|1': trial } };
+  await page.route('**/*', route => {
+    const req = route.request(), path = new URL(req.url()).pathname;
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (path === '/api/state') return route.fulfill({ json: state });
+    if (path === '/api/live') return route.fulfill({ json: { now: Date.now(), nodes, pairs: [pairs[0]] } });
+    writes.push([req.method(), path, req.postDataJSON()]);
+    return route.fulfill({ json: {} });
+  });
+  await page.addInitScript(() => {
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    window.overlap = false;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, ...rest) {
+      if (this.textAlign === 'center') {
+        const half = this.measureText(text).width / 2;
+        if (this.labels.some(([l, r]) => x - half < r && x + half > l) || x - half < 0 || x + half > this.canvas.clientWidth) window.overlap = true;
+        this.labels.push([x - half, x + half]);
+      } else this.labels = [];
+      draw.call(this, text, x, ...rest);
+    };
+  });
+  await page.goto('http://hub.test/');
+  const $ = sel => page.locator(sel);
+  const tab = name => $(`[data-tab=${name}]`).click();
+  await $('#nodes tr').first().waitFor();
+  for (const theme of ['dark', 'light']) {
+    if (theme === 'light') await $('#theme').click();
+    for (const width of [320, 375, 540, 768, 960, 961, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const name of ['overview', 'live', 'testing', 'tunnels']) {
+        await tab(name);
+        if (name === 'live') {
+          await $('[data-lp]').click();
+          assert.ok(await $('#cTotal').isVisible());
+          assert.ok(await $('#cTotal').evaluate(c => c.getContext('2d').labels?.length > 0), 'missing chart time labels');
+        }
+        if (name === 'tunnels') await $('#newT').click();
+        const issues = await page.evaluate(() => {
+          const bad = [];
+          if (window.overlap) bad.push('overlapping chart labels');
+          if (document.documentElement.scrollWidth > innerWidth) bad.push('page overflow');
+          for (const el of document.querySelectorAll('button, input, select, td, .card, canvas, .methodOption')) {
+            const r = el.getBoundingClientRect();
+            if (!r.width) continue;
+            const id = el.id || el.dataset.l || (el.matches('button') ? el.innerText : el.tagName);
+            if (r.x < -1 || r.right > innerWidth + 1 || el.scrollWidth > el.clientWidth + 1 && el.matches('button, td, .card')) bad.push(id + ' clipped');
+            if (innerWidth <= 540 && el.matches('button, input:not([type=checkbox],[type=radio]), select, .methodOption') && r.height < 44) bad.push(id + ' too short');
+          }
+          return bad;
+        });
+        assert.deepEqual(issues, [], `${theme} ${width}px ${name}: ${issues.join(', ')}`);
+        if (name === 'tunnels') await $('#cancel').click();
+      }
+    }
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
+  await tab('overview');
+  await $('#quick').click();
+  const chosen = () => $('#fMethod :checked').evaluateAll(els => els.map(el => el.value));
+  const shown = () => $('#fMethod input:visible').evaluateAll(els => els.map(el => el.value).sort());
+  assert.deepEqual(await chosen(), [], 'require an explicit method, never assume GRE');
+  assert.deepEqual(await shown(), methods.map(m => m.name).sort());
+  await $('#fName').fill(' api ');
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /method/i);
+  for (const [goal, expected] of Object.entries({ ports: ['game-kcp', 'tcp'], ip: ['gre', 'wireguard'],
+    ethernet: ['vxlan'], addons: ['frp'], gaming: ['game-kcp'] })) {
+    await $(`[data-goal=${goal}]`).click();
+    assert.deepEqual(await shown(), expected);
+  }
+  await $('[data-goal=all]').click();
+  await $('#methodEncrypted').check();
+  assert.deepEqual(await shown(), ['frp', 'game-kcp', 'tcp', 'wireguard']);
+  await $('#methodSearch').fill('PROXY');
+  assert.deepEqual(await shown(), ['frp']);
+  await $('#methodSearch').fill('<unknown>');
+  assert.deepEqual(await shown(), []);
+  assert.match(await $('#methodCount').innerText(), /no match/i);
+  await $('#resetMethods').click();
+  await $('#methodSearch').fill('ethernet');
+  await $('#fMethod input[value=vxlan]').press('Space');
+  await $('#fBackup').selectOption('gre');
+  await $('#methodSearch').fill('reverse-l4');
+  assert.deepEqual(await shown(), ['tcp']);
+  await $('#fMethod input[value=tcp]').check();
+  assert.deepEqual(await $('#fBackup option').allTextContents(), ['None', 'game-kcp']);
+  assert.equal(await $('#fBackup').inputValue(), '');
+  await $('#resetMethods').click();
+  await $('#fMethod input[value=frp]').check();
+  assert.ok(await $('#fBackup').isDisabled());
+  await $('#fPorts').fill('443, 2053=8443');
+  await $('#fProfile').selectOption('turbo');
+  await $('#methodSearch').fill('FRP');
+  await page.evaluate(async () => { await load(); await load(); });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'methodSearch');
+  assert.equal(await $('#methodSearch').inputValue(), 'FRP');
+  assert.deepEqual(await chosen(), ['frp']);
+  assert.deepEqual(writes, []);
+  await $('#fKharej').selectOption('0');
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /different servers/i);
+  await $('#fKharej').selectOption('2');
+  assert.equal(await $('#applyRec').isVisible(), false);
+  await $('#fKharej').selectOption('1');
+  assert.ok(await $('#applyRec').isVisible(), 'offer the selected pair’s saved recommendation');
+  await $('#applyRec').click();
+  assert.deepEqual(await chosen(), ['wireguard']);
+  assert.equal(await $('#fBackup').inputValue(), 'vxlan');
+  assert.equal(await $('#methodSearch').inputValue(), '');
+  const summary = await $('#methodReview').innerText();
+  for (const word of ['api', 'Central', 'West', 'wireguard', 'vxlan', '443', '2053=8443', 'turbo']) assert.ok(summary.includes(word), word);
+  assert.deepEqual(writes, []);
+  await $('#create').click();
+  await $('#form').waitFor({ state: 'hidden' });
+  assert.deepEqual(writes.shift(), ['POST', '/api/pairs', { ...route, name: 'api', method: 'wireguard',
+    backup_method: 'vxlan', profile: 'turbo', ports: ['443', '2053=8443'] }]);
+
+  await $('[data-edit=p]').click();
+  assert.ok(await $('#fEditNote').isVisible());
+  assert.deepEqual(await chosen(), ['tcp']);
+  assert.equal(await $('#fBackup').inputValue(), 'game-kcp');
+  await $('#fName').fill(' web ');
+  await $('#fPorts').fill('8443');
+  page.once('dialog', d => d.dismiss());
+  await $('#create').click();
+  assert.deepEqual(writes, []);
+  page.once('dialog', d => d.accept());
+  await $('#create').click();
+  await $('#form').waitFor({ state: 'hidden' });
+  assert.deepEqual(writes.shift(), ['PUT', '/api/pairs/p', { ...pair, ports: ['8443'] }]);
+
+  await tab('testing');
+  assert.equal(await $('#tRows tr').count(), trial.results.length);
+  await $('#filter').fill('vpn');
+  assert.match(await $('#tRows').innerText(), /No matching/);
+  await $('#filter').fill('wire');
+  assert.equal(await $('#tRows [data-use]').count(), 1);
+  await $('#recCard [data-use]').click();
+  assert.deepEqual(await chosen(), ['wireguard']);
+  assert.equal(await $('#fBackup').inputValue(), 'vxlan');
+  assert.equal(await $('#fKharej').inputValue(), '1');
+  await $('#cancel').click();
+  assert.deepEqual(writes, []);
+  await $('#newT').click();
+  await $('#fName').fill('web2');
+  await $('#fPorts').fill('443');
+  await $('#fProfile').selectOption('eco');
+  await $('#fMethod input[value=gre]').check();
+  await $('#methodEncrypted').check();
+  await $('#create').click();
+  assert.deepEqual(writes, [], 'cannot deploy a hidden selection');
+  assert.match(await $('#formErr').innerText(), /filter/i);
+  await $('#resetMethods').click();
+  await $('#fPorts').fill('8443=65536');
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /port/i);
+  await $('#fPorts').fill('443');
+  await $('#fKharej').selectOption('2');
+  await $('#comparePair').click();
+  assert.equal(await $('#tKharej').inputValue(), '2');
+  assert.deepEqual(writes, []);
+  state.last_trials['0|2'] = { ...trial, kharej: '2', recommend: { primary: 'wireguard', backup: 'tcp', backup_builtin: false } };
+  await page.evaluate(() => load());
+  await $('#tRows [data-use=wireguard]').click();
+  assert.equal(await $('#fName').inputValue(), 'web2');
+  assert.equal(await $('#fPorts').inputValue(), '443');
+  assert.equal(await $('#fProfile').inputValue(), 'eco');
+  await $('#applyRec').click();
+  assert.equal(await $('#fBackup').inputValue(), '');
+  state.last_trials['0|2'].recommend.backup_builtin = true;
+  await page.evaluate(() => load());
+  await $('#applyRec').click();
+  assert.equal(await $('#fBackup').inputValue(), '', 'reject incompatible recommendation');
+  state.last_trials['0|2'].running = true;
+  await page.evaluate(() => load());
+  assert.equal(await $('#applyRec').isVisible(), false);
+  state.last_trials['0|2'].running = false;
+  delete state.last_trials['0|2'].finished;
+  await page.evaluate(() => load());
+  assert.equal(await $('#applyRec').isVisible(), false, 'unfinished trial cannot be applied');
+  state.last_trials['0|2'].finished = '0001-01-01T00:00:00Z';
+  await page.evaluate(() => load());
+  assert.equal(await $('#applyRec').isVisible(), false, 'zero finish time cannot be applied');
+  state.nodes = nodes.slice(0, 2);
+  await page.evaluate(() => load());
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /server/i);
+  assert.deepEqual(writes, []);
+  await $('#cancel').click();
+  state.nodes = nodes;
+  await page.evaluate(() => load());
+  await $('#newT').click();
+  await $('#fMethod input[value=frp]').check();
+  await $('#fName').fill('bad!');
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /letters/);
+  await $('#fName').fill('data');
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /port/i);
+  await $('#fPorts').fill('80, 80=81');
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /twice/);
+  await $('#fPorts').fill('80');
+  await tab('overview');
+  await $('#quick').click();
+  assert.equal(await $('#fName').inputValue(), 'data', 'resume the active draft');
+  assert.deepEqual(writes, []);
+  await page.evaluate(() => { $('create').click(); $('create').click(); });
+  await $('#form').waitFor({ state: 'hidden' });
+  assert.equal(writes.length, 1, 'one submission even on double click');
+  await $('#newT').click();
+  await $('#fMethod input[value=gre]').check();
+  await $('#fBackup').selectOption('vxlan');
+  await $('#fName').fill('draft');
+  await $('#methodSearch').fill('gr');
+  state.methods = [...methods, { name: 'vti', family: 'L3-Direct', title: 'VTI', backups: ['gre'] }];
+  state.last_trials['0|1'] = { ...trial, recommend: { primary: 'vti', backup: 'gre', backup_builtin: true } };
+  await page.evaluate(() => load());
+  assert.deepEqual(await chosen(), ['gre']);
+  assert.equal(await $('#fBackup').inputValue(), 'vxlan');
+  assert.equal(await $('#methodSearch').inputValue(), 'gr');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'methodSearch');
+  await $('#applyRec').click();
+  assert.deepEqual(await chosen(), ['vti'], 'newly recommended catalog method must be selectable');
+  assert.equal(await $('#fBackup').inputValue(), 'gre');
+  assert.equal(await $('#fName').inputValue(), 'draft');
+  assert.deepEqual(errors, []);
+}
+
+for (const name of process.argv.length > 2 ? process.argv.slice(2) : ['chromium']) {
+  const browser = await pw[name].launch({ executablePath: name === 'chromium' ? process.env.CHROMIUM_PATH : undefined });
+  try {
+    await check(browser);
+    console.log(name, browser.version(), 'Hub OK');
+  } finally { await browser.close(); }
+}

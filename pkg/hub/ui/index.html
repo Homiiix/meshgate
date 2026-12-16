@@ -5,45 +5,47 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MeshGate Hub</title>
 <style>
- :root{color-scheme:dark;--bg:#0e1218;--card:#161c24;--card2:#1d2631;--fg:#edf3fa;--mut:#a0aec0;--bd:#2b3542;--acc:#81baff;--ok:#56dfb2;--warn:#ffca76;--bad:#ff9298;--cta:#59dfb5;--ink:#08291f}
-:root.light{color-scheme:light;--bg:#f4f7fa;--card:#fff;--card2:#edf2f7;--fg:#172635;--mut:#52657a;--bd:#dce4ec;--acc:#225fc2;--ok:#007454;--warn:#905000;--bad:#b32639;--cta:#007659;--ink:white}
+:root{color-scheme:dark;--bg:#0e1218;--card:#161c24;--card2:#1d2631;--fg:#edf3fa;--mut:#a0aec0;--bd:#2b3542;--acc:#81baff;--ok:#56dfb2;--warn:#ffca76;--bad:#ff9298;--cta:#59dfb5;--ink:#08291f;--violet:#c3acff;--line:#64778e;--selected:#173832;--info:#192e46}
+:root.light{color-scheme:light;--bg:#f4f7fa;--card:#fff;--card2:#edf2f7;--fg:#172635;--mut:#52657a;--bd:#dce4ec;--acc:#225fc2;--ok:#007454;--warn:#905000;--bad:#b32639;--cta:#007659;--ink:white;--violet:#6841af;--line:#77879a;--selected:#dff5ee;--info:#e8f1ff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:0 max(4%,(100% - 1152px)/2);background:var(--card);border-bottom:1px solid var(--bd)}
+header{display:flex;align-items:center;gap:12px;padding:0 max(4%,(100% - 1344px)/2);background:var(--card);border-bottom:1px solid var(--bd)}
 .brand,nav,nav button,h2,.head,.stat>span{display:flex;align-items:center;gap:9px}
 .brand{font-size:18px;letter-spacing:-.6px}.brand svg{color:var(--ok);width:29px;height:29px}.sp{flex:1}
 nav{margin-left:24px;gap:6px}nav button{background:none;color:var(--mut);padding:21px 14px;border-radius:0;border-bottom:2px solid transparent}
-nav button.on{color:var(--ok);border-color:currentColor}svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
-main{width:min(1152px,92%);margin:30px auto;display:grid;grid-template-columns:100%;gap:18px}
+nav button.on{background:var(--selected);color:var(--ok);border-color:currentColor}svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+main{width:min(1344px,92%);margin:30px auto;display:grid;grid-template-columns:100%;gap:18px}
 .card,.stat{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:20px;overflow-wrap:anywhere}
 h1,h2{letter-spacing:-.03em;margin:0;font-weight:600}h1{font-size:26px}h2{font-size:17px;margin-bottom:16px;flex-wrap:wrap}
 button:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-button:not(:disabled):hover{filter:brightness(1.09)}button.g:hover,nav button:hover,tr:hover{background:var(--card2)}
+button:not(:disabled):hover{filter:brightness(1.09)}button.g:not(:disabled):hover,nav button:not(.on):hover,tbody tr:hover{background:var(--card2)}
 .head{justify-content:space-between;flex-wrap:wrap}.head .row{gap:9px}.stat>span svg{color:var(--ok)}
+#stats .stat:first-child svg,#stats .stat:first-child b{color:var(--acc)}#stats .stat:nth-child(2) b{color:var(--ok)}
+#stats .stat:nth-child(3) svg,#stats .stat:nth-child(3) b,.b.fam{color:var(--violet)}#stats .stat:last-child svg{color:var(--warn)}
 #login .brand{margin-bottom:12px}#login button{margin-top:8px}#login .card{padding:28px}
-#joinBox,#form,#gForm{padding:15px;background:var(--card2);border-radius:9px;margin-bottom:12px}
+#joinBox,#gForm{padding:15px;background:var(--card2);border-radius:9px;margin-bottom:12px}
 #routes td:last-child,#nodes td:last-child{text-align:right}#routes td:first-child{font-weight:600}#routes td:nth-child(3){font-family:ui-monospace,monospace}
 #cert{display:flex;align-items:center;gap:8px;flex-wrap:wrap}#filter{margin-left:auto;max-width:220px}#resHead{font-size:15px}h2 button,#filter{font-size:14px}#filter{font-weight:400}
 #nodes td:first-child>span:first-child{display:inline-flex;align-items:center}
-#pairs td:last-child{width:181px}#pairs td:first-child b{white-space:nowrap}
+#pairs td:last-child{width:204px}#pairs td:first-child b{white-space:nowrap}
 @media(min-width:961px){#tRows td:nth-child(2){max-width:320px}#tRows td:last-child{text-align:right}#tRows td:nth-child(4){white-space:nowrap}}
-@media(max-width:960px){#pairs td:last-child{width:auto}#nodes td:last-child{justify-content:flex-end}}
+@media(max-width:960px){#pairs td:last-child{width:auto}}
 body{font-variant-numeric:tabular-nums}input,select,label,.grid>*,.lgrid>*,.charts>*,.row>*{min-width:0;max-width:100%}button{max-width:100%}
 button{background:var(--cta);color:var(--ink);border:0;border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer;font-weight:550}
-button.g{background:transparent;color:var(--fg);border:1px solid var(--bd)}button.r{background:none;color:var(--bad);border:1px solid var(--bd)}button.r:hover{background:var(--bad);color:var(--bg)}button.s{padding:4px 9px;font-size:12px}
+button.g{background:transparent;color:var(--fg);border:1px solid var(--line)}button.r{background:none;color:var(--bad);border:1px solid var(--line)}button.r:hover{background:var(--bad);color:var(--bg)}button.s{padding:6px 10px;font-size:12px}
 button:disabled{opacity:.5;cursor:default}
-input,select{background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:7px 9px;font:inherit;width:100%}
-label{display:grid;gap:4px;color:var(--mut);font-size:12px}
+input,select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;width:100%}
+label{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;color:var(--mut);font-size:13px}
 table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:13px 8px;border-top:1px solid var(--bd);vertical-align:top}
 th{white-space:nowrap;color:var(--mut);font-weight:500;font-size:12px;border-top:0}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px}.dot.on{background:var(--ok)}
+.dot{display:inline-block;flex:none;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px}.dot.on{background:var(--ok)}
 .b{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;background:var(--bd);color:var(--fg);white-space:nowrap}
-td[data-l=Latency]{white-space:nowrap}
+#tRows td[data-l=Latency]{white-space:nowrap}
 .b.healthy,.b.works{background:color-mix(in srgb,var(--ok) 18%,transparent);color:var(--ok)}
 .b.degraded,.b.deploying,.b.pending{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .b.failed,.b.stopped{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
-.b.fam{background:var(--card2);color:var(--mut);border:1px solid var(--bd)}.b.lock{background:transparent;color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 40%,transparent)}
+.b.fam{background:var(--card2);border:1px solid var(--bd)}.b.lock{background:transparent;color:var(--ok);border:1px solid color-mix(in srgb,var(--ok) 40%,transparent)}
 .mut{color:var(--mut)}.err{color:var(--bad);font-size:12px}.small{font-size:12px}.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-bottom:12px}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
 .stat b{display:block;font-size:23px;margin-top:8px;letter-spacing:-.04em}.stat b small{font-size:14px;color:var(--mut);font-weight:400}.stat>span{font-weight:500}.stat{padding:16px 18px}
 pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px;white-space:pre-wrap;word-break:break-all;margin:8px 0}
@@ -52,11 +54,11 @@ pre{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10
 .bar{height:6px;background:var(--bd);border-radius:99px;overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--acc);transition:width .4s}
 ul.pc{margin:4px 0 0;padding-left:18px}ul.pc li{margin:1px 0}ul.pc.pro li::marker{content:"+ ";color:var(--ok)}ul.pc.con li::marker{content:"– ";color:var(--warn)}
 details summary{cursor:pointer;color:var(--acc);font-size:12px}
-#toasts{position:fixed;right:14px;bottom:14px;z-index:20;display:grid;gap:8px;max-width:min(420px,calc(100vw - 28px))}
+#toasts{position:fixed;right:14px;bottom:14px;z-index:20;display:grid;overflow-wrap:anywhere;gap:8px;max-width:min(420px,calc(100vw - 28px))}
 .toast{background:var(--card);border:1px solid var(--bd);border-left:4px solid var(--acc);border-radius:10px;padding:10px 12px;box-shadow:0 6px 24px #0005}.toast.ok{border-left-color:var(--ok)}.toast.bad{border-left-color:var(--bad)}
 .spin{display:inline-block;width:10px;height:10px;border:2px solid var(--bd);border-top-color:var(--acc);border-radius:50%;animation:sp 0.8s linear infinite;margin-right:5px;vertical-align:-1px}@keyframes sp{to{transform:rotate(360deg)}}
-#login{max-width:340px;margin:12vh auto}#login .card{display:grid;gap:10px}
-.seg{display:inline-flex;border:1px solid var(--bd);border-radius:8px;overflow:hidden}.seg button{background:transparent;color:var(--mut);border:0;border-radius:0;padding:4px 10px;font-size:12px}.seg button.on{background:var(--acc);color:var(--bg)}
+#login{width:min(92%,360px);margin:10vh auto}#login .card{display:grid;gap:10px}
+.seg{display:inline-flex;max-width:100%;border:1px solid var(--bd);border-radius:8px;overflow:hidden}.seg button{background:transparent;color:var(--mut);border:0;border-radius:0;padding:4px 10px;font-size:12px}.seg button:focus-visible{outline-offset:-3px;outline-color:var(--fg)}.seg button.on{background:var(--acc);color:var(--bg)}
 .lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
 .lc{background:var(--card2);border:1px solid var(--bd);border-radius:10px;padding:10px 12px;cursor:pointer}.lc.open{grid-column:1/-1;cursor:default}
 .lc .hd{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.lc .nums{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 4px;font-size:13px}.lc .nums b{font-size:15px}
@@ -66,12 +68,48 @@ canvas{display:block;width:100%}
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px;margin-top:8px}.charts .t{font-size:12px;color:var(--mut);margin-bottom:2px}
 .lg{display:flex;gap:12px;font-size:12px;color:var(--mut);margin-top:4px;flex-wrap:wrap}.lg i{display:inline-block;width:10px;height:3px;border-radius:2px;margin-right:4px;vertical-align:middle}
 #tip{position:fixed;z-index:30;pointer-events:none;background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;font-size:12px;box-shadow:0 4px 16px #0006;white-space:nowrap}
+#form{min-width:0;margin:0 0 16px;padding:18px 0;border:0;border-block:1px solid var(--bd)}
+.builder{display:grid;grid-template-columns:minmax(285px,2fr) minmax(0,3fr);gap:20px 28px;margin-bottom:16px}
+.builder h3{display:flex;align-items:center;gap:8px;font-size:15px;margin:0 0 2px}
+.builder h3 span{color:var(--acc);background:var(--info);border-radius:50%;width:24px;line-height:24px;text-align:center;font-size:13px}
+.fields,.picker{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:10px;min-width:0}
+.fields .grid{grid-template-columns:repeat(2,minmax(0,1fr));margin:0}
+.picker{grid-column:2;grid-row:1/3}
+#methodCount{flex:1 1 155px}#methodGoal button[aria-pressed=true]{color:var(--ok);background:var(--selected);border-color:currentColor}
+.searchRow input[type=search]{flex:1 1 190px}.searchRow label{display:flex;align-items:center;gap:7px;cursor:pointer;min-height:36px;color:var(--fg)}
+.searchRow input[type=checkbox],.methodOption input{width:17px;height:17px;min-height:0;margin:0;accent-color:var(--cta)}
+#fMethod{position:relative;max-height:250px;overflow:auto;background:var(--bg);border-radius:9px}
+.methodOption{cursor:pointer;grid-template-columns:18px minmax(0,1fr);align-items:center;gap:10px;min-height:56px;padding:10px 12px;border:1px solid transparent;border-bottom-color:var(--bd)}
+.methodOption:hover{background:var(--card2)}.methodOption:focus-within{outline:2px solid var(--acc);outline-offset:-3px}
+.methodOption input:checked+span b{color:var(--ok)}.methodOption:has(:checked){background:var(--selected);border-color:var(--ok);border-radius:8px}
+.methodOption b{color:var(--fg);font-size:14px}.methodOption .kind{color:var(--violet);font-size:12px}
+#fHint{min-height:2em}#fHint b{color:var(--fg)}.submitRow{gap:10px;border-top:1px solid var(--bd);padding-top:16px}
+#methodReview{flex:1 1 270px;color:var(--mut);font-size:13px}#methodReview b{color:var(--fg);font-size:14px}
+#methodRecommendation{grid-column:1/-1;background:var(--info);border-radius:8px;padding:10px;color:var(--acc);font-size:13px;gap:8px}
+#recText{flex:1 1 160px}#methodRecommendation button{color:var(--acc);border-color:currentColor}#formErr:not(:empty){font-size:14px;margin-top:8px}
+@media(max-width:820px){.builder{grid-template-columns:minmax(0,1fr)}.picker{grid-area:auto}.fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr))}.fields h3,.fields .grid,.fields:last-child>label,#portTip{grid-column:1/-1}}
+@media(max-width:540px){.fields,.fields .grid{grid-template-columns:minmax(0,1fr)}.searchRow label{min-height:44px}.submitRow button{flex:1 0 auto}}
 .hide{display:none!important}
-@media(max-width:960px){header{flex-wrap:wrap;padding-top:12px;gap:6px}nav{order:3;margin:0;width:100%;justify-content:space-between}nav button{padding:13px 4px;justify-content:center;flex:1}main{margin:18px auto;gap:12px}.card{padding:14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:12px}.stat b{font-size:19px}}
-@media(max-width:540px){nav button{font-size:13px;gap:5px;padding:12px 0}nav svg,.stat svg{display:none}.brand{font-size:16px}.head .row, #filter{width:100%;max-width:none}.head button{flex:1}.seg button{padding:8px}h1{font-size:22px}.b{white-space:normal}main input,main select{font-size:16px}button.s{min-height:34px}#stats .stat:last-child small{display:block}}
-@media(max-width:960px){table.cards thead{display:none}table.cards tr{display:block;border-top:1px solid var(--bd);padding:6px 0}
- table.cards td{display:flex;justify-content:space-between;gap:10px;border:0;padding:4px 2px}table.cards td[data-l]::before{content:attr(data-l);color:var(--mut);font-size:12px}
- table.cards td[data-l]::before{flex:none}table.cards td{flex-wrap:wrap;align-items:center}table.cards td>*{max-width:100%}table.cards tr{padding:12px 0}}
+@media(prefers-reduced-motion:reduce){.bar i{transition:none}.spin{animation:none}}
+@media(max-width:960px){
+ header{flex-wrap:wrap;padding-top:10px;gap:6px}nav{order:3;margin:0;width:100%;justify-content:space-between}nav button{padding:13px 4px;justify-content:center;flex:1}
+ main{margin:18px auto;gap:12px}.card{padding:14px}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{padding:12px}.stat b{font-size:19px}
+ #lStats .stat:last-child{grid-column:1/-1}
+ table.cards{display:block}table.cards thead{display:none}
+ table.cards tbody{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+ table.cards tr{display:block;min-width:0;border-top:1px solid var(--bd);padding:10px 0}
+ table.cards td{display:block;border:0;padding:4px 0}table.cards td>*{min-width:0;max-width:100%}
+ table.cards td[data-l]{display:grid;grid-template-columns:30% minmax(0,1fr);gap:4px 8px;align-items:center;justify-items:start}
+ table.cards td[data-l]::before{content:attr(data-l);color:var(--mut);font-size:12px;align-self:start;padding-top:2px}
+ table.cards td[data-l]>*{grid-column:2}table.cards td .row button{flex:1 0 auto}
+ #nodes td:last-child,#routes td:last-child{text-align:left}
+}
+@media(max-width:540px),(pointer:coarse){button,input:not([type=checkbox],[type=radio]),select{min-height:44px}input:not([type=checkbox]),select,#filter{font-size:16px}}
+@media(max-width:540px){
+ nav button{font-size:13px;gap:5px;padding:12px 0}nav svg,.stat svg{display:none}.brand{font-size:16px}
+ .head .row,#filter{width:100%;max-width:none}.head button{flex:1 0 auto}.seg button{padding:8px}h1{font-size:22px}
+ .b{white-space:normal}#stats .stat:last-child small{display:block}#login .card{padding:20px}
+}
 </style>
 </head>
 <body>
@@ -127,7 +165,7 @@ canvas{display:block;width:100%}
   <div class="grid">
     <label>Iran server<select id="tIran"></select></label>
     <label>Kharej server<select id="tKharej"></select></label>
-    <label>Methods<select id="tScope"><option value="shortlist">Shortlist (recommended, ~10 min)</option><option value="all">All methods (slow)</option></select></label>
+    <label>Methods<select id="tScope"><option value="shortlist">Shortlist · ~10 min</option><option value="all">All methods (slow)</option></select></label>
     <label>Test through port<input id="tPort" value="40080" inputmode="numeric"></label>
   </div>
   <div class="row"><button id="tStart">Start test</button><button class="g" id="tStop">Stop</button><span id="tErr" class="err"></span></div>
@@ -140,23 +178,45 @@ canvas{display:block;width:100%}
 </section>
 
 <section data-page="tunnels" class="card hide">
-  <h2>Tunnels<span class="sp"></span><button id="newT">+ New tunnel</button></h2>
-  <div id="form" class="hide" style="margin-bottom:12px">
-    <h3 id="fTitle" style="margin:0 0 8px;font-size:15px">New tunnel</h3>
-    <div class="grid">
-      <label>Name<input id="fName" placeholder="web" maxlength="10"></label>
-      <label>Iran server<select id="fIran"></select></label>
-      <label>Kharej server<select id="fKharej"></select></label>
-      <label>Method<select id="fMethod"></select></label>
-      <label>Automatic backup method<select id="fBackup"></select></label>
-      <label>Forward ports (Iran)<input id="fPorts" placeholder="443, 2053=8443"></label>
-      <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
+  <h2><span id="fTitle">Tunnels</span><span class="sp"></span><button id="newT">+ New tunnel</button></h2>
+  <fieldset id="form" class="hide" aria-labelledby="fTitle">
+    <div class="builder">
+      <div class="fields">
+        <h3><span>1</span> Route</h3>
+        <label>Tunnel name<input id="fName" placeholder="web" maxlength="10" autocapitalize="none" spellcheck="false"></label>
+        <label>Iran server<select id="fIran"></select></label>
+        <label>Kharej server<select id="fKharej"></select></label>
+        <div class="row" id="methodRecommendation">
+          <span id="recText"></span>
+          <button class="g s hide" id="applyRec">Use recommendation</button>
+          <button class="g s hide" id="comparePair">Compare methods</button>
+        </div>
+      </div>
+      <div class="picker">
+        <h3 id="methodHeading"><span>2</span> Tunnel method</h3>
+        <div id="methodGoal" class="row" role="group" aria-label="Filter by purpose"></div>
+        <div class="row searchRow">
+          <input type="search" id="methodSearch" placeholder="Search methods…" aria-label="Search tunnel methods">
+          <label><input id="methodEncrypted" type="checkbox"> Encrypted only</label>
+        </div>
+        <div class="row"><span id="methodCount" role="status" class="small mut"></span><button class="g s" id="resetMethods">Clear filters</button></div>
+        <div id="fMethod" role="radiogroup" aria-labelledby="methodHeading"></div>
+        <div id="fHint" class="small mut"></div>
+      </div>
+      <div class="fields">
+        <h3><span>3</span> Forwarding &amp; backup</h3>
+        <label>Forward ports<input id="fPorts" placeholder="443, 2053=8443" aria-describedby="portTip"></label>
+        <div id="portTip" class="small mut">443 keeps the same port. 2053=8443 sends Iran port 2053 to Kharej port 8443.</div>
+        <div class="grid">
+          <label>Automatic backup<select id="fBackup"></select></label>
+          <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
+        </div>
+      </div>
     </div>
-    <div id="fHint" class="small mut" style="margin-bottom:8px"></div>
     <div id="fEditNote" class="small hide" style="margin-bottom:8px;color:var(--warn)">Saving rebuilds this tunnel: it is removed from its current servers and created again with the new settings (new keys). Traffic stops for a few seconds.</div>
-    <div class="row"><button id="create">Create, deploy &amp; test</button><button class="g" id="cancel">Cancel</button></div>
-    <div id="formErr" class="err"></div>
-  </div>
+    <div class="row submitRow"><div id="methodReview"></div><button id="create">Create, deploy &amp; test</button><button class="g" id="cancel">Cancel</button></div>
+    <div id="formErr" role="alert" class="err"></div>
+  </fieldset>
   <table class="cards"><thead><tr><th>Tunnel</th><th>Servers</th><th>Method</th><th>Backup</th><th>State</th><th>Latency</th><th></th></tr></thead><tbody id="pairs"></tbody></table>
   <div class="small mut" style="margin-top:10px"><b>Redundancy:</b> an automatic backup method takes over on the same servers when the main method stops passing traffic. It must work the same way (packet tunnel for packet tunnel, port forward for port forward). Tools that cannot be swapped in run as a second tunnel on other ports. The Testing page suggests a backup from a different family.</div>
 </section>
@@ -187,7 +247,7 @@ const num=v=>typeof v==="number"&&isFinite(v)?v:0; // the hub may omit zero valu
 const SLOW_MBPS=300,spdCls=s=>!s||!s.measured?1:s.slow?2:0,spdMin=s=>s&&s.measured?Math.min(num(s.up_mbps),num(s.down_mbps)):0;
 function spd(s){if(!s)return '<span class="mut small">–</span>';
   if(!s.measured)return `<span class="mut small">not measured</span>${s.error?`<div class="small mut">${esc(s.error)}</div>`:""}`;
-  return `<span class="${s.slow?"lat":""}" style="white-space:nowrap">↑ ${num(s.up_mbps).toFixed(0)} · ↓ ${num(s.down_mbps).toFixed(0)} Mbps</span>${s.slow?` <span class="b degraded" title="Below ${SLOW_MBPS} Mbps in at least one direction">slow</span>`:""}${s.error?`<div class="small err">${esc(s.error)}</div>`:""}`}
+  return `<span class="${s.slow?"lat":""}">↑ ${num(s.up_mbps).toFixed(0)} · ↓ ${num(s.down_mbps).toFixed(0)} Mbps</span>${s.slow?` <span class="b degraded" title="Below ${SLOW_MBPS} Mbps in at least one direction">slow</span>`:""}${s.error?`<div class="small err">${esc(s.error)}</div>`:""}`}
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 async function api(method,path,body){
   // Bound periodic reads through body consumption, never cancel a deployment.
@@ -237,7 +297,7 @@ function setTab(t){
   document.querySelectorAll('[data-page]').forEach(s=>s.classList.toggle('hide',s.dataset.page!==t));
   render();if(t==='live')loadLive();
 }
-$('quick').onclick=()=>{setTab('tunnels');openForm(null)};
+$('quick').onclick=()=>{setTab('tunnels');if($('form').classList.contains('hide'))openForm(null);else $('fName').focus()};
 $('filter').oninput=renderTesting;
 function opts(sel){$(sel).innerHTML=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("")}
 function certText(){const c=S.cert||{};
@@ -252,7 +312,10 @@ function render(){
   safe(noticeChanges);
   if(tab==='testing')return safe(renderTesting);
   if(tab==='live')return;
-  if(tab==='tunnels'){safe(renderGroups);return renderPairs()}
+  if(tab==='tunnels'){
+    if(!$('form').classList.contains('hide')){syncMethods();refreshRoute()}
+    safe(renderGroups);return renderPairs();
+  }
   const lt=Object.values(S.last_trials||{}).sort((a,b)=>new Date(b.finished)-new Date(a.finished))[0];
   const date=lt?.finished?new Date(lt.finished):null;
   $('stats').innerHTML=[['server','Servers online',`${on} <small>/ ${S.nodes.length}</small>`],['tunnels','Healthy tunnels',`${ok} <small>/ ${visible.length}</small>`],
@@ -360,13 +423,116 @@ function renderTesting(){
      ${rc.backup&&!rc.backup_builtin?`<button class="g" data-use="${esc(rc.backup)}">Create backup tunnel (${esc(rc.backup)})</button>`:""}</div>`}
   lastResult=resultKey;
 }
-function fillForm(){opts("fIran");opts("fKharej");if(S.nodes[1])$("fKharej").value=S.nodes[1].id;
-  const g={};S.methods.forEach(m=>(g[m.family]=g[m.family]||[]).push(m));
-  $("fMethod").innerHTML=Object.entries(g).map(([f,ms])=>`<optgroup label="${esc(f)}">${ms.map(m=>`<option value="${esc(m.name)}" title="${esc(m.summary||m.title)}">${esc(m.name)} — ${esc(m.title)}</option>`).join("")}</optgroup>`).join("");
-  if(S.methods.some(m=>m.name==="gre"))$("fMethod").value="gre";fillBackup("")}
-function fillBackup(sel){const m=M($("fMethod").value);$("fBackup").innerHTML='<option value="">none</option>'+(m.backups||[]).map(b=>`<option>${esc(b)}</option>`).join("");
-  $("fBackup").disabled=!(m.backups||[]).length;$("fBackup").value=sel||"";$("fHint").textContent=m.summary||""}
-$("fMethod").onchange=()=>fillBackup("");
+const goals={all:'All',ports:'Port forwarding',ip:'IP tunnels',ethernet:'Ethernet',gaming:'Gaming',addons:'Add-ons'};
+function methodKind(m){
+  if(m.groupable)return 'ports'; // Includes game-kcp, unlike the other Gaming methods.
+  if(m.family==='Add-on')return 'addons';
+  if(m.family==='L2-Direct')return 'ethernet';
+  if(['L3-Direct','UDP-Crypt','Stealth','Gaming'].includes(m.family))return 'ip';
+  return 'other';
+}
+const selectedMethod=()=>document.querySelector('#fMethod input:checked')?.value||'';
+function filterMethods(){
+  const goal=$('methodGoal').querySelector('[aria-pressed=true]').dataset.goal;
+  const q=$('methodSearch').value.trim().toLowerCase();let count=0;
+  for(const row of $('fMethod').children){
+    const m=M(row.firstElementChild.value),kind=methodKind(m);
+    const match=(goal==='all'||goal===kind||goal==='gaming'&&m.family==='Gaming')&&
+      (!$('methodEncrypted').checked||m.encrypted)&&
+      [m.name,m.title,m.summary,m.family,goals[kind]].some(v=>v?.toLowerCase().includes(q));
+    row.classList.toggle('hide',!match);if(match)count++;
+  }
+  const help={ports:'Built-in forwards for services and groups',ip:'Route IP packets between servers',ethernet:'Link Ethernet networks',gaming:'Gaming transports, including port forwards',addons:'Third-party port forwarding tools'};
+  $('methodCount').textContent=count?`${count} method${count===1?'':'s'}${help[goal]?' · '+help[goal]:''}`:'No matching methods';
+  $('formErr').textContent='';$('fMethod').scrollTop=0;
+}
+function setGoal(goal){
+  for(const b of $('methodGoal').children)b.setAttribute('aria-pressed',String(b.dataset.goal===goal));
+  filterMethods();
+}
+function resetMethods(){$('methodSearch').value='';$('methodEncrypted').checked=false;setGoal('all')}
+$('methodGoal').innerHTML=Object.entries(goals).map(([k,label])=>`<button class="g s" data-goal="${k}">${label}</button>`).join('');
+$('methodGoal').onclick=e=>{if(e.target.dataset.goal)setGoal(e.target.dataset.goal)};
+$('methodSearch').oninput=$('methodEncrypted').onchange=filterMethods;
+$('resetMethods').onclick=resetMethods;
+// A hub upgrade can change the catalog while a draft is open. Leave steady polls alone.
+let catalogKey='';
+function syncMethods(){
+  const key=JSON.stringify(S.methods);if(catalogKey===key)return;
+  const current=formSpec(),focus=$('fMethod').contains(document.activeElement);
+  fillMethods(key);chooseMethod(current.method,current.backup_method,true);
+  if(focus)($('fMethod').querySelector(':checked')||$('methodSearch')).focus();
+}
+function fillMethods(key=JSON.stringify(S.methods)){
+  catalogKey=key;
+  $('fMethod').innerHTML=[...S.methods].sort((a,b)=>a.name.localeCompare(b.name)).map(m=>
+    `<label class="methodOption"><input type="radio" name="method" value="${esc(m.name)}"><span>
+      <span class="row"><b>${esc(m.name)}</b><span class="kind">${esc(goals[methodKind(m)]||m.family)}</span>${lock(m.name)}</span>
+      ${esc(m.title)}</span></label>`).join('');
+}
+function fillBackup(sel){
+  const m=M(selectedMethod()),backups=m.backups||[];
+  const groups=new Map();
+  for(const name of backups){
+    const kind=methodKind(M(name));
+    if(!groups.has(kind))groups.set(kind,[]);
+    groups.get(kind).push(name);
+  }
+  $('fBackup').innerHTML='<option value="">None</option>'+[...groups].map(([kind,names])=>
+    `<optgroup label="${goals[kind]||'Other'}">${names.sort().map(b=>`<option>${esc(b)}</option>`).join('')}</optgroup>`).join('');
+  $('fBackup').disabled=!backups.length;
+  $('fBackup').value=backups.includes(sel)?sel:'';
+  $('fHint').innerHTML=m.name?`<b>Selected: ${esc(m.name)}</b> · ${esc(m.family)} · ${esc(m.summary||m.title)}`:'Choose a method above. Only compatible automatic backups will be offered.';
+}
+function chooseMethod(name,backup,keepFilters=false){
+  if(keepFilters)filterMethods();else resetMethods();
+  for(const input of $('fMethod').querySelectorAll('input'))input.checked=input.value===name;
+  fillBackup(backup);
+  revealMethod();
+}
+function revealMethod(){
+  const list=$('fMethod'),row=list.querySelector(':checked')?.parentElement;
+  if(row&&row.offsetHeight)list.scrollTop=row.offsetTop;
+}
+window.addEventListener('resize',()=>{if(tab==='tunnels')revealMethod()});
+$('fMethod').onchange=()=>fillBackup('');
+function formSpec(){
+  return {name:$('fName').value.trim(),iran:$('fIran').value,kharej:$('fKharej').value,method:selectedMethod(),
+    backup_method:$('fBackup').value,ports:$('fPorts').value.split(/[\s,]+/).filter(Boolean),profile:$('fProfile').value};
+}
+function reviewForm(){
+  const s=formSpec();
+  $('methodReview').innerHTML=`<b>${esc(s.name||'New tunnel')} · ${esc(nodeName(s.iran))} → ${esc(nodeName(s.kharej))}</b><br>`+
+    [s.method||'Choose a method',s.backup_method?'Backup: '+s.backup_method:'No backup',s.ports.join(', ')||'No ports',s.profile].map(esc).join(' · ');
+}
+function routeAdvice(){
+  const {iran,kharej}=formSpec();
+  if(!iran||!kharej||iran===kharej)return {text:'Choose two different servers.'};
+  if(![iran,kharej].every(id=>S.nodes.some(n=>n.id===id)))return {text:'A server was removed. Reopen this form.'};
+  const trial=S.last_trials?.[`${iran}|${kharej}`],rc=trial?.recommend;
+  if(!trial?.running&&Date.parse(trial?.finished)>0&&trial.iran===iran&&trial.kharej===kharej&&rc&&S.methods.some(m=>m.name===rc.primary)){
+    const backup=rc.backup_builtin&&M(rc.primary).backups?.includes(rc.backup)?rc.backup:'';
+    return {text:`Last test: ${rc.primary}${backup?' + backup '+backup:''}`,method:rc.primary,backup};
+  }
+  return {text:'No recommendation for this route yet.',compare:true};
+}
+function refreshRoute(){
+  const rec=routeAdvice();
+  $('recText').textContent=rec.text;
+  $('applyRec').classList.toggle('hide',!rec.method);
+  $('comparePair').classList.toggle('hide',!rec.compare||!!fEdit);
+  reviewForm();
+}
+$('applyRec').onclick=()=>{
+  const rec=routeAdvice();
+  if(!rec.method||rec.text!==$('recText').textContent)return refreshRoute();
+  chooseMethod(rec.method,rec.backup);$('formErr').textContent='';reviewForm();
+};
+$('comparePair').onclick=()=>{
+  const s=formSpec();setTab('testing');$('tIran').value=s.iran;$('tKharej').value=s.kharej;renderTesting();
+};
+$('form').oninput=()=>{$('formErr').textContent='';reviewForm()};
+$('form').onchange=refreshRoute;
 $("loginBtn").onclick=async()=>{$("loginErr").textContent="";try{const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username:$("user").value.trim(),password:$("pw").value})});
   const j=await r.json();if(!r.ok)throw new Error(j.error);csrf=j.csrf;$("pw").value="";load()}catch(e){$("loginErr").textContent=e.message}};
 $("pw").onkeydown=e=>{if(e.key==="Enter")$("loginBtn").click()};
@@ -383,13 +549,23 @@ $("addSrv").onclick=async()=>{try{const j=await api("POST","/api/join");
 $("copyJoin").onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($("joinCmd").textContent);
 $("closeJoin").onclick=()=>{$("joinBox").classList.add("hide");$("joinCmd").textContent=""};
 let fEdit="";
-function openForm(p){fEdit=p?p.id:"";fillForm();$("formErr").textContent="";
-  $("fTitle").textContent=p?`Edit tunnel “${p.name}”`:"New tunnel";$("create").textContent=p?"Save & rebuild":"Create, deploy & test";$("fEditNote").classList.toggle("hide",!p);
-  if(p){$("fName").value=p.name;$("fIran").value=p.iran;$("fKharej").value=p.kharej;$("fMethod").value=p.method;fillBackup(p.backup_method||"");
-    $("fPorts").value=(p.ports||[]).join(", ");$("fProfile").value=p.profile||"auto"}else{$("fName").value="";$("fPorts").value="";$("fProfile").value="auto"}
-  $("form").classList.remove("hide");$("form").scrollIntoView({block:"nearest"});$("fName").focus()}
-$("newT").onclick=()=>openForm(null);
-$("cancel").onclick=()=>{$("form").classList.add("hide");fEdit=""};
+function openForm(p,preset){
+  fEdit=p?.id||'';const spec=p||preset||{};
+  $('formErr').textContent='';$('newT').classList.add('hide');$('quick').textContent=p?'Resume edit':'Resume setup';
+  $('fTitle').textContent=p?`Edit tunnel “${p.name}”`:'New tunnel';
+  $('create').textContent=p?'Save & rebuild':'Create, deploy & test';$('fEditNote').classList.toggle('hide',!p);
+  opts('fIran');opts('fKharej');
+  $('fIran').value=spec.iran||S.nodes[0]?.id||'';$('fKharej').value=spec.kharej||S.nodes[1]?.id||'';
+  $('fName').value=spec.name||'';$('fPorts').value=(spec.ports||[]).join(', ');$('fProfile').value=spec.profile||'auto';
+  $('form').classList.remove('hide');fillMethods();chooseMethod(spec.method,spec.backup_method);refreshRoute();
+  $('fName').focus();
+}
+function closeForm(){
+  $('form').classList.add('hide');$('newT').classList.remove('hide');$('fTitle').textContent='Tunnels';
+  $('fMethod').replaceChildren();catalogKey='';$('quick').textContent='+ New tunnel';fEdit='';
+}
+$('newT').onclick=()=>openForm(null);
+$('cancel').onclick=()=>{closeForm();$('newT').focus()};
 $("newG").onclick=()=>openGroupForm(null);
 $("gCancel").onclick=()=>$("gForm").classList.add("hide");
 $("gIran").onchange=()=>fillGroupMembers([]);
@@ -402,17 +578,43 @@ $("tIran").onchange=$("tKharej").onchange=()=>renderTesting();
 $("tStart").onclick=async()=>{$("tErr").textContent="";const port=$("tPort").value.trim();
   try{await api("POST","/api/trial",{iran:$("tIran").value,kharej:$("tKharej").value,scope:$("tScope").value,ports:port?[port]:[]});load()}catch(e){$("tErr").textContent=e.message}};
 $("tStop").onclick=async()=>{await api("POST","/api/trial/stop").catch(e=>alert(e.message));load()};
-$("create").onclick=async()=>{$("formErr").textContent="";const ports=$("fPorts").value.split(/[\s,]+/).filter(Boolean);
-  const body={name:$("fName").value,iran:$("fIran").value,kharej:$("fKharej").value,method:$("fMethod").value,backup_method:$("fBackup").value,ports,profile:$("fProfile").value};
-  if(body.iran===body.kharej){$("formErr").textContent="Choose two different servers.";return}
-  try{if(fEdit){const old=S.pairs.find(p=>p.id===fEdit);if(old&&!confirm(`Rebuild “${old.name}” with the new settings? Traffic stops for a few seconds.`))return;
+function validateForm(s){
+  if(!s.iran||!s.kharej||s.iran===s.kharej)return 'Choose two different servers.';
+  if(![s.iran,s.kharej].every(id=>S.nodes.some(n=>n.id===id)))return 'A server was removed. Reopen this form.';
+  if(!/^[a-z0-9][a-z0-9-]{0,9}$/i.test(s.name))return 'Use 1–10 letters, numbers or hyphens. Start with a letter or number.';
+  const method=S.methods.find(m=>m.name===s.method);
+  if(!method)return 'Choose a tunnel method.';
+  if($('fMethod').querySelector('.hide :checked'))return 'The selected method is filtered out. Choose a match or clear filters.';
+  if(s.backup_method&&!method.backups?.includes(s.backup_method))return 'Choose a compatible backup.';
+  if(method.family==='Add-on'&&!s.ports.length)return 'Add a port to forward with this add-on.';
+  const seen=new Set();
+  for(const entry of s.ports){
+    const ports=entry.split('=');
+    if(ports.length>2||ports.some(p=>!/^\d+$/.test(p)||+p<1||+p>65535))return 'Use ports 1–65535, for example 443 or 2053=8443.';
+    if(seen.has(+ports[0]))return `Iran port ${ports[0]} is listed twice.`;
+    seen.add(+ports[0]);
+  }
+  return '';
+}
+$('create').onclick=async()=>{$('formErr').textContent='';const body=formSpec();
+  const error=validateForm(body);if(error){$('formErr').textContent=error;return}
+  if(fEdit){const old=S.pairs.find(p=>p.id===fEdit);
+    if(!old){$('formErr').textContent='This tunnel no longer exists.';return}
+    if(!confirm(`Rebuild “${old.name}” with the new settings? Traffic stops for a few seconds.`))return}
+  $('form').disabled=true;
+  try{if(fEdit){
       await api("PUT",`/api/pairs/${fEdit}`,body);toast(`<b>${esc(body.name)}</b>: rebuilding with the new settings…`)}
     else await api("POST","/api/pairs",body);
-  $("form").classList.add("hide");fEdit="";load()}catch(e){$("formErr").textContent=e.message}};
+    closeForm();load()
+  }catch(e){$('formErr').textContent=e.message}finally{$('form').disabled=false}};
 document.addEventListener("click",async e=>{const b=e.target.closest("button");if(!b)return;
-  try{if(b.dataset.use){const t=currentTrial();setTab("tunnels");openForm(null);
-      if(t){$("fIran").value=t.iran;$("fKharej").value=t.kharej}$("fMethod").value=b.dataset.use;fillBackup(b.dataset.usebackup||"");$("fName").focus();return}
-  if(b.dataset.edit){openForm(S.pairs.find(p=>p.id===b.dataset.edit));return}
+  if($('form').disabled&&(b.dataset.use||b.dataset.edit))return;
+  try{if(b.dataset.use){const t=currentTrial();if(!t||t.running)return;
+      const draft=formSpec(),resume=!$('form').classList.contains('hide')&&!fEdit&&draft.iran===t.iran&&draft.kharej===t.kharej;
+      if(!resume&&!$('form').classList.contains('hide')&&!confirm('Replace your open tunnel form with this result?'))return;
+      setTab('tunnels');openForm(null,{...(resume?draft:{}),iran:t.iran,kharej:t.kharej,method:b.dataset.use,backup_method:b.dataset.usebackup});return}
+  if(b.dataset.edit){const p=S.pairs.find(p=>p.id===b.dataset.edit);
+    if(p&&($('form').classList.contains('hide')||confirm('Discard the open form and edit this tunnel?')))openForm(p);return}
   if(b.dataset.goto){setTab(b.dataset.goto);b.closest(".toast")&&b.closest(".toast").remove();return}
   if(b.dataset.act){if(b.dataset.act==="test"){watchTests.add(b.dataset.id);b.disabled=true;b.textContent="Testing…"}
     await api("POST",`/api/pairs/${b.dataset.id}/${b.dataset.act}`);setTimeout(load,400)}
@@ -455,8 +657,13 @@ function chart(cv,t,series,o){
   const mut=cssv("--mut"),bd=cssv("--bd");g.font="11px system-ui,sans-serif";
   if(!sp){g.strokeStyle=bd;g.fillStyle=mut;g.lineWidth=1;g.textAlign="right";g.textBaseline="middle";
     for(let i=0;i<=4;i++){const v=ym*i/4,yy=Math.round(Y(v))+.5;g.beginPath();g.moveTo(pl,yy);g.lineTo(w-pr,yy);g.stroke();g.fillText((o.fmt||String)(v),pl-6,yy)}
-    g.textAlign="center";g.textBaseline="top";for(let i=0;i<=4;i++){const tt=t0+(t1-t0)*i/4,d=new Date(tt);
-      g.fillText(d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),Math.min(Math.max(X(tt),pl+16),w-pr-16),h-pb+5)}}
+    g.textAlign="center";g.textBaseline="top";
+    // Keep the latest time visible, skipping ticks that collide in this locale.
+    let edge=w-pr;
+    for(let i=4;i>=0;i--){const tt=t0+(t1-t0)*i/4;
+      const label=new Date(tt).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}),half=g.measureText(label).width/2;
+      const x=Math.min(X(tt),w-pr-half);
+      if(x+half<=edge+.01&&x>=half){g.fillText(label,x,h-pb+5);edge=x-half-8}}}
   // A gap wider than three sample steps (or 90 s) breaks the line.
   const steps=[];for(let i=1;i<t.length;i++)steps.push(t[i]-t[i-1]);steps.sort((a,b)=>a-b);const gap=Math.max(3*(steps[steps.length>>1]||5000),9e4);
   series.forEach(s=>{if(s.hidden)return;const c=s.color;let seg=[];const segs=[];
