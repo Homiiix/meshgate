@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.2]
+
+### Hub dashboard
+
+- Restored the MeshGate "M" logo in the hub header and sign-in screen.
+- Removed the third-party Telegram link from the hub footer; the footer now only links to the MeshGate GitHub repository.
+
 ## [2.7.1]
 
 ### Hub dashboard
