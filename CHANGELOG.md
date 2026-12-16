@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.6.0]
+
+### Performance
+
+- Faster, more parallel tunnels. The engine profiles now raise their connection, session and window counts: HYPER runs 16 mux sessions and 48 pooled connections (was 8 and 32), 32 MiB KCP socket buffers and 3 ms KCP ticks; TURBO moves to HYPER's previous session and KCP counts (8 sessions, 16 MiB buffers) and also enables busy polling; ECO runs 4 mux sessions instead of 2 and doubles its KCP windows, UDP flow queues and socket buffer (8 MiB). Engine workers scale to 32 on HYPER and 16 on TURBO on larger hosts, and multi-stream carriers open 6 / 10 / 16 parallel TCP streams (was 4 / 8 / 16).
+- Muxed port forwards (`tcpmux`, `wsmux`, `wssmux`, `pck`, `udpmux` and the zero-interface stealth/gaming transports) write each smux frame's header and payload in one vectored write, and a 64 KiB pipe read becomes one whole frame instead of a full frame plus a 1-byte tail frame.
+- Multi-stream stealth carriers (`stealth-tcp`, `stealth-ws` and the TURBO/HYPER TCP carrier) coalesce up to 64 KiB of TLS-shaped records into one socket write, buffer their reads and reuse their plaintext buffer, and seal packets straight into the send buffer.
+- Carrier packet queues keep 16 KiB per queued packet instead of 64 KiB and have a bounded depth (256/512/1024 by profile), keeping bursts in cache, queue memory small and queueing delay short.
+- TURBO now enables Linux busy polling (`SO_BUSY_POLL`) like HYPER, for lower wake-up latency on both TCP carriers and UDP-Crypt sockets.
+
+### Testing
+
+- "Find best method" runs engine-carried methods at the HYPER profile: every method is measured at full engine speed, and the speed test can no longer be cut short when its tunnel's AUTO profile switches tiers in the middle of the measurement (a `stealth-ws` trial that showed "not measured" was caused by that restart). Kernel methods keep AUTO, so their direct carrier is not switched on by the trial.
+
 ## [2.5.0]
 
 ### Hub dashboard
