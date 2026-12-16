@@ -20,9 +20,11 @@ type client struct {
 
 func (r *rig) client() *client {
 	jar, _ := cookiejar.New(nil)
-	hc := r.srv.Client()
+	// srv.Client() is one shared client: copy it so each test client has its
+	// own cookies (and parallel callers do not race on the jar).
+	hc := *r.srv.Client()
 	hc.Jar = jar
-	return &client{t: r.t, base: r.srv.URL, hc: hc}
+	return &client{t: r.t, base: r.srv.URL, hc: &hc}
 }
 
 func (c *client) do(method, path string, body any, hdr map[string]string) (int, map[string]any) {
