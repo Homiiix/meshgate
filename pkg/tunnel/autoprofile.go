@@ -107,11 +107,16 @@ func ApplyAutoProfile(storeDir string, tc catalog.TunnelConfig, tier string) err
 		_, _ = Run("ip", "link", "set", "dev", Dev(tc.Name), "txqueuelen", txq)
 		return nil
 	}
-	// Userspace / carrier tunnel: rewrite .env with the resolved runtime tier and restart.
+	// Userspace / carrier tunnel: rewrite .env with the resolved runtime tier and apply it.
 	if err := WriteEnv(storeDir, eff); err != nil {
 		return err
 	}
 	if strings.HasPrefix(Unit(tc), "meshgate-engine@") {
+		if catalog.IsL4(eff.Method) || (eff.NoInterface && m.SupportsNoInterface()) {
+			// Layer-4 engine tunnels re-read the env on SIGHUP and resize their
+			// carrier workers live, so active connections survive a tier switch.
+			return systemctl("kill", "-s", "HUP", Unit(tc))
+		}
 		return systemctl("restart", Unit(tc))
 	}
 	return Apply(tc)

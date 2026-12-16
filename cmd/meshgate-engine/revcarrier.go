@@ -104,6 +104,10 @@ var revPktPool = sync.Pool{New: func() any { b := make([]byte, revPacketMax); re
 const (
 	revSecureWSBufferSize = 17 << 10
 	revSecureWSProtocol   = "tun-stealth-ws-v1"
+	// stealthWSUserAgent is sent on the plain WebSocket upgrade. Networks with
+	// WebSocket filtering blackhole upgrades that carry Go's default client
+	// agent after a few hundred KB, so present the same agent as a browser.
+	stealthWSUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 )
 
 func runReverseCarrier(cfg config) error {
@@ -700,7 +704,7 @@ func (r *revCarrier) dialStream(target string) (net.Conn, error) {
 			},
 		}
 		u := "ws://" + net.JoinHostPort(host, strconv.Itoa(r.cfg.port)) + r.wsPath()
-		var headers http.Header
+		headers := http.Header{"User-Agent": {stealthWSUserAgent}}
 		if r.cfg.streamTLS {
 			headers = http.Header{"User-Agent": {""}}
 		}

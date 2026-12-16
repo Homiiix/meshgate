@@ -397,3 +397,44 @@ func (c *corruptHandshakeWrite) Write(p []byte) (int, error) {
 	}
 	return c.Conn.Write(p)
 }
+
+func TestStealthWebSocketDialSendsBrowserUserAgent(t *testing.T) {
+	const secret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	agents := make(chan string, 1)
+	upgrader := websocket.Upgrader{}
+	server := http.Server{Handler: http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
+		agents <- req.Header.Get("User-Agent")
+		conn, err := upgrader.Upgrade(rw, req, nil)
+		if err != nil {
+			return
+		}
+		_ = conn.Close()
+	})}
+	t.Cleanup(func() { _ = server.Close() })
+	go func() { _ = server.Serve(ln) }()
+
+	dialer, err := newRevCarrier(config{kind: "stealth-ws", role: "iran", secret: secret, remoteIP: "127.0.0.1",
+		port: ln.Addr().(*net.TCPAddr).Port, profile: "eco"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(dialer.shutdown)
+	conn, err := dialer.dialStream(ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	select {
+	case ua := <-agents:
+		if ua != stealthWSUserAgent || strings.Contains(ua, "Go-http-client") {
+			t.Fatalf("stealth-ws upgrade User-Agent = %q, want the browser agent", ua)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no WebSocket upgrade request seen")
+	}
+}

@@ -26,6 +26,10 @@ type client struct {
 	limDown *rateLimiter
 	limUp   *rateLimiter
 
+	// Profile switches move the live worker counts: a tier change from the
+	// engine's reload handler grows the pool at once and retires surplus
+	// workers as their connections end, without a restart.
+	muxWorkers atomic.Int32
 	logMu    sync.Mutex
 	lastErr  time.Time
 	pending  admission
@@ -47,17 +51,45 @@ func (c *client) run(ctx context.Context) error {
 		c.cfg.OnReady()
 	}
 	if Mux(c.cfg.Transport) {
-		n := c.cfg.Conns
-		c.cfg.Logf("%s to %s:%d, %d connection(s)", c.cfg.Transport, c.cfg.RemoteIP, c.cfg.Port, n)
-		var wg sync.WaitGroup
-		for i := 0; i < n; i++ {
-			wg.Add(1)
-			go func() { defer wg.Done(); c.muxWorker(ctx) }()
-		}
-		wg.Wait()
+		c.cfg.Logf("%s [%s] to %s:%d, %d connection(s)", c.cfg.Transport, c.cfg.currentProfile(), c.cfg.RemoteIP, c.cfg.Port, c.cfg.targetConns())
+		c.superviseMux(ctx)
 		return nil
 	}
 	return c.runPool(ctx)
+}
+
+// superviseMux keeps targetConns() multiplexed carrier workers running. A
+// live profile change spawns the missing workers immediately; surplus workers
+// return once their session has no open streams.
+func (c *client) superviseMux(ctx context.Context) {
+	var wg sync.WaitGroup
+	spawn := func(n int) {
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			c.muxWorkers.Add(1)
+			go func() {
+				defer wg.Done()
+				defer c.muxWorkers.Add(-1)
+				c.muxWorker(ctx)
+			}()
+		}
+	}
+	spawn(c.cfg.targetConns())
+	tk := time.NewTicker(500 * time.Millisecond)
+	defer tk.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return
+		case <-tk.C:
+			want := c.cfg.targetConns()
+			if cur := int(c.muxWorkers.Load()); cur < want {
+				c.cfg.Logf("%s [%s] scaling to %d connection(s)", c.cfg.Transport, c.cfg.currentProfile(), want)
+				spawn(want - cur)
+			}
+		}
+	}
 }
 
 // A passive peer publishes its probe socket only once the tunnel port is bound.
@@ -75,9 +107,8 @@ func (c *client) startProbe(ctx context.Context) func() {
 // cfg.Pool steady idle workers and spawns temporary burst workers up to
 // maxInFlightDials only when active traffic drains the idle pool.
 func (c *client) runPool(ctx context.Context) error {
-	base := c.cfg.Pool
-	maxBurst := max(c.cfg.tuning().maxBurst, base)
-	c.cfg.Logf("%s [%s] to %s:%d, %d connection(s)", c.cfg.Transport, c.cfg.Profile, c.cfg.RemoteIP, c.cfg.Port, base)
+	base := c.cfg.targetPool()
+	c.cfg.Logf("%s [%s] to %s:%d, %d connection(s)", c.cfg.Transport, c.cfg.currentProfile(), c.cfg.RemoteIP, c.cfg.Port, base)
 	var wg sync.WaitGroup
 	spawn := func(n int, burst bool) {
 		for i := 0; i < n; i++ {
@@ -92,7 +123,6 @@ func (c *client) runPool(ctx context.Context) error {
 		}
 	}
 	spawn(base, false)
-	lowWater := int64(max(2, base/2))
 	tk := time.NewTicker(500 * time.Millisecond)
 	defer tk.Stop()
 	for {
@@ -101,6 +131,15 @@ func (c *client) runPool(ctx context.Context) error {
 			wg.Wait()
 			return nil
 		case <-tk.C:
+			// A live profile change moves the steady pool size; extra
+			// workers retire, missing ones are dialed.
+			base = c.cfg.targetPool()
+			if cur := int(c.workers.Load()); cur < base {
+				c.cfg.Logf("%s [%s] scaling to %d connection(s)", c.cfg.Transport, c.cfg.currentProfile(), base)
+				spawn(base-cur, false)
+			}
+			maxBurst := max(c.cfg.tuning().maxBurst, base)
+			lowWater := int64(max(2, base/2))
 			cur := int(c.workers.Load())
 			if c.busy.Load() > 0 && c.idle.Load() < lowWater && cur < maxBurst {
 				add := min(max(4, base/2), maxBurst-cur)
@@ -353,8 +392,11 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 	c.workers.Add(1)
 	defer c.workers.Add(-1)
 	for ctx.Err() == nil {
-		if burst && c.idle.Load() >= int64(c.cfg.Pool) {
+		if burst && c.idle.Load() >= int64(c.cfg.targetPool()) {
 			return
+		}
+		if !burst && c.workers.Load() > int32(c.cfg.targetPool()) {
+			return // surplus worker after a tier downgrade
 		}
 		conn, auth, ok := c.connect(ctx)
 		if !ok {
@@ -368,6 +410,10 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 		stop := context.AfterFunc(ctx, func() { conn.Close() })
 		handed := false
 		for {
+			if !burst && c.workers.Load() > int32(c.cfg.targetPool()) {
+				conn.Close() // release a surplus idle connection
+				break
+			}
 			_ = conn.SetReadDeadline(time.Now().Add(idleRead))
 			target, err := readHeaderAuth(conn, auth)
 			if err != nil {
@@ -398,7 +444,7 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 				return
 			}
 		}
-		if burst && c.idle.Load() >= int64(c.cfg.Pool) {
+		if burst && c.idle.Load() >= int64(c.cfg.targetPool()) {
 			return
 		}
 	}
@@ -406,11 +452,14 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 
 func (c *client) muxWorker(ctx context.Context) {
 	for ctx.Err() == nil {
+		if c.muxWorkers.Load() > int32(c.cfg.targetConns()) {
+			return // surplus worker after a tier downgrade
+		}
 		conn, auth, ok := c.connect(ctx)
 		if !ok {
 			continue
 		}
-		sess, err := newCarrierMux(conn, true, c.cfg.Profile)
+		sess, err := newCarrierMux(conn, true, c.cfg.currentProfile())
 		if err != nil {
 			conn.Close()
 			c.fail(ctx, "session", err)
@@ -418,6 +467,32 @@ func (c *client) muxWorker(ctx context.Context) {
 		}
 		c.st.Links.Add(1)
 		stop := context.AfterFunc(ctx, func() { sess.Close() })
+		retire := make(chan struct{})
+		go func() {
+			// Retire a surplus session once its last stream has finished:
+			// a tier downgrade shrinks the carrier without cutting a stream.
+			counter, ok := sess.(interface{ NumStreams() int })
+			if !ok {
+				return
+			}
+			tk := time.NewTicker(time.Second)
+			defer tk.Stop()
+			for {
+				select {
+				case <-retire:
+					return
+				case <-sess.CloseChan():
+					return
+				case <-ctx.Done():
+					return
+				case <-tk.C:
+					if c.muxWorkers.Load() > int32(c.cfg.targetConns()) && counter.NumStreams() == 0 {
+						sess.Close()
+						return
+					}
+				}
+			}
+		}()
 		for {
 			stream, err := sess.AcceptStream()
 			if err != nil {
@@ -435,6 +510,7 @@ func (c *client) muxWorker(ctx context.Context) {
 			}()
 		}
 		stop()
+		close(retire)
 		sess.Close()
 		c.st.Links.Add(-1)
 		select {

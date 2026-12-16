@@ -27,6 +27,7 @@ type config struct {
 	name                   string
 	localIP, remoteIP      string
 	path                   hostip.Path
+	cfgPath                string // env file, re-read on SIGHUP to switch tier live
 	port                   int
 	secret                 string
 	tunnelID               uint16
@@ -198,6 +199,7 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 		forwards:    env["FORWARDS"],
 		forwardHost: env["FORWARD_HOST"],
 		sni:         env["SNI"],
+		cfgPath:     path,
 	}
 	if cfg.dev == "" || (cfg.remoteIP == "" && !cfg.isPassive()) || (cfg.role != "iran" && cfg.role != "kharej") {
 		return config{}, fmt.Errorf("%s: DEV, REMOTE_IP and ROLE are required", path)

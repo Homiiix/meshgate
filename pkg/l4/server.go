@@ -155,9 +155,12 @@ type server struct {
 	next     int
 	ready    chan struct{}
 	runID    [runIDLen]byte
-	busy     atomic.Int64
-	pinging  atomic.Int64
-	pingGen  atomic.Uint64
+	busy    atomic.Int64
+	pinging atomic.Int64
+	pingGen atomic.Uint64
+	// directWorkers counts the live Direct-mode carrier workers so a profile
+	// change can grow them and let surplus workers retire.
+	directWorkers atomic.Int32
 
 	directMu sync.Mutex
 	inFlight int
@@ -191,7 +194,7 @@ func (s *server) triggerRefill() {
 func (s *server) claimDirectSlot() bool {
 	s.directMu.Lock()
 	defer s.directMu.Unlock()
-	if s.pool.len()+int(s.pinging.Load())+s.inFlight >= s.cfg.Pool {
+	if s.pool.len()+int(s.pinging.Load())+s.inFlight >= s.cfg.targetPool() {
 		return false
 	}
 	s.inFlight++
@@ -392,100 +395,164 @@ func (s *server) startForwardPort(ctx context.Context, f Forward, addCloser func
 func (s *server) dialDirect(ctx context.Context) error {
 	var runID [runIDLen]byte
 	_, _ = rand.Read(runID[:])
-	n := s.cfg.Pool
+	target := s.cfg.targetPool()
 	if Mux(s.cfg.Transport) {
-		n = s.cfg.Conns
+		target = s.cfg.targetConns()
 	}
-	s.cfg.Logf("%s direct to %s:%d, %d connection(s), forwarding %d port(s)", s.cfg.Transport, s.cfg.RemoteIP, s.cfg.Port, n, len(s.cfg.Forwards))
+	s.cfg.Logf("%s direct to %s:%d, %d connection(s), forwarding %d port(s)", s.cfg.Transport, s.cfg.RemoteIP, s.cfg.Port, target, len(s.cfg.Forwards))
 	var wg sync.WaitGroup
 	dialOnce := func() (net.Conn, *sessionAuth, error) {
 		return dialAndHandshake(ctx, s.cfg, s.guard, runID)
 	}
-	for i := 0; i < n; i++ {
-		wg.Add(1)
+	spawn := func(n int) {
+		for i := 0; i < n; i++ {
+			wg.Add(1)
+			s.directWorkers.Add(1)
+			go func() {
+				defer wg.Done()
+				defer s.directWorkers.Add(-1)
+				s.directWorker(ctx, dialOnce, runID)
+			}()
+		}
+	}
+	spawn(target)
+	tk := time.NewTicker(500 * time.Millisecond)
+	defer tk.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			wg.Wait()
+			return nil
+		case <-tk.C:
+			// A live profile change moves the worker target; surplus workers
+			// return on their next iteration and missing ones are spawned.
+			want := s.cfg.targetPool()
+			if Mux(s.cfg.Transport) {
+				want = s.cfg.targetConns()
+			}
+			if cur := int(s.directWorkers.Load()); cur < want {
+				s.cfg.Logf("%s [%s] scaling to %d connection(s)", s.cfg.Transport, s.cfg.currentProfile(), want)
+				spawn(want - cur)
+			}
+		}
+	}
+}
+
+func (s *server) directTarget() int {
+	if Mux(s.cfg.Transport) {
+		return s.cfg.targetConns()
+	}
+	return s.cfg.targetPool()
+}
+
+// directWorker keeps one Direct-mode carrier slot filled until ctx ends or a
+// tier downgrade leaves more workers than the current profile wants.
+func (s *server) directWorker(ctx context.Context, dialOnce func() (net.Conn, *sessionAuth, error), runID [runIDLen]byte) {
+	for ctx.Err() == nil {
+		if s.directWorkers.Load() > int32(s.directTarget()) {
+			return // surplus worker after a tier downgrade
+		}
+		if !Mux(s.cfg.Transport) {
+			if !s.claimDirectSlot() {
+				select {
+				case <-ctx.Done():
+					return
+				case <-s.refill:
+				case <-time.After(2 * time.Second):
+				}
+				continue
+			}
+			// Cascade wakeup so parallel refill workers dial concurrently when multiple slots are free.
+			s.triggerRefill()
+			c, auth, err := dialOnce()
+			if err != nil {
+				s.releaseDirectSlot()
+				if !isExpectedPeerClose(err) && ctx.Err() == nil {
+					s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(2 * time.Second):
+				}
+				continue
+			}
+			pushed := s.pool.push(pooledConn{c: c, runID: runID, auth: auth, pingGen: s.pingGen.Load()})
+			s.releaseDirectSlot()
+			if !pushed {
+				_ = c.Close()
+				continue
+			}
+			s.countLinks()
+			s.signal()
+			continue
+		}
+		c, auth, err := dialOnce()
+		if err != nil {
+			if !isExpectedPeerClose(err) && ctx.Err() == nil {
+				s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+			continue
+		}
+		sess, err := newCarrierMux(c, true, s.cfg.currentProfile())
+		if err != nil {
+			c.Close()
+			continue
+		}
+		s.mu.Lock()
+		s.sessions = append(s.sessions, muxSession{sess: sess, runID: runID, auth: auth})
+		s.mu.Unlock()
+		s.st.Links.Add(1)
+		s.signal()
+		retire := make(chan struct{})
 		go func() {
-			defer wg.Done()
-			for ctx.Err() == nil {
-				if !Mux(s.cfg.Transport) {
-					if !s.claimDirectSlot() {
-						select {
-						case <-ctx.Done():
-							return
-						case <-s.refill:
-						case <-time.After(2 * time.Second):
-						}
-						continue
-					}
-					// Cascade wakeup so parallel refill workers dial concurrently when multiple slots are free.
-					s.triggerRefill()
-					c, auth, err := dialOnce()
-					if err != nil {
-						s.releaseDirectSlot()
-						if !isExpectedPeerClose(err) && ctx.Err() == nil {
-							s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
-						}
-						select {
-						case <-ctx.Done():
-							return
-						case <-time.After(2 * time.Second):
-						}
-						continue
-					}
-					pushed := s.pool.push(pooledConn{c: c, runID: runID, auth: auth, pingGen: s.pingGen.Load()})
-					s.releaseDirectSlot()
-					if !pushed {
-						_ = c.Close()
-						continue
-					}
-					s.countLinks()
-					s.signal()
-					continue
-				}
-				c, auth, err := dialOnce()
-				if err != nil {
-					if !isExpectedPeerClose(err) && ctx.Err() == nil {
-						s.logErr("direct connect to %s:%d: %v", s.cfg.RemoteIP, s.cfg.Port, err)
-					}
-					select {
-					case <-ctx.Done():
-						return
-					case <-time.After(2 * time.Second):
-					}
-					continue
-				}
-				sess, err := newCarrierMux(c, true, s.cfg.Profile)
-				if err != nil {
-					c.Close()
-					continue
-				}
-				s.mu.Lock()
-				s.sessions = append(s.sessions, muxSession{sess: sess, runID: runID, auth: auth})
-				s.mu.Unlock()
-				s.st.Links.Add(1)
-				s.signal()
+			counter, ok := sess.(interface{ NumStreams() int })
+			if !ok {
+				return
+			}
+			tk := time.NewTicker(time.Second)
+			defer tk.Stop()
+			for {
 				select {
+				case <-retire:
+					return
 				case <-sess.CloseChan():
+					return
 				case <-ctx.Done():
-					sess.Close()
-				}
-				s.mu.Lock()
-				for i, x := range s.sessions {
-					if x.sess == sess {
-						s.sessions = append(s.sessions[:i], s.sessions[i+1:]...)
-						break
+					return
+				case <-tk.C:
+					if s.directWorkers.Load() > int32(s.directTarget()) && counter.NumStreams() == 0 {
+						sess.Close()
+						return
 					}
-				}
-				s.mu.Unlock()
-				s.st.Links.Add(-1)
-				select {
-				case <-ctx.Done():
-				case <-time.After(time.Second):
 				}
 			}
 		}()
+		select {
+		case <-sess.CloseChan():
+		case <-ctx.Done():
+			sess.Close()
+		}
+		close(retire)
+		s.mu.Lock()
+		for i, x := range s.sessions {
+			if x.sess == sess {
+				s.sessions = append(s.sessions[:i], s.sessions[i+1:]...)
+				break
+			}
+		}
+		s.mu.Unlock()
+		s.st.Links.Add(-1)
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
 	}
-	wg.Wait()
-	return nil
 }
 
 func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
@@ -511,7 +578,7 @@ func (s *server) admit(ctx context.Context, c net.Conn, ip string) {
 		s.signal()
 		return
 	}
-	sess, err := newCarrierMux(c, false, s.cfg.Profile)
+	sess, err := newCarrierMux(c, false, s.cfg.currentProfile())
 	if err != nil {
 		c.Close()
 		return

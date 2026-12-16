@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/catalog"
 	"meshgate/pkg/l4"
 	"meshgate/pkg/tunnel"
 )
@@ -34,6 +35,8 @@ func runL4Context(ctx context.Context, cfg config) error {
 		return err
 	}
 	carrier.OnReady = func() { markReady(cfg) }
+	stopReload := watchProfileReload(ctx, cfg, &carrier)
+	defer stopReload()
 	st := &l4.Stats{}
 	done := make(chan struct{})
 	finished := make(chan struct{})
@@ -43,6 +46,53 @@ func runL4Context(ctx context.Context, cfg config) error {
 	<-finished
 	writeL4Counters(cfg, st, l4Key)
 	return err
+}
+
+// watchProfileReload applies live tier changes: the agent writes the new tier
+// into the tunnel's env file and sends SIGHUP, so an AUTO profile switch takes
+// effect without a restart and active connections stay up.
+func watchProfileReload(ctx context.Context, cfg config, carrier *l4.Config) func() {
+	cell := l4.NewProfileCell(cfg.profile)
+	carrier.LiveProfile = cell
+	if cfg.cfgPath == "" {
+		return func() {}
+	}
+	hup := make(chan os.Signal, 1)
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-stop:
+				return
+			case <-hup:
+				reloadProfile(cfg.cfgPath, cell)
+			}
+		}
+	}()
+	return func() {
+		signal.Stop(hup)
+		close(stop)
+		<-done
+	}
+}
+
+// reloadProfile re-reads the tunnel env file and moves cell to its PROFILE
+// tier when the agent switched it.
+func reloadProfile(cfgPath string, cell *l4.ProfileCell) {
+	nc, err := loadConfig(cfgPath)
+	if err != nil {
+		log.Printf("profile reload: %v", err)
+		return
+	}
+	if old := cell.Get(); nc.profile != old {
+		cell.Set(nc.profile)
+		log.Printf("profile reload: %s -> %s", catalog.ProfileLabel(old), catalog.ProfileLabel(cell.Get()))
+	}
 }
 
 func l4Config(cfg config, dir string) (l4.Config, error) {

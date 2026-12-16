@@ -129,9 +129,44 @@ type Config struct {
 	Padding int
 	// Profile selects the resource/speed tier: "eco", "turbo", or "hyper".
 	// Empty defaults to "eco" (lowest footprint, standard speed).
-	Profile     string
+	Profile string
+	// LiveProfile, when set, is the authoritative tier of a running tunnel:
+	// the engine switches the cell on reload, so an AUTO tunnel changes tier
+	// without a restart and the connection counts follow the new tier.
+	LiveProfile *ProfileCell
 	Pool, Conns int
 	Logf        func(format string, args ...any)
+
+	poolPinned, connsPinned bool
+}
+
+// ProfileCell carries the active profile tier of a running tunnel between the
+// engine's reload handler and the data plane, so a tier switch needs no restart.
+type ProfileCell struct{ v atomic.Pointer[string] }
+
+// NewProfileCell returns a cell holding the normalized tier of profile.
+func NewProfileCell(profile string) *ProfileCell {
+	c := &ProfileCell{}
+	c.Set(profile)
+	return c
+}
+
+// Set stores profile when it names a known tier.
+func (c *ProfileCell) Set(profile string) {
+	if p, ok := catalog.NormalizeProfile(profile); ok {
+		c.v.Store(&p)
+	}
+}
+
+// Get returns the active tier, or "" when the cell holds none.
+func (c *ProfileCell) Get() string {
+	if c == nil {
+		return ""
+	}
+	if p := c.v.Load(); p != nil {
+		return *p
+	}
+	return ""
 }
 
 type profileSpec struct {
@@ -182,7 +217,34 @@ func profileTuning(profile string) profileSpec {
 	}
 }
 
-func (c *Config) tuning() profileSpec { return profileTuning(c.Profile) }
+func (c *Config) currentProfile() string {
+	if p := c.LiveProfile.Get(); p != "" {
+		return p
+	}
+	return c.Profile
+}
+
+func (c *Config) tuning() profileSpec { return profileTuning(c.currentProfile()) }
+
+// targetConns and targetPool are the live worker targets: a profile switch
+// moves them unless the config pinned Pool or Conns explicitly.
+func (c *Config) targetConns() int {
+	if c.connsPinned {
+		return c.Conns
+	}
+	prof := c.tuning()
+	if c.Transport == "pck" || c.Transport == "udpmux" || isDPIUDPTransport(c.Transport) {
+		return prof.pckConns
+	}
+	return prof.conns
+}
+
+func (c *Config) targetPool() int {
+	if c.poolPinned {
+		return c.Pool
+	}
+	return c.tuning().pool
+}
 
 func (c *Config) isDialer() bool {
 	if c.Direct {
@@ -218,10 +280,19 @@ func (c *Config) check() error {
 	} else {
 		c.Profile = catalog.ProfileEco
 	}
+	if c.LiveProfile != nil {
+		if p := c.LiveProfile.Get(); p != "" {
+			c.Profile = p
+		} else {
+			c.LiveProfile.Set(c.Profile)
+		}
+	}
 	prof := c.tuning()
+	c.poolPinned = c.Pool > 0
 	if c.Pool <= 0 {
 		c.Pool = prof.pool
 	}
+	c.connsPinned = c.Conns > 0
 	if c.Conns <= 0 {
 		c.Conns = prof.conns
 		if c.Transport == "pck" || c.Transport == "udpmux" || isDPIUDPTransport(c.Transport) {
