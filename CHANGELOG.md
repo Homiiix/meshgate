@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.5.0]
+
+### Hub dashboard
+
+- The Overview page now shows the hub's version and checks GitHub for the latest release, with a clear "Update available" badge when a newer version exists. Servers running an older version are marked in the server list, and the page says how many servers need an update.
+- Update the hub from the dashboard: the **Update hub** button installs the latest release and restarts the hub without a terminal. The page shows progress, the installer log if it fails, and reconnects by itself after the restart. The hub keeps its login, servers and tunnels.
+- Update every server at once: the **Update all servers** button updates all online servers that run an older version than the hub. Offline and already-current servers are skipped, and one server failing does not stop the others.
+- `meshgate-hub update [-status] [-no-wait]` updates the hub itself from the command line, with the same version check and result log.
+- Servers running a newer MeshGate than the hub are never downgraded.
+
 ## [2.4.1]
 
 ### Hub dashboard
