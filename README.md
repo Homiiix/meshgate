@@ -111,10 +111,12 @@ that is already added updates it.
 Everything the dashboard does also works from the command line on the main
 server (as root). `sudo meshgate-hub menu` asks step by step (also option 6 in
 `sudo meshgate`). For a guided setup, choose **3 · Tunnels → c · Create a tunnel**.
-Pick a goal, type a method name, or enter `best` to use a completed test for
-those two servers in that direction. In the list, `/text` searches, `e` toggles
-encrypted methods, and `0` goes back. At Backup, `?` lists only compatible
-choices. Review the settings before confirming. The commands below work in scripts.
+Menus show descriptions for each choice, and accept a number or a name; `0`
+goes back. Pick a purpose or type a method name, or enter `best` to use a completed
+test for those two servers in that direction. In the method list, `/text`
+searches, `e` toggles encrypted methods, and `?` at the parent prompt lists
+every method. At Backup, `?` lists only compatible choices. Review the settings
+before confirming. The commands below work in scripts.
 
 ```bash
 meshgate-hub methods -goal ports -encrypted       # built-in encrypted port forwards

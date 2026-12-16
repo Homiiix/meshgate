@@ -45,11 +45,17 @@ func ask(prompt, def string) string {
 func pause() { ask(gray("Enter to go back"), "") }
 
 func opt(key, title, desc string) {
-	fmt.Printf("  %s  %-22s %s\n", bold(fmt.Sprintf("%2s", key)), title, gray(desc))
+	fmt.Printf("  %s  %-24s %s\n", bold(fmt.Sprintf("%2s", key)), title, gray(desc))
 }
 
 // pick shows a numbered list and returns the chosen index, or -1.
 func pick(title string, items []string) int {
+	return pickNamed(title, items, nil)
+}
+
+// pickNamed also accepts a name (or unique beginning) when names is supplied.
+// Invalid input asks again instead of silently dropping back to the menu.
+func pickNamed(title string, items, names []string) int {
 	if len(items) == 0 {
 		return -1
 	}
@@ -57,12 +63,59 @@ func pick(title string, items []string) int {
 	for i, it := range items {
 		fmt.Printf("  %s  %s\n", bold(fmt.Sprintf("%2d", i+1)), it)
 	}
-	fmt.Printf("  %s  %s\n", bold(" 0"), "back")
-	n, err := strconv.Atoi(ask("Choice", ""))
-	if err != nil || n < 1 || n > len(items) {
-		return -1
+	fmt.Printf("  %s  %s\n", bold(" 0"), "Back")
+	if len(names) > 0 {
+		fmt.Println(gray("Enter a number or a name; 0 goes back."))
+	} else {
+		fmt.Println(gray("Enter a number; 0 goes back."))
 	}
-	return n - 1
+	for {
+		v := strings.ToLower(ask("Choice", ""))
+		if v == "" || v == "0" || v == "q" {
+			return -1
+		}
+		if n, err := strconv.Atoi(v); err == nil {
+			if n >= 1 && n <= len(items) {
+				return n - 1
+			}
+			fmt.Printf("%s Choose a number from 1 to %d, or 0 to go back.\n", yellow("?"), len(items))
+			continue
+		}
+		if len(names) > 0 {
+			match := -1
+			for i, name := range names {
+				if strings.EqualFold(name, v) {
+					match = i
+					break
+				}
+			}
+			if match < 0 {
+				for i, name := range names {
+					if strings.HasPrefix(strings.ToLower(name), v) {
+						if match >= 0 {
+							match = -2
+							break
+						}
+						match = i
+					}
+				}
+			}
+			if match >= 0 {
+				return match
+			}
+			if match == -2 {
+				fmt.Println(yellow("More than one matches that name; type more of the name or use its number."))
+				continue
+			}
+		}
+		fmt.Printf("%s Choose %s or 0 to go back.\n", yellow("?"),
+			func() string {
+				if len(names) > 0 {
+					return fmt.Sprintf("1-%d or a name", len(items))
+				}
+				return fmt.Sprintf("1-%d", len(items))
+			}())
+	}
 }
 
 // run executes a command the way the command line would and shows errors.
@@ -119,16 +172,17 @@ func runMenu(o *opts) error {
 		}
 		fmt.Printf("%s %s  %s\n", bold("MeshGate Hub"), s.Hub.Version, gray(s.Hub.URL))
 		fmt.Printf("%d servers (%d online) · %d tunnels (%d healthy) · test: %s\n\n", len(s.Nodes), online, len(s.Pairs), healthy, trialLine(s))
-		opt("1", "Status", "servers and tunnels at a glance")
-		opt("2", "Servers", "add, rename, update, remove")
-		opt("3", "Tunnels", "create, test, start/stop, edit, remove")
-		opt("4", "Find the best method", "test methods between two servers")
-		opt("5", "Groups", "several tunnels behind one port")
-		opt("6", "Live", "traffic, latency and server load")
-		opt("7", "Dashboard login", "address, username and password")
+		fmt.Println(gray("Everything here uses the hub's own commands. Nothing changes until you confirm."))
+		opt("1", "Status", "servers, tunnels and a running test at a glance")
+		opt("2", "Servers", "add, rename, set address, update or remove")
+		opt("3", "Tunnels", "create, test, start/stop, edit, backup or remove")
+		opt("4", "Find the best method", "test which tunnel methods work between two servers")
+		opt("5", "Groups", "share one Iran port across several tunnels")
+		opt("6", "Live", "traffic, latency and server load (Ctrl-C to stop)")
+		opt("7", "Dashboard login", "dashboard address, username and password")
 		opt("0", "Exit", "")
 		fmt.Println()
-		switch ask("Choice", "") {
+		switch ask("What do you want to do? (number)", "") {
 		case "1":
 			clearScreen()
 			m.run("status")
@@ -147,6 +201,9 @@ func runMenu(o *opts) error {
 			m.login()
 		case "0", "q", "exit", "quit":
 			return nil
+		default:
+			fmt.Println(yellow("Choose one of the numbers shown on the menu, or 0 to exit."))
+			pause()
 		}
 	}
 }
@@ -160,7 +217,11 @@ func (m *menu) serverNames() []string {
 }
 
 func (m *menu) pickServer(title string) (hub.NodeView, bool) {
-	i := pick(title, m.serverNames())
+	names := make([]string, len(m.s.Nodes))
+	for i, n := range m.s.Nodes {
+		names[i] = n.Name
+	}
+	i := pickNamed(title, m.serverNames(), names)
 	if i < 0 {
 		return hub.NodeView{}, false
 	}
@@ -175,17 +236,18 @@ func (m *menu) servers() {
 		}
 		clearScreen()
 		fmt.Println(bold("Servers"))
+		fmt.Println(gray("Servers are the machines in this hub. Add one by running its join line there; MeshGate installs and connects it."))
 		fmt.Println()
 		printServers(m.s)
 		fmt.Println()
-		opt("a", "Add a server", "one line to run on the new server")
+		opt("a", "Add a server", "print a one-time line to run on the new server")
 		if len(m.s.Nodes) > 0 {
-			opt("s", "Choose a server", "show, rename, address, update, remove")
-			opt("u", "Update all", "every online server to the hub's version")
+			opt("s", "Choose a server", "show details, rename, address, update or remove")
+			opt("u", "Update all", "install the hub's version on every online server")
 		}
 		opt("0", "Back", "")
 		fmt.Println()
-		switch ask("Choice", "") {
+		switch ask("Choice (letter)", "") {
 		case "a":
 			m.run("server", "add")
 			pause()
@@ -200,6 +262,9 @@ func (m *menu) servers() {
 			m.serverActions(n)
 		case "0", "":
 			return
+		default:
+			fmt.Println(yellow("Choose one of the letters shown, or 0 to go back."))
+			pause()
 		}
 	}
 }
@@ -208,19 +273,29 @@ func (m *menu) serverActions(n hub.NodeView) {
 	clearScreen()
 	m.run("server", "show", n.ID)
 	fmt.Println()
-	opt("1", "Rename", "")
-	opt("2", "Set public address", "if other servers must reach it at another IP")
-	opt("3", "Update MeshGate", "to the hub's version")
-	opt("4", "Remove from the hub", "")
+	fmt.Println(gray("Choose what to change on " + n.Name + ". Changes are sent through the hub."))
+	opt("1", "Rename", "give this server a new name in the hub")
+	opt("2", "Set public address", "how other servers reach it; auto usually works")
+	opt("3", "Update MeshGate", "install the hub's version on this server")
+	opt("4", "Remove from the hub", "disconnect it; MeshGate stays installed")
 	opt("0", "Back", "")
 	fmt.Println()
-	switch ask("Choice", "") {
+	switch ask("Choice (number)", "") {
 	case "1":
-		if v := ask("New name", n.Name); v != n.Name {
+		v := ask("New name", n.Name)
+		if v != n.Name {
 			m.run("server", "rename", n.ID, v)
+		} else {
+			fmt.Println(gray("No change."))
 		}
 	case "2":
-		m.run("server", "address", n.ID, ask("Address (auto: detect it)", orDefault(n.Address, "auto")))
+		fmt.Println(gray("Use the public IP or hostname other servers can reach. Enter auto to detect it."))
+		v := ask("Address", orDefault(n.Address, "auto"))
+		if v != n.Address {
+			m.run("server", "address", n.ID, v)
+		} else {
+			fmt.Println(gray("No change."))
+		}
 	case "3":
 		m.run("server", "update", n.ID)
 	case "4":
@@ -246,17 +321,18 @@ func (m *menu) tunnels() {
 		}
 		clearScreen()
 		fmt.Println(bold("Tunnels"))
+		fmt.Println(gray("A tunnel connects an Iran server (where users connect) to a Kharej server (the far end). Create is a short guided form; press 0 at any step to cancel."))
 		fmt.Println()
 		printTunnels(m.s)
 		fmt.Println()
-		opt("c", "Create a tunnel", "")
+		opt("c", "Create a tunnel", "guided: servers, method, ports, profile, backup")
 		if len(m.s.Pairs) > 0 {
-			opt("t", "Choose a tunnel", "show, test, start/stop, edit, backup, remove")
+			opt("t", "Choose a tunnel", "inspect, test, start/stop, edit, backup, remove")
 		}
-		opt("m", "Methods", "every method with a short description")
+		opt("m", "Browse methods", "every method with a plain-language description")
 		opt("0", "Back", "")
 		fmt.Println()
-		switch ask("Choice", "") {
+		switch ask("Choice (letter)", "") {
 		case "c":
 			m.createTunnel()
 			pause()
@@ -265,17 +341,21 @@ func (m *menu) tunnels() {
 			m.run("methods", "-v")
 			pause()
 		case "t":
-			var items []string
+			var items, names []string
 			for _, p := range m.s.Pairs {
 				items = append(items, fmt.Sprintf("%-10s %-18s %s", p.Name, methodLabel(p.PairSpec), p.State))
+				names = append(names, p.Name)
 			}
-			i := pick("Which tunnel?", items)
+			i := pickNamed("Which tunnel? (number or name)", items, names)
 			if i < 0 {
 				continue
 			}
 			m.tunnelActions(m.s.Pairs[i])
 		case "0", "":
 			return
+		default:
+			fmt.Println(yellow("Choose one of the letters shown, or 0 to go back."))
+			pause()
 		}
 	}
 }
@@ -284,16 +364,17 @@ func (m *menu) tunnelActions(p pairInfo) {
 	clearScreen()
 	m.run("tunnel", "show", p.ID)
 	fmt.Println()
-	opt("1", "Test", "probe end to end and measure the speed")
-	opt("2", "Start", "")
-	opt("3", "Stop", "")
-	opt("4", "Set up again", "on both servers")
-	opt("5", "Edit", "name, servers, method, ports, profile")
-	opt("6", "Backup method", "automatic fallback")
-	opt("7", "Remove", "from both servers")
+	fmt.Println(gray("Choose what to do with this tunnel. Changes are applied on both servers."))
+	opt("1", "Test now", "probe connectivity end to end and measure speed")
+	opt("2", "Start", "bring the tunnel up")
+	opt("3", "Stop", "take it down but keep its settings")
+	opt("4", "Set up again", "reinstall it on both servers")
+	opt("5", "Edit", "guided: name, servers, method, ports, profile, backup")
+	opt("6", "Backup method", "choose a fallback that takes over automatically")
+	opt("7", "Remove", "delete the tunnel from both servers")
 	opt("0", "Back", "")
 	fmt.Println()
-	switch ask("Choice", "") {
+	switch ask("Choice (number)", "") {
 	case "1":
 		m.run("tunnel", "test", p.ID)
 	case "2":
@@ -305,10 +386,17 @@ func (m *menu) tunnelActions(p pairInfo) {
 	case "5":
 		m.editTunnel(p)
 	case "6":
-		mi, _ := m.s.method(p.Method)
-		fmt.Printf("\nPossible backups for %s: %s\n", p.Method, orDash(strings.Join(mi.Backups, ", ")))
-		v := ask("Backup method (none: no backup)", orDefault(p.BackupMethod, "none"))
-		m.run("tunnel", "backup", p.ID, v)
+		if mi, ok := m.s.method(p.Method); ok {
+			if b, ok := m.askBackup(mi, p.BackupMethod); ok {
+				if b == p.BackupMethod {
+					fmt.Println(gray("No change."))
+				} else {
+					m.run("tunnel", "backup", p.ID, orDefault(b, "none"))
+				}
+			}
+		} else {
+			fmt.Println(yellow("The tunnel's method is not in the current catalog."))
+		}
 	case "7":
 		m.run("tunnel", "remove", p.ID)
 	default:
@@ -337,8 +425,12 @@ func (m *menu) tunnelForm(p pairInfo) {
 	s := p.PairSpec
 	original := p.PairSpec
 	fmt.Println(bold("\n1 · Route"))
+	fmt.Println(gray("Users connect to the Iran server; traffic exits through the Kharej server. Pick a short name and both servers."))
+	if edit {
+		fmt.Println(gray("Current route: " + m.s.nodeName(p.Iran) + " → " + m.s.nodeName(p.Kharej)))
+	}
 	for {
-		s.Name = strings.ToLower(ask("Name (1-10 letters, numbers or hyphens)", p.Name))
+		s.Name = strings.ToLower(ask("Name (1-10 letters, numbers or hyphens; e.g. web)", p.Name))
 		if s.Name == "" {
 			return
 		}
@@ -348,13 +440,13 @@ func (m *menu) tunnelForm(p pairInfo) {
 		fmt.Println(yellow("Start with a letter or number. Use only a-z, 0-9 and hyphens."))
 	}
 	if !edit || strings.EqualFold(ask("Change the servers? (y/N)", "n"), "y") {
-		in, ok := m.pickServer("Iran server (where users connect)")
+		in, ok := m.pickServer("Iran server — where users connect")
 		if !ok {
 			return
 		}
 		s.Iran = in.ID
 		for {
-			kh, ok := m.pickServer("Kharej server (the far end)")
+			kh, ok := m.pickServer("Kharej server — the far end")
 			if !ok {
 				return
 			}
@@ -362,7 +454,7 @@ func (m *menu) tunnelForm(p pairInfo) {
 				s.Kharej = kh.ID
 				break
 			}
-			fmt.Println(yellow("Choose two different servers."))
+			fmt.Println(yellow("Choose two different servers. Iran is the entry point; Kharej is the exit."))
 		}
 	}
 	route := m.s.nodeName(s.Iran) + " → " + m.s.nodeName(s.Kharej)
@@ -373,22 +465,43 @@ func (m *menu) tunnelForm(p pairInfo) {
 	}
 	mi, _ := m.s.method(s.Method)
 	fmt.Printf("%s · %s\n", bold(mi.Name), mi.Title)
-	fmt.Println(bold("\n3 · Forwarding & backup"))
+	if mi.Summary != "" {
+		fmt.Println(gray(clip(mi.Summary, 120)))
+	}
+	fmt.Println(bold("\n3 · Ports & performance"))
+	fmt.Println(gray("Forward ports to let users on Iran reach services on Kharej. Use 443 for the same port, or 8443=443 to map Iran 8443 to Kharej 443. Leave none for a plain routed tunnel."))
 	var ok bool
 	s.Ports, ok = askForwards(mi, s.Ports)
 	if !ok {
 		return
 	}
+	fmt.Println(bold("\nProfile"))
+	fmt.Println(gray("Performance trade-off. Auto adapts to load; Eco uses the fewest resources; Turbo and Hyper use more for speed."))
+	opt("1", "auto", "balances CPU with speed — recommended default")
+	opt("2", "eco", "lowest CPU and memory")
+	opt("3", "turbo", "faster transfers, more CPU")
+	opt("4", "hyper", "maximum throughput, most resources")
 	for {
-		v := ask("Profile: auto, eco, turbo or hyper", orDefault(p.Profile, "auto"))
+		v := strings.ToLower(ask("Profile (1-4 or name; q cancels)", orDefault(p.Profile, "auto")))
 		if v == "q" {
 			return
+		}
+		switch v {
+		case "1":
+			v = "auto"
+		case "2":
+			v = "eco"
+		case "3":
+			v = "turbo"
+		case "4":
+			v = "hyper"
 		}
 		if s.Profile, ok = catalog.NormalizeProfile(v); ok {
 			break
 		}
-		fmt.Println(yellow("Unknown profile."))
+		fmt.Println(yellow("Choose 1-4, or type auto, eco, turbo or hyper."))
 	}
+	fmt.Println(bold("\n4 · Automatic backup (optional)"))
 	s.BackupMethod, ok = m.askBackup(mi, s.BackupMethod)
 	if !ok {
 		return
@@ -424,6 +537,11 @@ func (m *menu) tunnelForm(p pairInfo) {
 	kv("Backup", orDefault(s.BackupMethod, "none"))
 	kv("Ports", orDefault(strings.Join(s.Ports, ", "), "none"))
 	kv("Profile", s.Profile)
+	if edit {
+		fmt.Println(gray("Saving removes the old tunnel and creates it again with new keys; traffic pauses briefly."))
+	} else {
+		fmt.Println(gray("Creating installs the tunnel on both servers and runs a connectivity test."))
+	}
 	// The menu always confirms the reviewed draft, independent of script flags.
 	if !isTerminal(os.Stdin) {
 		fmt.Println(yellow("No terminal: use tunnel create or tunnel edit for scripts."))
@@ -462,7 +580,7 @@ func (m *menu) unchangedPair(p pairInfo, reviewed hub.PairSpec) bool {
 
 func askForwards(mi methodInfo, current []string) ([]string, bool) {
 	for {
-		v := ask("Ports (443,8443=443; none to clear; q cancel)", orDefault(strings.Join(current, ","), "none"))
+		v := ask("Ports to forward (e.g. 443,8443=443; none skips; q cancels)", orDefault(strings.Join(current, ","), "none"))
 		if v == "q" {
 			return nil, false
 		}
@@ -498,14 +616,16 @@ func (m *menu) test() {
 	}
 	clearScreen()
 	fmt.Println(bold("Find the best method"))
+	fmt.Println(gray("Tests set up each candidate method as a temporary tunnel, check connectivity and speed, then remove it. Your existing tunnels are left alone."))
 	fmt.Println()
 	if t := m.s.Trial; t != nil && t.Running {
 		fmt.Println("A test is running: " + trialLine(m.s))
 		fmt.Println()
-		opt("w", "Watch it", "")
-		opt("s", "Stop it", "")
+		opt("w", "Watch progress", "follow the current test and ranking")
+		opt("s", "Stop the test", "stop and remove the temporary tunnel")
 		opt("0", "Back", "")
-		switch ask("Choice", "w") {
+		fmt.Println()
+		switch strings.ToLower(ask("Choice (letter)", "w")) {
 		case "w":
 			m.run("test", "watch")
 		case "s":
@@ -516,11 +636,11 @@ func (m *menu) test() {
 		pause()
 		return
 	}
-	opt("1", "Start a test", "each method is set up, tested and removed in turn")
-	opt("2", "Earlier results", "ranking and recommendation per server pair")
+	opt("1", "Start a test", "try the shortlist, every method, or methods you name")
+	opt("2", "Earlier results", "last ranking and recommendation per server pair")
 	opt("0", "Back", "")
 	fmt.Println()
-	switch ask("Choice", "1") {
+	switch ask("Choice (number)", "1") {
 	case "1":
 	case "2":
 		clearScreen()
@@ -535,23 +655,35 @@ func (m *menu) test() {
 		pause()
 		return
 	}
-	in, ok := m.pickServer("Iran server")
+	in, ok := m.pickServer("Iran server — where users connect")
 	if !ok {
 		return
 	}
-	kh, ok := m.pickServer("Kharej server")
+	kh, ok := m.pickServer("Kharej server — the far end")
 	if !ok {
 		return
 	}
 	args := []string{"-iran", in.ID, "-kharej", kh.ID}
-	fmt.Printf("\n  1  the shortlist (%d methods, a few minutes)\n  2  every method (%d, about 15 minutes)\n  3  methods I name\n", len(m.s.Shortlist), len(m.s.Methods))
-	switch ask("Which methods", "1") {
+	fmt.Println(bold("\nWhich methods should be tested?"))
+	opt("1", "Shortlist", fmt.Sprintf("%d common methods — usually a few minutes", len(m.s.Shortlist)))
+	opt("2", "Every method", fmt.Sprintf("%d methods — about 15 minutes", len(m.s.Methods)))
+	opt("3", "Methods I name", "comma-separated names, e.g. gre,wireguard,tcp")
+	opt("0", "Back", "")
+	fmt.Println(gray("You can keep using existing tunnels while the test runs in the background."))
+	switch strings.ToLower(ask("Which methods (1-3)", "1")) {
+	case "0", "q":
+		return
 	case "2":
 		args = append(args, "-all")
 	case "3":
-		args = append(args, "-methods", ask("Methods, comma-separated", ""))
+		names := ask("Methods, comma-separated", "")
+		if names == "" {
+			return
+		}
+		args = append(args, "-methods", names)
 	}
-	args = append(args, "-ports", ask("Port to forward through each test tunnel", "40080"))
+	fmt.Println(gray("Each test tunnel uses a temporary local port for its connectivity check. 40080 is safe on most servers; the port is only used during the test."))
+	args = append(args, "-ports", ask("Test forward port", "40080"))
 	clearScreen()
 	m.run("test", args...)
 	pause()
@@ -565,26 +697,27 @@ func (m *menu) groups() {
 		}
 		clearScreen()
 		fmt.Println(bold("Groups"))
-		fmt.Println(gray("A group listens on one port of an Iran server and spreads connections over several tunnels."))
+		fmt.Println(gray("A group listens on one port of an Iran server and spreads connections over several tunnels. If one tunnel stops working, the group can use another."))
 		fmt.Println()
 		printGroups(m.s)
 		fmt.Println()
-		opt("c", "Create a group", "")
+		opt("c", "Create a group", "combine tunnels behind one Iran port")
 		if len(m.s.Groups) > 0 {
-			opt("g", "Choose a group", "live status, edit, remove")
+			opt("g", "Choose a group", "live status, edit members or policy, remove")
 		}
 		opt("0", "Back", "")
 		fmt.Println()
-		switch ask("Choice", "") {
+		switch ask("Choice (letter)", "") {
 		case "c":
 			m.groupForm(nil)
 			pause()
 		case "g":
-			var items []string
+			var items, names []string
 			for _, g := range m.s.Groups {
 				items = append(items, fmt.Sprintf("%-10s port %-6d %s", g.Name, g.Port, g.State))
+				names = append(names, g.Name)
 			}
-			i := pick("Which group?", items)
+			i := pickNamed("Which group? (number or name)", items, names)
 			if i < 0 {
 				continue
 			}
@@ -606,6 +739,9 @@ func (m *menu) groups() {
 			pause()
 		case "0", "":
 			return
+		default:
+			fmt.Println(yellow("Choose one of the letters shown, or 0 to go back."))
+			pause()
 		}
 	}
 }
@@ -614,7 +750,8 @@ func (m *menu) groupForm(g *hub.Group) {
 	var args []string
 	cur := hub.GroupSpec{Policy: "failover"}
 	if g == nil {
-		name := ask("Group name (1-10 characters)", "")
+		fmt.Println(gray("A group gives several tunnels one shared entry port on an Iran server. Pick a name and the server users connect to."))
+		name := ask("Group name (1-10 characters, e.g. edge)", "")
 		if name == "" {
 			return
 		}
@@ -627,34 +764,96 @@ func (m *menu) groupForm(g *hub.Group) {
 		cur = g.GroupSpec
 		args = []string{"edit", g.ID}
 	}
-	port := ask("Port users connect to", orDefault(strconv.Itoa(cur.Port), ""))
-	if port != "" && port != "0" {
-		args = append(args, "-port", port)
+	fmt.Println(gray("Entry port: users connect to this port on the Iran server. Any free port from 1 to 65535 works."))
+	portDefault := ""
+	if cur.Port > 0 {
+		portDefault = strconv.Itoa(cur.Port)
 	}
-	fmt.Println(gray("Members: TUNNEL:PORT[:WEIGHT], comma-separated; PORT is the port on the Kharej side."))
+	for {
+		v := ask("Port users connect to (1-65535)", portDefault)
+		n, err := strconv.Atoi(v)
+		if err == nil && n >= 1 && n <= 65535 {
+			if v != strconv.Itoa(cur.Port) {
+				args = append(args, "-port", v)
+			}
+			break
+		}
+		fmt.Println(yellow("Enter a port number between 1 and 65535."))
+	}
+	fmt.Println(gray("Members: TUNNEL:PORT[:WEIGHT], comma-separated. PORT is the service port on the Kharej side; WEIGHT (optional) sets share in balance mode."))
 	var names []string
 	for _, p := range m.s.Pairs {
-		names = append(names, p.Name)
+		names = append(names, p.Name+":"+strconv.Itoa(samplePort(p)))
 	}
-	fmt.Println(gray("Tunnels: " + strings.Join(names, ", ")))
-	if v := ask("Members", members(m.s, cur.Members)); v != "" {
+	fmt.Println(gray("Tunnels you can add (tunnel:example port): " + orDash(strings.Join(names, ", "))))
+	for {
+		v := ask("Members (e.g. web:443,game:8443:2; Enter keeps current)", members(m.s, cur.Members))
+		if v == "" && g != nil {
+			break
+		}
+		if v == "" {
+			fmt.Println(yellow("Add at least one member, for example: web:443"))
+			continue
+		}
+		if _, err := parseMembers(m.s, v); err != nil {
+			fmt.Println(yellow(err.Error()))
+			continue
+		}
 		args = append(args, "-members", v)
+		break
 	}
-	args = append(args, "-policy", ask("Policy: failover, balance or sticky", cur.Policy))
+	fmt.Println(bold("\nPolicy"))
+	opt("1", "failover", "use the first working member; switch when it fails (default)")
+	opt("2", "balance", "spread new connections across working members")
+	opt("3", "sticky", "keep a client's connections on one member")
+	policy := cur.Policy
+	for {
+		v := strings.ToLower(ask("Policy (1-3 or name)", cur.Policy))
+		switch v {
+		case "1":
+			v = "failover"
+		case "2":
+			v = "balance"
+		case "3":
+			v = "sticky"
+		}
+		if v == "failover" || v == "balance" || v == "sticky" {
+			policy = v
+			break
+		}
+		fmt.Println(yellow("Choose 1-3, or type failover, balance or sticky."))
+	}
+	args = append(args, "-policy", policy)
 	m.run("group", args...)
+}
+
+// samplePort suggests a member target port from the tunnel's own forward.
+func samplePort(p pairInfo) int {
+	for _, f := range p.Ports {
+		_, target, ok := strings.Cut(f, "=")
+		if !ok {
+			target = f
+		}
+		if n, err := strconv.Atoi(target); err == nil && n > 0 {
+			return n
+		}
+	}
+	return 80
 }
 
 func (m *menu) login() {
 	clearScreen()
 	fmt.Println(bold("Dashboard login"))
+	fmt.Println(gray("Open this address in a web browser and sign in with the username and password below."))
 	fmt.Println()
 	kv("Address", m.s.Hub.URL)
 	kv("Username", m.s.User)
 	if b, err := os.ReadFile(m.o.dir + "/initial-password"); err == nil {
-		kv("Password", strings.TrimSpace(string(b))+"  (generated at install)")
+		kv("Password", strings.TrimSpace(string(b))+"  (generated at install — change it after first login)")
 	}
 	kv("Certificate", certLine(m.s.Cert))
 	fmt.Println()
+	fmt.Println(gray("If you forgot the password, you can set a new username and password here."))
 	if strings.EqualFold(ask("Set a new username and password? (y/N)", "n"), "y") {
 		if err := adminCommand(m.o.dir, "passwd"); err != nil {
 			fmt.Println(red("✗") + " " + err.Error())

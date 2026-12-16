@@ -12,12 +12,12 @@ import (
 
 // Keep the goal filters in sync with the Hub dashboard. Gaming spans
 // both port forwarding (game-kcp) and IP tunnels.
-var methodGoals = []struct{ key, title string }{
-	{"ports", "Port forwarding"},
-	{"ip", "IP tunnels"},
-	{"ethernet", "Ethernet"},
-	{"gaming", "Gaming"},
-	{"addons", "Add-ons"},
+var methodGoals = []struct{ key, title, desc string }{
+	{"ports", "Port forwarding", "forward websites or services to users on Iran"},
+	{"ip", "IP tunnels", "route all traffic between the two servers"},
+	{"ethernet", "Ethernet", "bridge networks like one Ethernet switch"},
+	{"gaming", "Gaming", "low-latency transports for online games"},
+	{"addons", "Add-ons", "third-party forwarding tools (frp, xray, …)"},
 }
 
 func goalKeys() []string {
@@ -74,22 +74,27 @@ func (f methodFilter) apply(methods []methodInfo) []methodInfo {
 
 // browseMethods keeps the displayed numbers local to the current page. A
 // typed name is also constrained by the active filters (and backup list).
-func browseMethods(methods []methodInfo, f methodFilter) string {
+func browseMethods(methods []methodInfo, f methodFilter, title string) string {
 	const size = 8
 	start := 0
 	for {
 		ms := f.apply(methods)
 		end := min(start+size, len(ms))
-		fmt.Printf("\n%s · %d matches", bold(orDefault(f.goal, "All methods")), len(ms))
+		head := title
+		if f.goal != "" {
+			head += " · " + f.goal
+		}
 		if f.encrypted {
-			fmt.Print(green(" · encrypted only"))
+			head += " · encrypted only"
 		}
 		if f.search != "" {
-			fmt.Printf(" · %q", f.search)
+			head += fmt.Sprintf(" · %q", f.search)
 		}
-		fmt.Println()
+		fmt.Printf("\n%s · %d matches\n", bold(head), len(ms))
 		if len(ms) == 0 {
 			fmt.Println(yellow("No matching methods. Use / to clear search or 0 to go back."))
+		} else {
+			fmt.Println(gray("  #  E  Method             Description"))
 		}
 		for i, m := range ms[start:end] {
 			enc := "–"
@@ -101,7 +106,7 @@ func browseMethods(methods []methodInfo, f methodFilter) string {
 		if len(ms) > size {
 			fmt.Printf("%d–%d of %d · n next · p previous\n", start+1, end, len(ms))
 		}
-		fmt.Println(gray("/text search · / clear · e toggle encrypted (E) · 0 back"))
+		fmt.Println(gray("E = encrypted · type a number or name · /text search · e encrypted-only · 0 back"))
 		v := strings.ToLower(ask("Number or name", ""))
 		switch {
 		case v == "0" || v == "q" || v == "":
@@ -134,14 +139,18 @@ func (m *menu) askMethod(spec hub.PairSpec) (string, string) {
 		fmt.Println(bold("\n2 · Tunnel method"))
 		if err == nil {
 			fmt.Printf("%s %s · type best to use it\n", green("Recommended:"), methodLabel(hub.PairSpec{Method: primary, BackupMethod: backup}))
+			if t := m.s.LastTrials[spec.Iran+"|"+spec.Kharej]; t != nil && t.Recommend != nil && len(t.Recommend.Why) > 0 {
+				fmt.Println(gray("  " + clip(t.Recommend.Why[0], 120)))
+			}
 		} else {
-			fmt.Println(gray("No saved recommendation. Use Find the best method in the main menu to compare."))
+			fmt.Println(gray("No saved recommendation yet. Main menu option 4 tests methods and recommends one for this route."))
 		}
+		fmt.Println(gray("Pick the purpose that sounds closest, or type a method name:"))
 		for i, g := range methodGoals {
-			opt(strconv.Itoa(i+1), g.title, fmt.Sprintf("%d methods", len((methodFilter{goal: g.key}).apply(m.s.Methods))))
+			opt(strconv.Itoa(i+1), g.title, fmt.Sprintf("%s · %d methods", g.desc, len((methodFilter{goal: g.key}).apply(m.s.Methods))))
 		}
-		fmt.Println(gray("? all · /text search · 0 cancel"))
-		v := strings.ToLower(ask("Goal number or method name", spec.Method))
+		fmt.Println(gray("  ?  Browse every method        /name  search   0  cancel"))
+		v := strings.ToLower(ask("Goal 1-5, method name, best, /search or ?", spec.Method))
 		if v == "0" || v == "q" {
 			return "", ""
 		}
@@ -161,10 +170,10 @@ func (m *menu) askMethod(spec hub.PairSpec) (string, string) {
 		} else if strings.HasPrefix(v, "/") {
 			f.search = v[1:]
 		} else if v != "?" {
-			fmt.Println(yellow("Choose a goal, enter a method name or type ? to browse."))
+			fmt.Println(yellow("Choose a goal number, enter a method name, type best, /text to search, or ? to browse."))
 			continue
 		}
-		if name := browseMethods(m.s.Methods, f); name != "" {
+		if name := browseMethods(m.s.Methods, f, "Choose a method"); name != "" {
 			return name, spec.BackupMethod
 		}
 	}
@@ -178,21 +187,22 @@ func (m *menu) askBackup(primary methodInfo, current string) (string, bool) {
 		}
 	}
 	if len(eligible) == 0 {
-		fmt.Println(gray("No automatic backup available for " + primary.Name))
+		fmt.Println(gray("No automatic backup available for " + primary.Name + " (add-ons and incompatible tunnel kinds cannot be swapped in)."))
 		return "", true
 	}
 	if _, ok := m.s.method(current); !ok || !contains(primary.Backups, current) {
 		current = "none"
 	}
+	fmt.Println(gray(fmt.Sprintf("Automatic backup — %s has %d compatible methods. If the main method stops passing traffic, MeshGate switches to a backup on the same servers. Backups are optional.", primary.Name, len(eligible))))
 	for {
-		v := strings.ToLower(ask("Backup (? compatible methods, none to disable, 0 cancel)", current))
+		v := strings.ToLower(ask("Backup (name, ? lists choices, none disables, 0 cancels)", current))
 		switch v {
 		case "0", "q":
 			return "", false
 		case "none":
 			return "", true
 		case "?":
-			if name := browseMethods(eligible, methodFilter{}); name != "" {
+			if name := browseMethods(eligible, methodFilter{}, "Compatible backups for "+primary.Name); name != "" {
 				return name, true
 			}
 		default:
@@ -201,7 +211,7 @@ func (m *menu) askBackup(primary methodInfo, current string) (string, bool) {
 					return b.Name, true
 				}
 			}
-			fmt.Printf("%q is not a compatible backup for %s.\n", v, primary.Name)
+			fmt.Printf("%q is not a compatible backup for %s. Type ? to see the %d allowed choices.\n", v, primary.Name, len(eligible))
 		}
 	}
 }

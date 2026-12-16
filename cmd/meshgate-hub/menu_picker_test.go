@@ -79,8 +79,9 @@ func TestGuidedTunnelMenu(t *testing.T) {
 	if !m.refresh() || len(m.s.Pairs) != 0 {
 		t.Fatal("declined create was dispatched")
 	}
-	out = menuInput(t, "bad!\nweb\n2\n2\n1\n2\n/nothing-here\n/wireguard\ne\n1\n0\n443,443=80\n443,8443=443\nfastest\neco\ntcp\n?\n/gre\ngre\ny\n", m.createTunnel)
-	want(t, 0, out, 0, "Port forwarding", "IP tunnels", "Ethernet", "Gaming", "Add-ons", "different", "No matching", "Review", "tehran → frankfurt", "healthy")
+	out = menuInput(t, "bad!\nweb\n2\n2\n1\n2\n/nothing-here\n/wireguard\ne\n1\n0\n443,443=80\n443,8443=443\nfastest\n2\ntcp\n?\n/gre\ngre\ny\n", m.createTunnel)
+	want(t, 0, out, 0, "Port forwarding", "IP tunnels", "Ethernet", "Gaming", "Add-ons", "different", "No matching", "Review", "tehran → frankfurt", "healthy",
+		"Users connect to the Iran server", "forward websites or services", "Ports to forward", "lowest CPU and memory", "Automatic backup", "Compatible backups for", "E = encrypted")
 	if !m.refresh() || len(m.s.Pairs) != 1 {
 		t.Fatal(out)
 	}
