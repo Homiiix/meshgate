@@ -243,17 +243,18 @@ func (h *Hub) removeTrialOrphans(nodes ...string) error {
 	return nil
 }
 
-// New trial tunnels get a unique short name (MaxNameLen is 10). The legacy
-// fixed name "trial" is still reserved and cleaned up, but never reused for
-// new attempts.
-var trialNameRe = regexp.MustCompile(`^tr-[0-9a-f]{7}$`)
+// New trial tunnels get a unique 8-character name: with lane and carrier
+// suffixes (xgre-ip's "-x.N") its interfaces still fit Linux's 15 characters.
+// The legacy fixed name "trial" and the older 7-digit names are still
+// recognised and cleaned up, but never created.
+var trialNameRe = regexp.MustCompile(`^tr-([0-9a-f]{5}|[0-9a-f]{7})$`)
 
 func newTrialPairName() string {
-	var b [4]byte
+	var b [3]byte
 	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("tr-%07x", uint32(time.Now().UnixNano())&0x0fffffff)
+		return fmt.Sprintf("tr-%05x", uint32(time.Now().UnixNano())&0xfffff)
 	}
-	return "tr-" + hex.EncodeToString(b[:])[:7]
+	return "tr-" + hex.EncodeToString(b[:])[:5]
 }
 
 func isTrialPairName(name string) bool {
@@ -263,7 +264,7 @@ func isTrialPairName(name string) bool {
 func (h *Hub) putTrialPair(s PairSpec) (Pair, error) {
 	for i := 0; i < 16; i++ {
 		s.Name = newTrialPairName()
-		p, err := h.PutPair(s)
+		p, err := h.putPair(s)
 		if err == nil {
 			return p, nil
 		}

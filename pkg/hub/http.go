@@ -188,15 +188,39 @@ func (s *web) index(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(indexHTML)
 }
 
+// hashSlots bounds concurrent password checks: each scrypt needs 16 MiB, so
+// parallel login floods could otherwise exhaust a small hub's memory.
+var hashSlots = make(chan struct{}, 2)
+
+// pruneFails forgets failure windows that have expired, so addresses that
+// tried once do not pile up for the life of the hub.
+func (s *web) pruneFails(now time.Time) {
+	s.fails.Range(func(k, v any) bool {
+		fw := v.(*failWindow)
+		fw.mu.Lock()
+		old := now.Sub(fw.start) > 5*time.Minute
+		fw.mu.Unlock()
+		if old {
+			s.fails.Delete(k)
+		}
+		return true
+	})
+}
+
 func (s *web) login(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
-	v, _ := s.fails.LoadOrStore(ip, &failWindow{start: time.Now()})
+	now := time.Now()
+	s.pruneFails(now)
+	v, _ := s.fails.LoadOrStore(ip, &failWindow{start: now})
 	fw := v.(*failWindow)
 	fw.mu.Lock()
-	if time.Since(fw.start) > 5*time.Minute {
-		fw.n, fw.start = 0, time.Now()
+	if now.Sub(fw.start) > 5*time.Minute {
+		fw.n, fw.start = 0, now
 	}
 	blocked := fw.n >= 5
+	if !blocked {
+		fw.n++ // counted before checking, so parallel guesses cannot all pass
+	}
 	fw.mu.Unlock()
 	if blocked {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many failed logins; wait 5 minutes"))
@@ -206,14 +230,30 @@ func (s *web) login(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 	}
-	if err := decode(r, &req); err != nil || !s.h.checkLogin(req.Username, req.Password) {
-		fw.mu.Lock()
-		fw.n++
-		fw.mu.Unlock()
+	err := decode(r, &req)
+	ok := false
+	if err == nil {
+		select {
+		case hashSlots <- struct{}{}:
+			ok = s.h.checkLogin(req.Username, req.Password)
+			<-hashSlots
+		case <-r.Context().Done():
+			return
+		case <-time.After(10 * time.Second):
+			writeErr(w, http.StatusServiceUnavailable, errors.New("busy; try again"))
+			return
+		}
+	}
+	if !ok {
 		time.Sleep(300 * time.Millisecond)
 		writeErr(w, http.StatusUnauthorized, errors.New("wrong username or password"))
 		return
 	}
+	fw.mu.Lock()
+	if fw.n > 0 {
+		fw.n-- // a successful sign-in is not a failure
+	}
+	fw.mu.Unlock()
 	val := s.h.newSession()
 	http.SetCookie(w, &http.Cookie{Name: "mg_session", Value: val, Path: "/", HttpOnly: true, Secure: r.TLS != nil,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionTTL.Seconds())})
@@ -543,7 +583,9 @@ func (s *web) setBackup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *web) deletePair(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	// Not cut short when the browser goes away: half a removal leaves the
+	// tunnel on one server.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
 	defer cancel()
 	var err error
 	if r.URL.Query().Get("force") == "1" {

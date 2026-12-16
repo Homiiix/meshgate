@@ -32,7 +32,7 @@ func (s *web) putGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *web) deleteGroup(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Minute)
 	defer cancel()
 	if err := s.h.RemoveGroup(ctx, r.PathValue("id"), r.URL.Query().Get("force") == "1"); err != nil {
 		writeErr(w, http.StatusConflict, err)

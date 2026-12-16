@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -53,7 +54,7 @@ func TestReviewLeftoverTrialPairDoesNotBlockLaterTrials(t *testing.T) {
 	kharej := r.join("frankfurt", "10.0.0.2", newExec("kharej"))
 
 	// Exactly what a trial that died with the hub leaves behind.
-	if _, err := r.hub.PutPair(hub.PairSpec{Name: "trial", Iran: iran, Kharej: kharej, Method: "gre"}); err != nil {
+	if _, err := r.hub.PutPairUnchecked(hub.PairSpec{Name: "trial", Iran: iran, Kharej: kharej, Method: "gre"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -64,10 +65,15 @@ func TestReviewLeftoverTrialPairDoesNotBlockLaterTrials(t *testing.T) {
 	}
 	defer h2.Close()
 
-	// A new trial starts with PutPair("trial"); it must not be blocked by the
-	// previous generation's leftover.
-	if _, err := h2.PutPair(hub.PairSpec{Name: "trial", Iran: iran, Kharej: kharej, Method: "gre"}); err != nil {
+	// The leftover must not block a new test tunnel of the same name.
+	if _, err := h2.PutPairUnchecked(hub.PairSpec{Name: "trial", Iran: iran, Kharej: kharej, Method: "gre"}); err != nil {
 		t.Fatalf("after a hub restart the leftover trial pair blocks every new trial: %v", err)
+	}
+	// And the owner cannot take a test-tunnel name: every trial removes those.
+	for _, name := range []string{"trial", "tr-12345", "TR-1234abc"} {
+		if _, err := h2.PutPair(hub.PairSpec{Name: name, Iran: iran, Kharej: kharej, Method: "gre"}); err == nil || !strings.Contains(err.Error(), "reserved") {
+			t.Fatalf("PutPair(%q) = %v, want refused as reserved", name, err)
+		}
 	}
 }
 

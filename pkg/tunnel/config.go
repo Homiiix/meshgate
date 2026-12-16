@@ -45,6 +45,60 @@ var (
 // can run next to c-tunnel, and its helper deletes DEV before creating it.
 func Dev(name string) string { return "mg-" + name }
 
+// PingFrom is what `ping -I` should bind a probe of the tunnel's peer to.
+// Normally the tunnel's own device, so a route over another tunnel cannot
+// confirm this one. A multi-lane kernel tunnel puts its address on every lane
+// and the peer's ECMP route answers on any of them, so a probe bound to the
+// first lane misses most replies: bind to the tunnel's own address instead,
+// which is just as specific (no other tunnel has it).
+func PingFrom(tc catalog.TunnelConfig) string {
+	if tc.Lanes > 1 && tc.Method != "xgre-ip" && !tc.InterfaceLess() && IsConcreteIP(tc.TunLocal4) {
+		return tc.TunLocal4
+	}
+	return Dev(tc.Name)
+}
+
+// maxIfName is Linux's interface name limit (IFNAMSIZ - 1).
+const maxIfName = 15
+
+// DefaultLanes is how many lanes a method gets when none is set.
+func DefaultLanes(method string) int {
+	switch method {
+	case "ecmp-lanes", "xgre", "xgre-ip":
+		return 4
+	}
+	return 1
+}
+
+// LongestDev is the longest interface name meshgate-kernel.sh creates for a
+// tunnel: lanes add ".N" and xgre-ip's carriers "-x.N" to Dev(name).
+func LongestDev(name, method string, lanes int) string {
+	if lanes <= 0 {
+		lanes = DefaultLanes(method)
+	}
+	d := Dev(name) + "-r" // reverse and IPv6 helpers: -r, -x, -6
+	if lanes > 1 {
+		if l := Dev(name) + "." + strconv.Itoa(lanes-1); len(l) > len(d) {
+			d = l
+		}
+	}
+	if method == "xgre-ip" && lanes > 1 {
+		d = Dev(name) + "-x." + strconv.Itoa(lanes-1)
+	}
+	return d
+}
+
+// CheckDevNames refuses a name, method and lane count whose interfaces would
+// not fit Linux's 15 characters (the kernel refuses them only at start).
+func CheckDevNames(name, method string, lanes int) error {
+	d := LongestDev(name, method, lanes)
+	if len(d) <= maxIfName {
+		return nil
+	}
+	return fmt.Errorf("name %q is too long for %s: its interface %s would exceed Linux's %d characters; use a name of at most %d characters",
+		name, method, d, maxIfName, len(name)-(len(d)-maxIfName))
+}
+
 // DefaultName is <side>-<port>: ir or kh for this server's role, then the
 // tunnel's own port, or for a portless kernel tunnel the first forwarded port,
 // so the name says which end it is and where it listens. Without a port, or
@@ -360,10 +414,7 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 
 	if m.SupportsLanes {
 		if tc.Lanes == 0 {
-			tc.Lanes = 1
-			if m.Name == "ecmp-lanes" || m.Name == "xgre" || m.Name == "xgre-ip" {
-				tc.Lanes = 4
-			}
+			tc.Lanes = DefaultLanes(m.Name)
 		}
 		if tc.Lanes < 1 || tc.Lanes > 16 || (m.Name == "ecmp-lanes" && tc.Lanes < 2) {
 			return fmt.Errorf("lanes must be 1-16 (2-16 for ecmp-lanes)")
@@ -525,6 +576,11 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	tc.Name = SanitizeName(tc.Name)
 	if len(tc.Name) == 0 || len(tc.Name) > MaxNameLen || !nameRe.MatchString(tc.Name) {
 		return fmt.Errorf("name must be 1-%d characters of a-z, 0-9 and '-'", MaxNameLen)
+	}
+	if !noIface {
+		if err := CheckDevNames(tc.Name, tc.Method, tc.Lanes); err != nil {
+			return err
+		}
 	}
 
 	for _, o := range others {

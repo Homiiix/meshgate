@@ -35,6 +35,14 @@ func (h *Hub) StartNodeUpdate(id string) error {
 	if !online {
 		return fmt.Errorf("%s is offline; connect it before updating", n.Name)
 	}
+	// An update holds the server's one-operation-at-a-time lock for minutes:
+	// every create, test and removal of a running trial would time out.
+	h.tmu.Lock()
+	busy := h.job != nil && h.job.running && (h.job.req.Iran == id || h.job.req.Kharej == id)
+	h.tmu.Unlock()
+	if busy {
+		return fmt.Errorf("a test is running on %s; update it when the test is over (or stop the test)", n.Name)
+	}
 	h.umu.Lock()
 	if old := h.updates[id]; old != nil {
 		if busy, _ := old.status(time.Now()); busy {

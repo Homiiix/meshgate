@@ -56,7 +56,7 @@ func MeasureFailover(tc catalog.TunnelConfig) PingResult {
 	if ok {
 		return PingResult{OK: true, RTTMs: rtt, JitterMs: jit, LossPct: loss, Probe: "tunnel-echo"}
 	}
-	return pingDevice(eff.TunRemote4, Dev(tc.Name))
+	return pingDevice(eff.TunRemote4, PingFrom(eff))
 }
 
 // EngineReadyDir contains the systemd invocation that opened the sockets and

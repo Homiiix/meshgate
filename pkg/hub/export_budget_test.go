@@ -55,6 +55,10 @@ func SetGitHubBase(u string) (restore func()) {
 	return func() { githubBase = old }
 }
 
+// PutPairUnchecked stores a pair without the reserved-name check, as older
+// versions (or an interrupted trial) could leave one behind.
+func (h *Hub) PutPairUnchecked(s PairSpec) (Pair, error) { return h.putPair(s) }
+
 // DeployWithin exposes the budgeted deploy for tests.
 func (h *Hub) DeployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
 	return h.deployWithin(ctx, id, install, window)

@@ -133,15 +133,15 @@ func TestTrialClearsUntrackedTestTunnelHoldingTheTestPort(t *testing.T) {
 	iran := r.join("tehran", "10.0.0.1", iranEx)
 	kharej := r.join("frankfurt", "10.0.0.2", kharejEx)
 
-	// The owner's own tunnels: one ordinary, one whose name merely looks
-	// like a test tunnel but belongs to a hub pair.
+	// The owner's own tunnels: one ordinary, one whose name looks like a test
+	// tunnel but belongs to a hub pair (older versions allowed such names).
 	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 	defer cancel()
 	for _, s := range []hub.PairSpec{
 		{Name: "nfe", Iran: iran, Kharej: kharej, Method: "gre", Ports: []string{"6543"}},
 		{Name: "tr-1234abc", Iran: iran, Kharej: kharej, Method: "tcp", Ports: []string{"7000"}},
 	} {
-		p, err := r.hub.PutPair(s)
+		p, err := r.hub.PutPairUnchecked(s)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -408,12 +408,13 @@ func (h *Hub) RemoveNode(id string) error {
 	return h.saveLocked()
 }
 
-var pairName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,14}$`)
+// Pair names become tunnel names on the servers, which allow 10 characters.
+var pairName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,9}$`)
 
 func (h *Hub) validate(s *PairSpec, existingID string) error {
 	s.Name = strings.ToLower(strings.TrimSpace(s.Name))
 	if !pairName.MatchString(s.Name) {
-		return errors.New("name must be 1-15 characters: a-z, 0-9 and '-'")
+		return fmt.Errorf("name must be 1-%d characters: a-z, 0-9 and '-'", tunnel.MaxNameLen)
 	}
 	if s.Iran == s.Kharej {
 		return errors.New("choose two different servers")
@@ -431,6 +432,9 @@ func (h *Hub) validate(s *PairSpec, existingID string) error {
 		return fmt.Errorf("method %q is not available for new tunnels", s.Method)
 	}
 	s.Method = m.Name
+	if err := tunnel.CheckDevNames(s.Name, s.Method, 0); err != nil {
+		return err
+	}
 	if s.BackupMethod = strings.TrimSpace(s.BackupMethod); s.BackupMethod != "" {
 		if !catalog.BackupCompatible(s.Method, s.BackupMethod) {
 			return fmt.Errorf("%s cannot be the automatic backup of %s (it must work the same way: packet tunnel for packet tunnel, port forward for port forward; add-ons cannot be swapped in)", s.BackupMethod, s.Method)
@@ -446,6 +450,9 @@ func (h *Hub) validate(s *PairSpec, existingID string) error {
 	} else {
 		return fmt.Errorf("unknown profile %q", s.Profile)
 	}
+	if len(s.Ports) > 0 && tunnel.IPv6Only(s.Method) {
+		return fmt.Errorf("%s carries only IPv6, so ports cannot be forwarded over it; use 6to4 instead", s.Method)
+	}
 	for _, p := range h.st.Pairs {
 		if p.ID != existingID && p.Name == s.Name {
 			return fmt.Errorf("a pair named %q already exists", s.Name)
@@ -454,8 +461,16 @@ func (h *Hub) validate(s *PairSpec, existingID string) error {
 	return nil
 }
 
-// PutPair stores a new pair (state pending). Deploy realises it.
+// PutPair stores a new pair (state pending). Deploy realises it. Test-tunnel
+// names are refused: every trial removes tunnels with those names.
 func (h *Hub) PutPair(s PairSpec) (Pair, error) {
+	if n := strings.ToLower(strings.TrimSpace(s.Name)); isTrialPairName(n) {
+		return Pair{}, fmt.Errorf("%q is reserved for test tunnels; choose another name", n)
+	}
+	return h.putPair(s)
+}
+
+func (h *Hub) putPair(s PairSpec) (Pair, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err := h.validate(&s, ""); err != nil {
@@ -517,6 +532,11 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 			name = n.Name
 		}
 		return control.Report{}, fmt.Errorf("%s: %w", name, ErrOffline)
+	}
+	// Never send an operation the caller can no longer wait for: the node
+	// would carry it out (a create, say) while the hub reports a timeout.
+	if err := ctx.Err(); err != nil {
+		return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, err)
 	}
 	env := control.Envelope{V: control.Version, Node: nodeID, OpID: control.NewID(), PairID: pairID, Action: action,
 		Expires: time.Now().Add(min(h.opt.OpTimeout, control.MaxTTL)).UnixMilli()}
@@ -797,33 +817,48 @@ func (h *Hub) testWithin(ctx context.Context, id string, window time.Duration) (
 		return p, errors.New("pair is stopped; start it first")
 	}
 	var it, kt control.TestResult
-	var lastErr error
+	var iErr, kErr error
+	haveI, haveK := false, false
 	deadline := time.Now().Add(window)
 	// Probe calls share the window, so a hung probe cannot stretch it.
 	ctx, cancel := context.WithTimeout(ctx, window+2*time.Second)
 	defer cancel()
+	// side asks one server to test; a call cut off because the window closed
+	// keeps that server's last real answer instead of reporting a timeout.
+	side := func(node, name string, res *control.TestResult, rerr *error, have *bool) {
+		r, err := h.Call(ctx, node, id, control.ActTest, control.NamePayload{Name: name})
+		var t control.TestResult
+		if err == nil {
+			t, err = decodeResult[control.TestResult](r)
+		}
+		if err != nil && ctx.Err() != nil && *have {
+			return
+		}
+		*res, *rerr, *have = t, err, true
+	}
 	for attempt := 0; ; attempt++ {
-		lastErr = nil
-		if r, err := h.Call(ctx, p.Iran, id, control.ActTest, control.NamePayload{Name: p.IranTunnel}); err != nil {
-			lastErr = err
-		} else if it, err = decodeResult[control.TestResult](r); err != nil {
-			lastErr = err
-		}
-		if r, err := h.Call(ctx, p.Kharej, id, control.ActTest, control.NamePayload{Name: p.KharejTunnel}); err != nil {
-			lastErr = err
-		} else if kt, err = decodeResult[control.TestResult](r); err != nil {
-			lastErr = err
-		}
-		if lastErr == nil && it.OK && kt.OK {
+		// Kharej first: an add-on's echo responder starts with the Kharej
+		// test, and the Iran probe reaches it through the tunnel.
+		side(p.Kharej, p.KharejTunnel, &kt, &kErr, &haveK)
+		side(p.Iran, p.IranTunnel, &it, &iErr, &haveI)
+		if iErr == nil && kErr == nil && it.OK && kt.OK {
 			break
 		}
-		if time.Now().After(deadline) || ctx.Err() != nil {
+		wait := min(time.Duration(attempt+1)*time.Second, 5*time.Second, time.Until(deadline))
+		if wait <= 0 || ctx.Err() != nil {
 			break
 		}
 		select {
 		case <-ctx.Done():
-		case <-time.After(min(time.Duration(attempt+1)*time.Second, 5*time.Second)):
+		case <-time.After(wait):
 		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	lastErr := kErr
+	if iErr != nil {
+		lastErr = iErr
 	}
 	healthy := lastErr == nil && it.OK && kt.OK
 	q, err := h.updatePair(id, func(q *Pair) {

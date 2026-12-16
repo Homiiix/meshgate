@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"meshgate/pkg/catalog"
+	"meshgate/pkg/tunnel"
 )
 
 // DefaultTrialMethods is the Testing page's shortlist: the methods that most
@@ -21,11 +22,12 @@ var DefaultTrialMethods = []string{
 }
 
 // allTrialMethods is every active method a plain IPv4 pair can try: methods
-// that need an IPv6 underlay or a real TLS site name (SNI) are left out.
+// that need an IPv6 underlay or a real TLS site name (SNI) are left out, and
+// so are IPv6-only ones (sit, ip6ip6): the test probes the peer over IPv4.
 func allTrialMethods() []string {
 	var out []string
 	for _, m := range catalog.Methods {
-		if !m.Legacy && !m.IPv6Underlay && !m.TakesSNI {
+		if !m.Legacy && !m.IPv6Underlay && !m.TakesSNI && !tunnel.IPv6Only(m.Name) {
 			out = append(out, m.Name)
 		}
 	}

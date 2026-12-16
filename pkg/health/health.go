@@ -296,7 +296,7 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 			}
 		}
 		if t.TunRemote4 != "" {
-			out = append(out, pingCheck(g, tunnel.Dev(t.Name), t.TunRemote4))
+			out = append(out, pingCheck(g, tunnel.PingFrom(t), t.TunRemote4))
 		}
 	}
 

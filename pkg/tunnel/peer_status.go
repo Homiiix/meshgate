@@ -33,8 +33,8 @@ func VerifiedPeer(tc catalog.TunnelConfig, local Status) bool {
 	if ip == nil || ip.To4() == nil || ip.IsUnspecified() || ip.IsLoopback() {
 		return false
 	}
-	// Pin the probe to the device so a route on another tunnel cannot confirm this one.
-	_, err := Run("ping", "-4", "-n", "-I", Dev(tc.Name), "-c", "1", "-w", "1", ip.String())
+	// Pin the probe to the tunnel so a route on another tunnel cannot confirm this one.
+	_, err := Run("ping", "-4", "-n", "-I", PingFrom(tc), "-c", "1", "-w", "1", ip.String())
 	return err == nil
 }
 
