@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.4.1]
+
+### Hub dashboard
+
+- Create a tunnel in three steps: choose the servers, pick a method, then review ports and automatic backup. Search by name or purpose, filter for encryption, or use the last completed test for that route. Comparing methods keeps your draft.
+- The dashboard adapts to phones, tablets and wide screens. Long errors wrap, chart labels fit narrow screens, and both themes use clearer status colors.
+- Keyboard users can reach filtered methods and keep focus when the catalog changes. Existing CLI commands and tunnel behavior are unchanged.
+
 ## [2.4.0]
 
 ### Command line

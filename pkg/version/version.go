@@ -9,7 +9,7 @@
 package version
 
 // Version is the release version.
-var Version = "2.4.0"
+var Version = "2.4.1"
 
 // RepoSlug is this fork's GitHub owner/repo. The install URL, the update check,
 // and the self-update script derive from it.
