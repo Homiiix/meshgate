@@ -36,6 +36,16 @@ profile_txq() {
     esac
 }
 
+# A multi_queue TUN/TAP device gets an mq qdisc whose fq_codel child reserves
+# memory proportional to txqueuelen (about 6 MB per 1000 slots on 6.8).  The
+# hyper value of 20000 costs ~200 MB of unreclaimable slab per interface on a
+# 1 GB VPS and OOM-kills the hub; 1000 is already far more than the local
+# userspace engine can drain.
+tuntap_txq() {
+    local txq="$1"
+    if [[ "${txq}" -gt 1000 ]]; then echo 1000; else echo "${txq}"; fi
+}
+
 # Wait for the xtables lock rather than losing rules during concurrent updates.
 iptables() { command iptables -w 10 "$@"; }
 
@@ -143,6 +153,7 @@ fw_apply() {
 tune_dev() {
     local d="$1" cpus mask q txq
     txq="$(profile_txq)"
+    if [[ -e "/sys/class/net/${d}/tun_flags" ]]; then txq="$(tuntap_txq "${txq}")"; fi
     ip link set dev "${d}" mtu "${MTU}" txqueuelen "${txq}" up
     sysctl -qw "net.ipv4.conf.${d//./\/}.rp_filter=2" 2>/dev/null || true
     if [[ "${RATE_MBIT}" -gt 0 ]]; then
@@ -331,7 +342,7 @@ cmd_up() {
                 local rev_local="172.31.${INDEX}.1" rev_remote="172.31.${INDEX}.2"
                 [[ "${ROLE}" == "kharej" ]] && { rev_local="172.31.${INDEX}.2"; rev_remote="172.31.${INDEX}.1"; }
                 ip tuntap add dev "${DEV}-r" mode tun multi_queue 2>/dev/null || ip tuntap add dev "${DEV}-r" mode tun
-                ip link set dev "${DEV}-r" mtu 9000 txqueuelen "$(profile_txq)" up
+                ip link set dev "${DEV}-r" mtu 9000 txqueuelen "$(tuntap_txq "$(profile_txq)")" up
                 ip addr add "${rev_local}" peer "${rev_remote}/32" dev "${DEV}-r"
                 LOCAL_IP="${rev_local}"
                 REMOTE_IP="${rev_remote}"
