@@ -335,6 +335,7 @@ func (m *menu) tunnelForm(p pairInfo) {
 	}
 	edit := p.ID != ""
 	s := p.PairSpec
+	original := p.PairSpec
 	fmt.Println(bold("\n1 · Route"))
 	for {
 		s.Name = strings.ToLower(ask("Name (1-10 letters, numbers or hyphens)", p.Name))
@@ -392,27 +393,31 @@ func (m *menu) tunnelForm(p pairInfo) {
 	if !ok {
 		return
 	}
-	args := []string{"create", s.Name}
-	prompt := "Create this tunnel on both servers?"
-	if edit {
-		args = []string{"edit", p.ID}
-		prompt = "Rebuild this tunnel? Traffic will pause briefly."
-		if s.Name != p.Name {
-			args = append(args, "-name", s.Name)
-		}
-	}
-	for _, field := range [][3]string{
+	fields := [][3]string{
 		{"-iran", s.Iran, p.Iran}, {"-kharej", s.Kharej, p.Kharej}, {"-method", s.Method, p.Method},
 		{"-ports", strings.Join(s.Ports, ","), strings.Join(p.Ports, ",")},
 		{"-profile", s.Profile, p.Profile}, {"-backup", s.BackupMethod, p.BackupMethod},
-	} {
-		if !edit || field[1] != field[2] {
-			args = append(args, field[0], orDefault(field[1], "none"))
+	}
+	changed := !edit || s.Name != p.Name
+	for _, field := range fields {
+		if field[1] != field[2] {
+			changed = true
 		}
 	}
-	if len(args) == 2 {
+	if !changed {
 		fmt.Println("Nothing changed.")
 		return
+	}
+	args := []string{"create", s.Name}
+	prompt := "Create this tunnel on both servers?"
+	// Send the complete reviewed settings, not just deltas, so another edit
+	// between form and dispatch cannot silently change what gets applied.
+	if edit {
+		args = []string{"edit", p.ID, "-name", s.Name}
+		prompt = "Rebuild this tunnel? Traffic will pause briefly."
+	}
+	for _, field := range fields {
+		args = append(args, field[0], orDefault(field[1], "none"))
 	}
 	fmt.Println(bold("\nReview · " + s.Name + " · " + route))
 	kv("Method", s.Method)
@@ -425,8 +430,34 @@ func (m *menu) tunnelForm(p pairInfo) {
 		return
 	}
 	if confirm(&opts{}, prompt) {
+		if edit && !m.unchangedPair(p, original) {
+			return
+		}
 		m.run("tunnel", args...)
 	}
+}
+
+// unchangedPair reloads the tunnel right before dispatch. If another client
+// edited it while the form was open, discard the stale review instead of
+// overwriting that edit.
+func (m *menu) unchangedPair(p pairInfo, reviewed hub.PairSpec) bool {
+	s, err := m.c.state()
+	if err != nil {
+		fmt.Println(red("✗") + " " + err.Error())
+		return false
+	}
+	m.s = s
+	for _, current := range s.Pairs {
+		if current.ID != p.ID {
+			continue
+		}
+		if samePairSpec(current.PairSpec, reviewed) {
+			return true
+		}
+		break
+	}
+	fmt.Println(yellow("This tunnel changed since you opened the form. Nothing was sent; reopen Edit to review the latest settings."))
+	return false
 }
 
 func askForwards(mi methodInfo, current []string) ([]string, bool) {

@@ -15,7 +15,7 @@ func TestMethodFilters(t *testing.T) {
 		t.Helper()
 		code, out := mg(t, dir, append([]string{"methods", "-json"}, args...)...)
 		var ms []methodInfo
-		if code != 0 || json.Unmarshal([]byte(out), &ms) != nil || ms == nil {
+		if code != 0 || json.Unmarshal([]byte(out), &ms) != nil {
 			t.Fatalf("methods %v: exit %d %q", args, code, out)
 		}
 		return ms
@@ -45,7 +45,11 @@ func TestMethodFilters(t *testing.T) {
 	if len(list("-goal", "ethernet", "-search", "game-kcp")) != 0 || len(list("-family", "L3-Direct", "-encrypted", "-search", "gre")) == len(list("-family", "L3-Direct", "-search", "gre")) {
 		t.Fatal("filters must exclude non-matches")
 	}
-	code, out := mg(t, dir, "methods", "-goal", "typo")
+	code, out := mg(t, dir, "methods", "-family", "missing", "-json")
+	if code != 0 || strings.TrimSpace(out) != "null" {
+		t.Fatalf("legacy empty family JSON: %q", out)
+	}
+	code, out = mg(t, dir, "methods", "-goal", "typo")
 	want(t, code, out, 2, "-goal")
 	code, out = mg(t, dir, "methods", "-v", "-goal", "ports", "-search", "game-kcp")
 	want(t, code, out, 0, "game-kcp")

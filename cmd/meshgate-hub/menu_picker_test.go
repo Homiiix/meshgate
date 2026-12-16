@@ -114,6 +114,31 @@ func TestGuidedTunnelMenu(t *testing.T) {
 	if !m.refresh() || m.s.Pairs[0].Method != "gre" || m.s.Pairs[0].BackupMethod != "" {
 		t.Fatalf("incompatible fallback survived: %s", out)
 	}
+	q = m.s.Pairs[0]
+	out = menuInput(t, "web2\n\n\n\n\n\ny\n", func() { m.editTunnel(q) })
+	if !m.refresh() || m.s.Pairs[0].Name != "web2" || m.s.Pairs[0].Method != "gre" || strings.Join(m.s.Pairs[0].Ports, ",") != "443,8443=443" || m.s.Pairs[0].Profile != "eco" {
+		t.Fatalf("rename lost settings: %s", out)
+	}
+}
+
+func TestGuidedEditRejectsStaleReview(t *testing.T) {
+	menuTerminal(t)
+	dir := cliHub(t)
+	code, out := mg(t, dir, "tunnel", "create", "web", "-iran", "teh", "-kharej", "frank", "-method", "gre", "-ports", "443")
+	want(t, code, out, 0, "healthy")
+	m := &menu{o: &opts{dir: dir}, c: newClient(dir)}
+	if !m.refresh() {
+		t.Fatal("load")
+	}
+	original := m.s.Pairs[0]
+	// The menu holds this snapshot while another client changes the ports.
+	code, out = mg(t, dir, "tunnel", "edit", "web", "-ports", "8443")
+	want(t, code, out, 0, "healthy", "8443")
+	out = menuInput(t, "\nn\n\n\neco\n\ny\n", func() { m.editTunnel(original) })
+	want(t, 0, out, 0, "Review", "443", "changed since")
+	if !m.refresh() || len(m.s.Pairs) != 1 || strings.Join(m.s.Pairs[0].Ports, ",") != "8443" || m.s.Pairs[0].Profile != original.Profile {
+		t.Fatal("stale edit applied")
+	}
 }
 
 func TestGuidedCancelAndNoImplicitDeployment(t *testing.T) {

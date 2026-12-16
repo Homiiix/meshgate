@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -51,8 +52,14 @@ type methodFilter struct {
 	encrypted            bool
 }
 
+func samePairSpec(a, b hub.PairSpec) bool {
+	return a.Name == b.Name && a.Iran == b.Iran && a.Kharej == b.Kharej && a.Method == b.Method &&
+		a.Profile == b.Profile && a.BackupMethod == b.BackupMethod && slices.Equal(a.Ports, b.Ports)
+}
+
 func (f methodFilter) apply(methods []methodInfo) []methodInfo {
-	ms := make([]methodInfo, 0)
+	// Keep nil for no matches so `-json` stays `null`, as it did before filters.
+	var ms []methodInfo
 	q := strings.ToLower(strings.TrimSpace(f.search))
 	for _, m := range methods {
 		if !m.matchesGoal(f.goal) || f.encrypted && !m.Encrypted || f.family != "" && !strings.EqualFold(f.family, m.Family) {
