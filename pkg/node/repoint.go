@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"regexp"
 	"strconv"
 	"time"
@@ -62,7 +63,18 @@ func Repoint(ctx context.Context, dir, addr string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	old := id
+	lock, err := lockIdentity(dir)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	current, err := LoadIdentity(dir)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(current, id) {
+		return errors.New("node identity changed during check; retry")
+	}
 	id.Hub = endpoint
-	return saveIdentityIfCurrent(dir, id, &old)
+	return saveIdentity(dir, id)
 }

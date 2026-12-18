@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"meshgate/pkg/control"
 	"meshgate/pkg/hub"
 	"meshgate/pkg/node"
@@ -36,6 +38,46 @@ func startMoveHub(t *testing.T, dir string) *rig {
 	stop := func() { cancel(); h.Close(); srv.Close() }
 	t.Cleanup(stop)
 	return &rig{t: t, hub: h, srv: srv, ctx: ctx, stop: stop}
+}
+
+func TestContendedIdentityLockDoesNotConsumeJoin(t *testing.T) {
+	r := startMoveHub(t, t.TempDir())
+	dir := t.TempDir()
+	token := func() string {
+		tok, err := r.hub.NewJoinToken(time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tok
+	}
+	original, err := node.Join(r.ctx, token(), dir, "original", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Model a repoint holding the identity lock across compare and fsync.
+	lk, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lk.Close()
+	if err := unix.Flock(int(lk.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		t.Fatal(err)
+	}
+	oneUse := token()
+	first, err := node.Join(r.ctx, oneUse, dir, "replacement", "")
+	if unlock := unix.Flock(int(lk.Fd()), unix.LOCK_UN); unlock != nil {
+		t.Fatal(unlock)
+	}
+	if err == nil || !strings.Contains(err.Error(), "lock node identity") || first.Node != "" {
+		t.Error("expected contention before enrollment", err)
+	}
+	local, err := node.LoadIdentity(dir)
+	if err != nil || !reflect.DeepEqual(local, original) || len(r.hub.Nodes()) != 1 {
+		t.Error("failed join changed the local or remote enrollment", err)
+	}
+	if _, err := node.Join(r.ctx, oneUse, dir, "replacement", ""); err != nil {
+		t.Fatal("could not reuse the token after unlock", err)
+	}
 }
 
 func TestHubMoveAndRollback(t *testing.T) {
