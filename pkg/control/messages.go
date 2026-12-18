@@ -30,6 +30,7 @@ type Frame struct {
 const (
 	FrameChallenge = "challenge"
 	FrameHello     = "hello"
+	FrameProbe     = "probe" // mutual identity check only; never registers a session
 	FrameEnroll    = "enroll"
 	FrameWelcome   = "welcome"
 	FrameError     = "error"

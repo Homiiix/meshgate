@@ -200,6 +200,7 @@ func main() {
   node join '<token>' [-name N] [-ip A]   connect this server to a MeshGate Hub
   node run                     hub control channel (its service, meshgate-node, runs this)
   node status                  show the hub this server is joined to
+  node repoint HOST:PORT [-no-service]   verify and use a moved hub without joining again
   proxy-serve                  run the built-in SOCKS5/HTTP proxy (its service runs this)
   optimize                     apply BBR and buffer tuning
   catalog                      list tunnel methods

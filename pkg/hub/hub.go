@@ -1090,6 +1090,16 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = ws.WriteJSON(control.Frame{Type: control.FrameWelcome, Node: id})
 		ws.Close()
+	case control.FrameProbe:
+		// Check a move without touching enrollment, last seen or the live connection.
+		n, ok := h.node(f.Node)
+		both := append(nonce, f.Nonce...)
+		if !ok || len(f.Nonce) != 32 || !control.VerifyHello(n.PubKey, f.Node, "probe", both, f.Sig) {
+			refuse("unknown node or bad signature")
+			return
+		}
+		_ = ws.WriteJSON(control.Frame{Type: control.FrameProbe, Node: f.Node, Sig: control.SignHello(h.key, f.Node, "proof", both)})
+		ws.Close()
 	case control.FrameHello:
 		n, ok := h.node(f.Node)
 		if !ok || !control.VerifyHello(n.PubKey, f.Node, f.PublicIP, nonce, f.Sig) {
