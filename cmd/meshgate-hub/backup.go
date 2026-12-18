@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -17,21 +18,42 @@ import (
 func backupPhrase(prompt string) (string, error) {
 	fd := int(os.Stdin.Fd())
 	original, err := unix.IoctlGetTermios(fd, unix.TCGETS)
+	var line []byte
 	if err == nil {
+		interrupted := make(chan os.Signal, 1)
+		signal.Notify(interrupted, os.Interrupt, unix.SIGTERM, unix.SIGHUP, unix.SIGQUIT, unix.SIGTSTP)
+		defer signal.Stop(interrupted)
 		quiet := *original
 		quiet.Lflag &^= unix.ECHO | unix.ECHONL
 		if err := unix.IoctlSetTermios(fd, unix.TCSETS, &quiet); err != nil {
 			return "", err
 		}
 		fmt.Fprint(os.Stderr, prompt)
-	} else if !errors.Is(err, unix.ENOTTY) {
-		return "", err
-	}
-	terminal := err == nil
-	line, err := in().ReadSlice('\n')
-	if terminal {
+		// A terminal read can block indefinitely. On interruption discard the
+		// partial line and restore echo before the one-shot CLI exits.
+		type result struct {
+			data []byte
+			err  error
+		}
+		done := make(chan result, 1)
+		go func() {
+			b, e := in().ReadSlice('\n')
+			done <- result{b, e}
+		}()
+		select {
+		case <-interrupted:
+			err = errors.Join(errors.New("backup prompt interrupted"), unix.IoctlSetTermios(fd, unix.TCSETSF, original))
+			fmt.Fprintln(os.Stderr)
+			return "", err
+		case r := <-done:
+			line, err = r.data, r.err
+		}
 		err = errors.Join(err, unix.IoctlSetTermios(fd, unix.TCSETS, original))
 		fmt.Fprintln(os.Stderr)
+	} else if errors.Is(err, unix.ENOTTY) {
+		line, err = in().ReadSlice('\n')
+	} else {
+		return "", err
 	}
 	if err != nil {
 		return "", errors.New("could not read backup passphrase: supply a complete line, twice for backup")
@@ -41,6 +63,10 @@ func backupPhrase(prompt string) (string, error) {
 
 func cmdBackup(o *opts, cmd string, args []string) error {
 	usage := cmd + " FILE [-dir DIR] [-json]"
+	if cmd == "restore" {
+		o.dir = "" // never inherit the live hub directory
+		usage = "restore FILE -dir NEW_DIR [-json]"
+	}
 	pos, err := parse(flags(o, cmd, usage), args, 1, 1)
 	if err != nil {
 		return err

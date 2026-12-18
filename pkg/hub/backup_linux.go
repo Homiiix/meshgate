@@ -281,7 +281,7 @@ func ReadBackup(file, pass, dest string) (BackupInfo, error) {
 		return zero, err
 	}
 	defer os.RemoveAll(stage)
-	stateJSON, err := json.MarshalIndent(&s.State, "", "  ")
+	stateJSON, err := marshalState(&s.State)
 	if err != nil {
 		return zero, err
 	}
