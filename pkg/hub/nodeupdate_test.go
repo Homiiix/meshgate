@@ -1,9 +1,12 @@
 package hub_test
 
 import (
+	"archive/tar"
+	"compress/gzip"
 	"context"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -167,7 +170,13 @@ func TestNodeUpdateRefusesOfflineNode(t *testing.T) {
 }
 
 func TestUpdateBundleNeedsEnrolledNodeSignature(t *testing.T) {
-	r := rigWith(t, hub.Options{BundleDir: updateBundleDir(t)})
+	bundle := updateBundleDir(t)
+	for _, name := range []string{"hub.mgb", "meshgate-linux-arm64"} {
+		if err := os.WriteFile(filepath.Join(bundle, name), []byte("MGB1private"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := rigWith(t, hub.Options{BundleDir: bundle})
 	tok, _ := r.hub.NewJoinToken(time.Minute)
 	dir := t.TempDir()
 	id, err := node.Join(r.ctx, tok, dir, "upd", "10.0.0.1")
@@ -190,5 +199,28 @@ func TestUpdateBundleNeedsEnrolledNodeSignature(t *testing.T) {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/gzip" {
 		t.Fatalf("signed update bundle fetch: %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	gz, err := gzip.NewReader(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	count := 0
+	for {
+		entry, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasSuffix(entry.Name, ".mgb") || strings.HasSuffix(entry.Name, "arm64") {
+			t.Errorf("backup served as %s", entry.Name)
+		}
+		count++
+	}
+	if count != 5 {
+		t.Fatalf("got %d entries", count)
 	}
 }

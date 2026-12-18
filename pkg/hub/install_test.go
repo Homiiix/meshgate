@@ -40,7 +40,7 @@ func TestOneLineInstallServesScriptAndBundlePinned(t *testing.T) {
 	for name, body := range map[string]string{
 		"install.sh": "#!/bin/sh\n", "SHA256SUMS": "x\n", "meshgate-kernel.sh": "k\n",
 		"meshgate-linux-amd64": "bin", "meshgate-engine-linux-amd64": "eng", "meshgate-hub.service": "[Unit]\n",
-		"hub.mgb": "private backup", "snapshot": "archive without extension",
+		"meshgate-linux-arm64": "MGB1private backup", "hub.mgb": "private backup", "snapshot": "archive without extension",
 	} {
 		if err := os.WriteFile(filepath.Join(bundle, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
@@ -75,8 +75,8 @@ func TestOneLineInstallServesScriptAndBundlePinned(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetch script: %v", err)
 	}
-	if !strings.Contains(script, tok) || !strings.Contains(script, `main "$@"`) || !strings.Contains(script, "ARCHS='amd64'") {
-		t.Fatalf("script:\n%s", script)
+	if !strings.Contains(script, tok) || !strings.Contains(script, `main "$@"`) || !strings.Contains(script, `ARCHS='amd64'`) {
+		t.Fatal("missing token or incorrect list of bundle architectures")
 	}
 	if out, err := exec.Command("bash", "-n", "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("script does not parse: %v %s", err, out)

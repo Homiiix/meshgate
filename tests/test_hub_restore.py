@@ -53,6 +53,8 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
                 body += 'echo meshgate test\n'
             (d / 'bundle' / name).write_text(body)
             sums.append(hashlib.sha256(body.encode()).hexdigest() + '  ' + name)
+        sums.append(hashlib.sha256(b'arm binary').hexdigest() + '  meshgate-linux-arm64')
+        (d / 'bundle/meshgate-linux-arm64').write_text('MGB1private')
         (d / 'bundle/SHA256SUMS').write_text('\n'.join(sums) + '\n')
         (d / 'bundle/other.mgb').write_text('private archive')
         (d / 'bundle/unlisted').write_text('not a release file')
@@ -110,12 +112,22 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
         self.assertNotIn('restore ', log.read_text()[len(before):])
         self.assertFalse(target.exists())
         hub.write_bytes(clean)
+        # A dependency may exist even when there is no hub unit or boot link.
+        wants = d / 'etc/systemd/system/multi-user.target.d'
+        wants.mkdir()
+        (wants / 'stale.conf').write_text('[Unit]\nWants=meshgate-hub.service\n')
         result = run()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('systemctl enable --now meshgate-hub', result.stdout)
         self.assertEqual((target / 'hub.json').read_text(), 'restored\n')
         self.assertTrue((target / 'bundle/meshgate-linux-amd64').is_file())
-        for name in ['hub.mgb', 'other.mgb', 'unlisted']:
+        with self.subTest(case='boot dependency'):
+            guard = d / 'etc/systemd/system/meshgate-hub.service.d/restore.conf'
+            self.assertTrue(guard.is_file())
+            link = d / 'etc/systemd/system/multi-user.target.wants/meshgate-hub.service'
+            self.assertIn('ConditionPathExists=' + str(link), guard.read_text())
+            self.assertFalse(link.exists())
+        for name in ['hub.mgb', 'other.mgb', 'unlisted', 'meshgate-linux-arm64']:
             self.assertFalse((target / 'bundle' / name).exists(), name)
         no_activation = r'(?m)^(?:.*(?:enable|start) .*meshgate-hub|join|passwd|node join)'
         self.assertNotRegex(log.read_text(), no_activation)

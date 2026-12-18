@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gorilla/websocket"
@@ -57,8 +58,8 @@ func TestRepointPreservesConcurrentJoin(t *testing.T) {
 	if err := saveIdentity(dir, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := Repoint(context.Background(), dir, srv.Listener.Addr().String()); err == nil {
-		t.Error("accepted stale identity")
+	if err := Repoint(context.Background(), dir, srv.Listener.Addr().String()); err == nil || !strings.Contains(err.Error(), "node identity changed") {
+		t.Errorf("expected stale identity rejection, got %v", err)
 	}
 	got, err := LoadIdentity(dir)
 	if err != nil || got.Node != "new" || got.Hub != id.Hub {
