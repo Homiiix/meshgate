@@ -15,10 +15,10 @@ import (
 	"meshgate/pkg/node"
 )
 
-// nodeCommand handles `meshgate node join|run|status`.
+// nodeCommand handles `meshgate node join|repoint|run|status`.
 func nodeCommand(args []string) {
 	if len(args) == 0 {
-		log.Fatal("usage: meshgate node join '<token>' | run | status")
+		log.Fatal("usage: meshgate node join '<token>' | repoint HOST:PORT | run | status")
 	}
 	switch args[0] {
 	case "join":
@@ -48,6 +48,23 @@ func nodeCommand(args []string) {
 			log.Fatalf("joined, but starting meshgate-node failed: %v\nstart it with: systemctl enable --now meshgate-node", err)
 		}
 		fmt.Println("meshgate-node service is running; this server now appears online in the hub.")
+	case "repoint":
+		if len(args) < 2 || len(args) > 3 || (len(args) == 3 && args[2] != "-no-service") {
+			log.Fatal("usage: meshgate node repoint HOST:PORT [-no-service]")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := node.Repoint(ctx, cli.StoreDir, args[1]); err != nil {
+			log.Fatalf("hub address unchanged: %v", err)
+		}
+		if len(args) == 3 {
+			fmt.Println("Hub verified and saved. Restart the node control channel to reconnect.")
+			return
+		}
+		if out, err := exec.Command("systemctl", "restart", "meshgate-node").CombinedOutput(); err != nil {
+			log.Fatalf("hub address saved but service restart failed: %v: %s; retry: systemctl restart meshgate-node", err, out)
+		}
+		fmt.Println("Hub verified. Restarted meshgate-node; check meshgate-hub servers on the new hub.")
 	case "run":
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()

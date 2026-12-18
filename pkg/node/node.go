@@ -19,11 +19,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
+	"golang.org/x/sys/unix"
 
 	"meshgate/pkg/atomicfile"
 	"meshgate/pkg/catalog"
@@ -92,8 +94,31 @@ func LoadIdentity(dir string) (Identity, error) {
 }
 
 func saveIdentity(dir string, id Identity) error {
+	return saveIdentityIfCurrent(dir, id, nil)
+}
+
+// Serialize the final compare and rename with other repoints and joins.
+// Lock the directory: the inode of node.json changes on every save.
+func saveIdentityIfCurrent(dir string, id Identity, expected *Identity) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
+	}
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err = unix.Flock(int(d.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
+		return fmt.Errorf("lock node identity: %w", err)
+	}
+	if expected != nil {
+		cur, err := LoadIdentity(dir)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(cur, *expected) {
+			return errors.New("node identity changed during check; retry")
+		}
 	}
 	b, err := json.MarshalIndent(id, "", "  ")
 	if err != nil {
