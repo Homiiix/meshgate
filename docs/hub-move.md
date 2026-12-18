@@ -2,7 +2,7 @@
 
 ## Move to another server with one command
 
-1. Prepare a **fresh** server with no MeshGate on it. Open TCP 8443 there, and TCP 80 if you use a free public certificate. In the dashboard, update older servers first: **Overview → Update all servers**.
+1. Pick the new server: either a **fresh** server with no MeshGate on it, or **one of this hub's own servers** (for example the Kharej end of your tunnels). Open TCP 8443 there, and TCP 80 if you use a free public certificate. In the dashboard, update all servers first: **Overview → Update all servers**. A server of this hub must run the hub's MeshGate version.
 2. On the old hub, open **Overview → Move this hub to another server**. Enter the new server's address, for example `203.0.113.7` or `hub.example.org`. Port 8443 is used unless you add another. Click **Create move command**. From a terminal on the old hub, `sudo meshgate-hub move -to 203.0.113.7` prints the same command.
 3. Run the command as root on the new server. It looks like an Add server line:
 
@@ -15,9 +15,9 @@ The command works once, for one hour. It does the following:
 1. Downloads this hub's MeshGate version from the old hub.
 2. Checks that the old hub and every connected server can reach the new address. If one cannot (port closed, address leads elsewhere, a server blocked from the new IP), it stops before anything changes and names that server. With **Move anyway** (`-force`) it goes ahead, and you run `sudo meshgate node repoint NEW-ADDRESS:8443` on those servers later.
 3. Waits for running deployments, tests and updates on the old hub to finish. Then it pauses changes there and copies the settings, encrypted with a new random passphrase.
-4. Installs MeshGate on the new server with those settings and starts the hub there.
+4. Installs MeshGate on the new server with those settings and starts the hub there. On one of the hub's own servers it only adds the hub: its MeshGate, services and tunnels are not touched.
 5. Asks the old hub to move every connected server. Each server checks the new hub's certificate, signing key and its own enrollment before it saves the new address. Tunnels keep running; only each server's control connection restarts.
-6. Adds the new server to its own hub.
+6. Adds a fresh server to its own hub. A server that was already on the hub just moves to it like the others.
 
 Sign in to the new dashboard with your existing login.
 
@@ -30,9 +30,9 @@ Sign in to the new dashboard with your existing login.
 **If something goes wrong**
 
 - If the address check, the copy or the installation fails, or you stop the command (Ctrl-C) before servers are moved, the old hub resumes accepting changes and no server changes. The hub started on the new server is stopped.
-- Once servers are being moved, the move finishes on the old hub even if the command on the new server is interrupted, and the new hub keeps running. Run the same command again to see the result, or `sudo meshgate-hub move -status` on the old hub.
+- Once servers are being moved, the move finishes on the old hub even if the command on the new server is interrupted, or the old hub restarts, and the new hub keeps running. See the result with `sudo meshgate-hub move -status` on the old hub.
 - The move is cancelled only when every server that could move answered that it cannot use the new hub: then the old hub resumes, every server stays where it was and the new hub is stopped. As soon as one server moved, or may have moved, the old hub retires and sends the others on when they reconnect. It never takes control back.
-- After a cancelled attempt the new server keeps a stopped copy of the hub. To try again on the same server, first remove MeshGate there with `sudo meshgate`, then **Uninstall**, and also remove the dashboard. Then create a new move command.
+- After a cancelled attempt the new server keeps a stopped copy of the hub. To try again on the same server, first remove it: on a fresh server remove MeshGate with `sudo meshgate`, then **Uninstall**, and also remove the dashboard; on one of the hub's servers remove only the hub (`sudo systemctl disable --now meshgate-hub`, then delete `/etc/meshgate-hub`, `/usr/local/bin/meshgate-hub` and `/etc/systemd/system/meshgate-hub.service*`). Then create a new move command.
 - If the command dies without cleaning up (for example the server loses power) after the copy, the old hub resumes changes after 20 minutes. To resume at once, run **Cancel move** in the dashboard or `sudo meshgate-hub move -cancel`.
 - To go back after a finished move:
   1. Turn the new hub off.

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -86,7 +88,7 @@ func cmdMove(o *opts, args []string) error {
 	if o.json {
 		return printJSON(v)
 	}
-	fmt.Println("Run this as root on the NEW server (" + v.To + "). It must be a fresh server without MeshGate:")
+	fmt.Println("Run this as root on the NEW server (" + v.To + "), a fresh server or one of this hub's servers:")
 	fmt.Println()
 	fmt.Println("  " + bold(v.Command))
 	fmt.Println()
@@ -107,7 +109,8 @@ var moveListenToken = regexp.MustCompile(`^[0-9a-f]{16,128}$`)
 var moveListenFor = 2 * time.Minute
 
 // moveListen answers the old hub's reachability check during a move: it
-// serves TOKEN over TLS with a throwaway certificate on ADDR for two minutes.
+// serves sha256(TOKEN) over TLS with a throwaway certificate on ADDR for two
+// minutes.
 // The move script runs it before MeshGate is installed here.
 func moveListen(args []string) int {
 	if len(args) != 2 || !moveListenToken.MatchString(args[1]) {
@@ -124,9 +127,13 @@ func moveListen(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
+	// Serve only a hash of the token: anyone can read this listener, and
+	// the old hub hands out its settings only to whoever holds the token.
+	sum := sha256.Sum256([]byte(args[1]))
+	answer := hex.EncodeToString(sum[:])
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /meshgate-move-check", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, args[1])
+		fmt.Fprint(w, answer)
 	})
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second,
 		TLSConfig: &tls.Config{Certificates: []tls.Certificate{cert}}}

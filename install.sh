@@ -272,21 +272,36 @@ elif [[ -z "${OFFLINE_SRC}" ]]; then
     die "install util-linux (flock) first"
 fi
 
+# A one-line hub move may add the hub to one of the hub's own servers. Its
+# MeshGate (already the hub's version) stays as it is: only the hub is added.
+ONTO_NODE=0
+if [[ -n "$HUB_RESTORE" && "${MESHGATE_RESTORE_ONTO_NODE:-0}" == 1 ]]; then
+    ONTO_NODE=1
+fi
 if [[ -n "$HUB_RESTORE" ]]; then
     [[ -f "$HUB_RESTORE" && ! -L "$HUB_RESTORE" ]] || die "expected a regular backup file"
     [[ "${MESHGATE_LOCAL:-0}" != 1 ]] || die "restore requires a release, not a local build"
     # Detect even dangling boot links: installing the missing unit could
     # otherwise activate the restored identity at the next boot.
-    for path in /etc/meshgate /etc/meshgate-hub /usr/local/bin/meshgate{,-*} /usr/local/lib/meshgate \
-        /etc/systemd/system/{,*.wants/,*.requires/}meshgate* /run/systemd/system/{,*.wants/,*.requires/}meshgate*; do
-        [[ ! -e "$path" && ! -L "$path" ]] || die "restore needs a fresh server: $path already exists"
+    if [[ "$ONTO_NODE" == 1 ]]; then
+        [[ -x /usr/local/bin/meshgate && -f /etc/meshgate/node.json ]] || die "expected a server that already runs MeshGate"
+        restore_paths=(/etc/meshgate-hub /usr/local/bin/meshgate-hub /etc/systemd/system/{,*.wants/,*.requires/}meshgate-hub.service{,.d}
+            /run/systemd/system/{,*.wants/,*.requires/}meshgate-hub.service{,.d})
+        unit_pattern='^meshgate-hub[.]service$' busy="this server already has a MeshGate Hub"
+    else
+        restore_paths=(/etc/meshgate /etc/meshgate-hub /usr/local/bin/meshgate{,-*} /usr/local/lib/meshgate
+            /etc/systemd/system/{,*.wants/,*.requires/}meshgate* /run/systemd/system/{,*.wants/,*.requires/}meshgate*)
+        unit_pattern='^meshgate' busy="restore needs a fresh server"
+    fi
+    for path in "${restore_paths[@]}"; do
+        [[ ! -e "$path" && ! -L "$path" ]] || die "$busy: $path already exists"
     done
     # A pattern with no match exits 1 on current systemd, so list every
     # service file (never empty under systemd) and filter here.
     all_units="$(systemctl list-unit-files --no-legend --type=service)" && [[ -n "$all_units" ]] \
         || die "cannot check existing MeshGate services"
-    existing_units="$(awk '$1 ~ /^meshgate/' <<<"$all_units")"
-    [[ -z "$existing_units" ]] || die "restore needs a fresh server without MeshGate services"
+    existing_units="$(awk -v p="$unit_pattern" '$1 ~ p' <<<"$all_units")"
+    [[ -z "$existing_units" ]] || die "restore needs a server without MeshGate services: $(awk '{printf "%s ", $1}' <<<"$existing_units")"
 fi
 
 if [[ -n "${OFFLINE_SRC}" ]]; then
@@ -559,6 +574,11 @@ if [[ -n "$HUB_RESTORE" ]]; then
     # supplies the passphrase in a private file instead of a terminal.
     install_stage=restore-hub
     chmod 0700 "${WORK}/meshgate-hub-linux-${ARCH}"
+    if [[ "$ONTO_NODE" == 1 ]]; then
+        chmod 0700 "${WORK}/meshgate-linux-${ARCH}"
+        [[ "$("${WORK}/meshgate-linux-${ARCH}" version 2>/dev/null)" == "$(/usr/local/bin/meshgate version 2>/dev/null)" ]] \
+            || die "this server runs another MeshGate version than the hub; update it from the hub first (Update all servers)"
+    fi
     pass_src=/dev/tty restore_out=/dev/stdout
     if [[ -n "${MESHGATE_RESTORE_PASSFILE:-}" ]]; then
         pass_src="$MESHGATE_RESTORE_PASSFILE" restore_out=/dev/null
@@ -580,8 +600,12 @@ atomic_binary() {
         die "cannot install $2"
     fi
 }
+# On one of the hub's servers (ONTO_NODE) the same MeshGate version already
+# runs: leave its programs and services, and so its tunnels, untouched.
+if [[ "$ONTO_NODE" == 0 ]]; then
 atomic_binary "${WORK}/meshgate-linux-${ARCH}" /usr/local/bin/meshgate
 atomic_binary "${WORK}/meshgate-engine-linux-${ARCH}" /usr/local/bin/meshgate-engine
+fi
 if [[ -n "$HUB_RESTORE" ]]; then
     # Install the activation guard and binary before reloading systemd.
     # A plain installer retry can then repair the software without restoring
@@ -591,6 +615,10 @@ if [[ -n "$HUB_RESTORE" ]]; then
     atomic_binary "${WORK}/restore.conf" /etc/systemd/system/meshgate-hub.service.d/restore.conf 0644
     atomic_binary "${WORK}/meshgate-hub-linux-${ARCH}" /usr/local/bin/meshgate-hub
 fi
+if [[ "$ONTO_NODE" == 1 ]]; then
+    install_stage=reload-systemd
+    systemctl daemon-reload
+else
 # Older versions linked /usr/local/bin/c-tunnel to MeshGate; remove only that
 # link (a real c-tunnel install is never touched).
 if [[ "$(readlink /usr/local/bin/c-tunnel 2>/dev/null)" == /usr/local/bin/meshgate ]]; then
@@ -640,6 +668,7 @@ if [[ -f /etc/systemd/system/meshgate-node.service ]]; then
     systemctl try-restart "$failed_service" || warn "meshgate-node did not restart; inspect journalctl -u meshgate-node"
 fi
 failed_service=-
+fi # ONTO_NODE
 
 install_hub() {
     [[ -f "${WORK}/meshgate-hub-linux-${ARCH}" ]] || return 0

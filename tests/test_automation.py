@@ -323,7 +323,8 @@ fi''')
         src=self.d/'new'; src.write_text('new version')
         dst=self.d/'target'; dst.write_text('old version')
         script=(ROOT/'install.sh').read_text()
-        fn=script[script.index('atomic_binary() {'):script.index('\natomic_binary "${WORK}')]
+        start=script.index('atomic_binary() {')
+        fn=script[start:script.index('\n}\n', start)+2]
         with dst.open() as running:
             r=subprocess.run(['bash','-c','set -eu\ndie() { exit 1; }\n'+fn+'\natomic_binary "$1" "$2"', 'test',str(src),str(dst)],capture_output=True,text=True)
             self.assertEqual(r.returncode,0,r.stderr)

@@ -377,7 +377,7 @@ canvas{display:block;width:100%}
   <details id="moveHub">
     <summary>Move this hub to another server</summary>
     <div id="moveInventory" class="mut"></div>
-    <div class="small">On a <b>fresh</b> server, one command installs this hub there with every setting, moves all servers to it and keeps their tunnels running. Open TCP 8443 on the new server first. Update older servers first (Update all servers).</div>
+    <div class="small">On a <b>fresh</b> server, or on one of this hub's servers, one command installs this hub there with every setting, moves all servers to it and keeps their tunnels running. Open TCP 8443 on the new server first, and update all servers first (Update all servers).</div>
     <div class="row"><label for="moveAddr">New server address</label><input id="moveAddr" placeholder="203.0.113.7 or hub.example.org" autocomplete="off" spellcheck="false"><button id="moveStart">Create move command</button></div>
     <label id="moveForceRow" class="small"><input type="checkbox" id="moveForce"> Move anyway: servers that are too old or cannot reach the new server now are reconnected by hand later (sudo meshgate node repoint)</label>
     <div id="moveErr" class="err small"></div>
@@ -748,7 +748,7 @@ $('moveStart').onclick=async()=>{
   $('moveErr').textContent='';
   try{
     const j=await api('POST','/api/move',{to:moveTarget(),force:$('moveForce').checked});
-    $('moveHow').textContent=`Run this one line as root on the new server (${j.to}). It must not have MeshGate yet. It works once, until ${new Date(j.expires).toLocaleTimeString()}. While it runs, this hub pauses changes; then every server moves and this hub only forwards late ones.`;
+    $('moveHow').textContent=`Run this one line as root on the new server (${j.to}): a fresh server, or one of this hub's servers on the hub's version. It works once, until ${new Date(j.expires).toLocaleTimeString()}. While it runs, this hub pauses changes; then every server moves and this hub only forwards late ones.`;
     $('moveCmd').textContent=j.command;$('moveCmd').classList.remove('hide');$('copyMove').classList.remove('hide');
     $('moveWarn').textContent=[j.older?.length?'Reconnect by hand later (too old): '+j.older.join(', ')+' with sudo meshgate node repoint '+j.to:'',
       j.offline?.length?'Offline now, they follow when they next connect here: '+j.offline.join(', '):''].filter(Boolean).join(' · ');

@@ -22,7 +22,8 @@ class RestoreInstaller(unittest.TestCase):
     def test_restore_reads_private_passphrase_file(self):
         self.check_install('', passfile=True)
 
-    def check_install(self, fail_service, passfile=False):
+    def tree(self):
+        """An isolated root with a fake systemd, an offline bundle and a backup."""
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         d = Path(temp.name)
@@ -81,6 +82,60 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
                                    '--restore-hub', str(archive), *extra], stdin=subprocess.DEVNULL,
                                   env=env, text=True, capture_output=True, timeout=15)
 
+        return d, env, run, archive, target, log
+
+    def test_restore_onto_node(self):
+        """A one-line move onto one of the hub's own servers adds only the hub."""
+        d, env, run, archive, target, log = self.tree()
+        archive.write_text('fixture')
+        node_bin = d / 'usr/local/bin/meshgate'
+        node_bin.write_text('#!/bin/bash\necho meshgate test\n')
+        node_bin.chmod(0o755)
+        (d / 'etc/meshgate').mkdir(mode=0o700)
+        (d / 'etc/meshgate/node.json').write_text('{}')
+        (d / 'etc/systemd/system/meshgate-node.service').write_text('[Unit]\n')
+        env['UNIT_FILE'] = 'meshgate-node.service'
+        secret = d / 'pass'
+        secret.write_text('fixture only\n')
+        secret.chmod(0o600)
+        env['MESHGATE_RESTORE_PASSFILE'] = str(secret)
+        (d / 'dev/tty').unlink()
+        # Without the move's flag, a server with MeshGate is refused as before.
+        self.assertNotEqual(run().returncode, 0)
+        self.assertFalse(target.exists())
+        env['MESHGATE_RESTORE_ONTO_NODE'] = '1'
+        # Another MeshGate version: update the server first, nothing changes.
+        node_bin.write_text('#!/bin/bash\necho meshgate older\n')
+        older = run()
+        self.assertNotEqual(older.returncode, 0)
+        self.assertIn('another MeshGate version', older.stderr)
+        self.assertFalse(target.exists())
+        node_bin.write_text('#!/bin/bash\necho meshgate test\n')
+        # A hub already here is refused.
+        (d / 'usr/local/bin/meshgate-hub').write_text('#!/bin/bash\n')
+        self.assertNotEqual(run().returncode, 0)
+        (d / 'usr/local/bin/meshgate-hub').unlink()
+        env['UNIT_FILE'] = 'meshgate-hub.service'
+        self.assertNotEqual(run().returncode, 0)
+        env['UNIT_FILE'] = 'meshgate-node.service'
+        self.assertFalse(target.exists())
+        before = node_bin.read_text()
+        log.write_text('')
+        done = run()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((target / 'hub.json').read_text(), 'restored\n')
+        self.assertTrue((d / 'usr/local/bin/meshgate-hub').is_file())
+        self.assertTrue((d / 'etc/systemd/system/meshgate-hub.service').is_file())
+        self.assertTrue((target / 'bundle/meshgate-linux-amd64').is_file())
+        # The server's own MeshGate, services and tunnels are left alone.
+        self.assertEqual(node_bin.read_text(), before)
+        self.assertFalse((d / 'usr/local/bin/meshgate-engine').exists())
+        calls = log.read_text()
+        self.assertNotRegex(calls, r'(?m)^(?:try-restart|restart|enable) ')
+        self.assertNotRegex(calls, r'(?m)^.*(?:enable|start) .*meshgate-hub')
+
+    def check_install(self, fail_service, passfile=False):
+        d, env, run, archive, target, log = self.tree()
         archive.touch()
         self.assertNotEqual(run().returncode, 0)
         self.assertFalse(target.exists())

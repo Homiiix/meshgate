@@ -178,9 +178,20 @@ func (h *Hub) expireMoveLocked(now time.Time) {
 	if m == nil {
 		return
 	}
-	if (m.phase == movePending && now.After(m.expires)) || (m.phase == moveFrozen && now.After(m.frozenAt.Add(moveFreezeLimit))) {
+	switch {
+	case m.phase == movePending && now.After(m.expires):
 		h.move = nil
+	case m.phase == moveFrozen && now.After(m.frozenAt.Add(moveFreezeLimit)):
+		h.endPausedLocked(m, "✗ The move was not finished within "+moveFreezeLimit.String()+", so it was cancelled. Nothing moved: the old hub accepts changes again.")
 	}
+}
+
+// endPausedLocked cancels a paused move (snapshot out, nothing moved). It is
+// kept as the last move so its script learns the outcome (409) and stops
+// the copy it started. h.mu is held.
+func (h *Hub) endPausedLocked(m *moveRec, why string) {
+	m.phase, m.result = moveCancelled, why+"\n"
+	h.move, h.lastMove = nil, m
 }
 
 // changeBlockedLocked says why the hub must not change its state now:
@@ -249,6 +260,9 @@ func (h *Hub) StartMove(to string, force bool) (MoveView, error) {
 	if _, archs := h.bundleInfo(); len(archs) == 0 {
 		return MoveView{}, errors.New("this hub has no MeshGate package to hand out; reinstall it from the offline bundle with: install.sh --hub")
 	}
+	if hubUpdateRunning() {
+		return MoveView{}, errors.New("this hub is updating itself; move it when the update is done")
+	}
 	older, offline := h.movePreflight()
 	if len(older) > 0 && !force {
 		return MoveView{}, fmt.Errorf("update these servers first (Overview → Update all servers), or move anyway and run `sudo meshgate node repoint %s` on them later: %s", target, strings.Join(older, ", "))
@@ -281,6 +295,8 @@ func (h *Hub) MoveStatus() (MoveView, bool) {
 		return moveView(h.move), true
 	case h.lastMove != nil:
 		return moveView(h.lastMove), true
+	case h.moved != nil:
+		return MoveView{To: h.moved.To, Phase: moveMoved, Result: fmt.Sprintf("✓ This hub moved to https://%s on %s.\n", h.moved.To, h.moved.At.Local().Format(time.RFC1123))}, true
 	}
 	return MoveView{}, false
 }
@@ -304,6 +320,10 @@ func (h *Hub) CancelMove() error {
 	defer h.mu.Unlock()
 	if h.move != nil && h.move.phase == moveSwitching {
 		return errors.New("servers are being moved right now; wait for the result")
+	}
+	if h.move != nil && h.move.phase == moveFrozen {
+		h.endPausedLocked(h.move, "✗ The move was cancelled on the old hub. Nothing moved: it accepts changes again.")
+		return nil
 	}
 	h.move = nil
 	return nil
@@ -445,6 +465,14 @@ func (h *Hub) serveMoveScript(w http.ResponseWriter, m *moveRec, code string) {
 
 var checkToken = regexp.MustCompile(`^[0-9a-f]{32,128}$`)
 
+// checkAnswer is what the throwaway listener serves for a check token. It
+// serves only this hash, so reading it there does not give out the token
+// that /state requires.
+func checkAnswer(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
 // moveCheck proves, before anything changes on either side, that this hub
 // and every connected server reach the new address: a throwaway listener
 // there answers the random token the script sent here.
@@ -459,16 +487,17 @@ func (h *Hub) moveCheck(w http.ResponseWriter, r *http.Request, m *moveRec) {
 		moveText(w, http.StatusBadRequest, "bad check token")
 		return
 	}
+	answer := checkAnswer(token)
 	got, err := fetchMoveCheck(r.Context(), m.to)
 	if err != nil {
 		moveText(w, http.StatusBadGateway, fmt.Sprintf("The old hub cannot reach https://%s (%v). Open TCP port %s on the new server and check the address you entered, then run the same command again.", m.to, err, movePort))
 		return
 	}
-	if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(got), []byte(answer)) != 1 {
 		moveText(w, http.StatusConflict, fmt.Sprintf("https://%s answered, but it is not this server. Check the address you entered.", m.to))
 		return
 	}
-	cannot := h.reachAll(r.Context(), m.to, token)
+	cannot := h.reachAll(r.Context(), m.to, answer)
 	if len(cannot) > 0 && !m.force {
 		moveText(w, http.StatusConflict, fmt.Sprintf("These servers cannot reach https://%s, so they could not follow the move:\n  %s\nOpen TCP port %s on the new server to them and run the same command again, or create a move command with \"Move anyway\" and later run on them: sudo meshgate node repoint %s",
 			m.to, strings.Join(cannot, "\n  "), movePort, m.to))
@@ -493,8 +522,8 @@ func (h *Hub) moveCheck(w http.ResponseWriter, r *http.Request, m *moveRec) {
 }
 
 // reachAll asks every connected server that can follow a move to read the
-// token at the new address. It names those that cannot.
-func (h *Hub) reachAll(ctx context.Context, to, token string) (cannot []string) {
+// check answer at the new address. It names those that cannot.
+func (h *Hub) reachAll(ctx context.Context, to, answer string) (cannot []string) {
 	h.cmu.Lock()
 	ids := make([]string, 0, len(h.conns))
 	for id := range h.conns {
@@ -515,7 +544,7 @@ func (h *Hub) reachAll(ctx context.Context, to, token string) (cannot []string) 
 			defer wg.Done()
 			rep, err := h.Call(ctx, id, "", control.ActReach, control.ReachPayload{Addr: to})
 			var got string
-			if err == nil && (json.Unmarshal(rep.Result, &got) != nil || subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1) {
+			if err == nil && (json.Unmarshal(rep.Result, &got) != nil || subtle.ConstantTimeCompare([]byte(got), []byte(answer)) != 1) {
 				err = errors.New("another server answered there")
 			}
 			if errors.Is(err, ErrOffline) || err == nil {
@@ -571,6 +600,9 @@ func (h *Hub) moveState(w http.ResponseWriter, r *http.Request, m *moveRec) {
 		return
 	}
 	check := r.Header.Get(moveCheckH)
+	// A self-update restarts this hub later from its own unit: never pause
+	// for a move while one runs.
+	updating := hubUpdateRunning()
 	var sb [32]byte
 	_, _ = rand.Read(sb[:])
 	session := base64.RawURLEncoding.EncodeToString(sb[:])
@@ -584,7 +616,7 @@ func (h *Hub) moveState(w http.ResponseWriter, r *http.Request, m *moveRec) {
 	case !checkToken.MatchString(check) || !sameSecret(check, m.check):
 		moveText(w, http.StatusForbidden, "The new address was not checked for this move; run the whole command again.")
 		return
-	case h.inflight > 0:
+	case h.inflight > 0 || updating:
 		moveText(w, http.StatusLocked, "Changes are still running on the old hub (deployments, tests or updates).")
 		return
 	}
@@ -647,8 +679,12 @@ func (h *Hub) moveSwitch(w http.ResponseWriter, r *http.Request, m *moveRec) {
 		m.phase, m.done = moveSwitching, make(chan struct{})
 		go h.runSwitch(m)
 	default:
+		text := "This move is no longer waiting to switch (it was cancelled or timed out). Nothing moved; the old hub keeps running."
+		if m.phase == moveCancelled && m.result != "" {
+			text = strings.TrimSuffix(m.result, "\n")
+		}
 		h.mu.Unlock()
-		moveText(w, http.StatusConflict, "This move is no longer waiting to switch (it was cancelled or timed out). Nothing moved; the old hub keeps running.")
+		moveText(w, http.StatusConflict, text)
 		return
 	}
 	done := m.done
@@ -674,26 +710,40 @@ func (h *Hub) moveSwitch(w http.ResponseWriter, r *http.Request, m *moveRec) {
 func (h *Hub) runSwitch(m *moveRec) {
 	ctx, cancel := context.WithTimeout(context.Background(), moveDialTimeout+moveSwitchTimeout+5*time.Second)
 	defer cancel()
-	res, err := h.switchServers(ctx, m.to)
-	if err != nil {
+	cancelled := func(why string, res MoveResult) {
 		h.mu.Lock()
 		h.move, h.lastMove = nil, m
-		m.phase, m.result = moveCancelled, "✗ "+err.Error()+"\n"+res.text()+"Nothing moved: the old hub keeps running and accepts changes again.\n"
+		m.phase, m.result = moveCancelled, "✗ "+why+"\n"+res.text()+"Nothing moved: the old hub keeps running and accepts changes again.\n"
 		h.mu.Unlock()
 		close(m.done)
+	}
+	if err := sameCertificate(ctx, m.to, h.opt.CertSHA256); err != nil {
+		cancelled(fmt.Sprintf("the hub at %s is not running this hub's copy: %v", m.to, err), MoveResult{To: m.to})
 		return
 	}
+	// Record the move before the first server can act on it: a hub that
+	// stops (crash, restart, reboot) during the switch must come back
+	// retired and send servers on, never take control back.
 	moved := Moved{To: m.to, At: time.Now().UTC()}
+	marker := filepath.Join(h.opt.Dir, movedFile)
 	b, _ := json.Marshal(moved)
+	if err := atomicfile.Write(marker, b, 0o600); err != nil {
+		cancelled("the old hub cannot record the move: "+err.Error(), MoveResult{To: m.to})
+		return
+	}
+	res, err := h.switchServers(ctx, m.to)
+	if err != nil {
+		why := err.Error()
+		if rerr := os.Remove(marker); rerr != nil && !os.IsNotExist(rerr) {
+			why += "; also remove " + marker + " before restarting this hub (" + rerr.Error() + ")"
+		}
+		cancelled(why, res)
+		return
+	}
 	h.mu.Lock()
-	werr := atomicfile.Write(filepath.Join(h.opt.Dir, movedFile), b, 0o600)
 	h.moved, h.move, h.lastMove = &moved, nil, m
 	h.retired.Store(true)
-	text := fmt.Sprintf("✓ The hub moved to https://%s\n%s", m.to, res.text())
-	if werr != nil {
-		text += "! The old hub could not record the move (" + werr.Error() + "); turn it off now: systemctl disable --now meshgate-hub\n"
-	}
-	m.phase, m.result = moveMoved, text
+	m.phase, m.result = moveMoved, fmt.Sprintf("✓ The hub moved to https://%s\n%s", m.to, res.text())
 	h.mu.Unlock()
 	// Servers still connected reconnect and are told where the hub went;
 	// one registering now sees retired and hangs up itself.
@@ -706,14 +756,11 @@ func (h *Hub) runSwitch(m *moveRec) {
 	close(m.done)
 }
 
-// switchServers proves the new address runs this hub's identity, then moves
-// every connected server. It fails, changing nothing, only when every server
-// that could move answered that it cannot.
+// switchServers moves every connected server to the new address. It fails,
+// changing nothing, only when every server that could move answered that it
+// cannot.
 func (h *Hub) switchServers(ctx context.Context, to string) (MoveResult, error) {
 	res := MoveResult{To: to}
-	if err := sameCertificate(ctx, to, h.opt.CertSHA256); err != nil {
-		return res, fmt.Errorf("the hub at %s is not running this hub's copy: %v", to, err)
-	}
 	h.cmu.Lock()
 	ids := make([]string, 0, len(h.conns))
 	for id := range h.conns {
@@ -857,6 +904,8 @@ func (h *Hub) guard(next http.HandlerFunc) http.HandlerFunc {
 		}
 		h.mu.Unlock()
 		switch {
+		case moved != nil && r.Method == http.MethodGet && r.URL.Path == "/api/move":
+			next(w, r) // move -status still says where the hub went
 		case moved != nil:
 			writeJSON(w, http.StatusGone, map[string]string{"error": blocked.Error(), "moved_to": "https://" + moved.To})
 		case blocked != nil && change:
@@ -889,7 +938,7 @@ TO=` + shQuote(to) + `
 SUMS=` + shQuote(sums) + `
 ARCHS=` + shQuote(strings.Join(archs, " ")) + `
 PORT=` + movePort + `
-T="" LP="" SESSION="" STAGE=""
+T="" B="" LP="" SESSION="" STAGE="" ONTO=0
 die() { echo "✗ $*" >&2; exit 1; }
 say() { echo "▸ $*"; }
 
@@ -905,6 +954,8 @@ stop_here() { systemctl disable --now meshgate-hub >/dev/null 2>&1 || true; }
 finish() {
   local rc=$?
   if [ -n "$LP" ]; then kill "$LP" 2>/dev/null || true; fi
+  # The passphrase and the encrypted copy go first, whatever fails below.
+  if [ -n "$T" ]; then rm -rf "$T"; fi
   if [ "$rc" != 0 ]; then
     case "$STAGE" in
       frozen|started)
@@ -913,12 +964,18 @@ finish() {
         call /abort -X POST -H "X-Move-Session: $SESSION" --max-time 30 -o /dev/null 2>/dev/null || true ;;
       cancelled) stop_here ;;
       switching|unknown)
-        echo "! The result of the move is not known. The hub here keeps running." >&2
-        echo "  Check here: sudo meshgate-hub servers   and on the old hub: sudo meshgate-hub move -status" >&2 ;;
+        echo "! The result of the move is not known. The hub here keeps running." >&2 || true
+        echo "  Check here: sudo meshgate-hub servers   and on the old hub: sudo meshgate-hub move -status" >&2 || true ;;
     esac
   fi
-  if [ -n "$T" ]; then rm -rf "$T"; fi
   exit "$rc"
+}
+
+# verify NAME: a file of the downloaded package matches its checksum.
+verify() {
+  local want
+  want="$(awk -v n="$1" '$2 == n && length($1) == 64 {print $1; exit}' "$B/SHA256SUMS")"
+  [ -n "$want" ] && [ -f "$B/$1" ] && [ "$(sha256sum < "$B/$1" | cut -d' ' -f1)" = "$want" ]
 }
 
 main() {
@@ -933,10 +990,19 @@ main() {
     *) die "unsupported CPU $(uname -m)" ;;
   esac
   case " $ARCHS " in *" $A "*) ;; *) die "the old hub has no MeshGate build for $A (it has: $ARCHS)" ;; esac
-  local p
-  for p in /etc/meshgate /etc/meshgate-hub /usr/local/bin/meshgate /usr/local/bin/meshgate-hub /usr/local/bin/meshgate-engine; do
-    [ ! -e "$p" ] || die "this server already has MeshGate ($p). Run this on a new server, or first remove MeshGate here: sudo meshgate, then Uninstall."
+  local p st
+  for p in /etc/meshgate-hub /usr/local/bin/meshgate-hub /etc/systemd/system/meshgate-hub.service; do
+    [ ! -e "$p" ] || die "this server already has a MeshGate Hub ($p). Run this on a new server or on one of this hub's servers."
   done
+  if [ -e /etc/meshgate ] || [ -e /usr/local/bin/meshgate ]; then
+    # One of this hub's own servers can take over the hub: only the hub is
+    # added, its MeshGate and tunnels stay as they are.
+    st="$(/usr/local/bin/meshgate node status 2>/dev/null || true)"
+    case "$st" in
+      *"wss://${HUB#https://}/v1/node"*) ONTO=1 ;;
+      *) die "this server has MeshGate but is not one of this hub's servers. Run this on a new server or on one of this hub's servers." ;;
+    esac
+  fi
   T="$(mktemp -d)"
   trap finish EXIT
   trap 'exit 130' INT TERM HUP
@@ -945,13 +1011,18 @@ main() {
   say "Downloading MeshGate from the old hub..."
   call /bundle.tar.gz -f --max-time 600 -o "$T/mg.tar.gz" || die "download from the old hub failed"
   tar --no-same-owner -xzf "$T/mg.tar.gz" -C "$T" || die "the package from the old hub is damaged; try again"
-  local B="$T/meshgate-offline" want
+  B="$T/meshgate-offline"
   [ "$(sha256sum < "$B/SHA256SUMS" | cut -d' ' -f1)" = "$SUMS" ] || die "the package from the old hub changed or is damaged; run the command again"
   local HB="$B/meshgate-hub-linux-$A"
   [ -f "$HB" ] || die "the old hub has no MeshGate Hub build for $A"
-  want="$(awk -v n="meshgate-hub-linux-$A" '$2 == n && length($1) == 64 {print $1; exit}' "$B/SHA256SUMS")"
-  [ -n "$want" ] && [ "$(sha256sum < "$HB" | cut -d' ' -f1)" = "$want" ] || die "the package from the old hub failed its checksum; try again"
+  verify "meshgate-hub-linux-$A" || die "the package from the old hub failed its checksum; try again"
   chmod 0700 "$HB"
+  if [ "$ONTO" = 1 ]; then
+    verify "meshgate-linux-$A" || die "the package from the old hub failed its checksum; try again"
+    chmod 0700 "$B/meshgate-linux-$A"
+    [ "$("$B/meshgate-linux-$A" version 2>/dev/null)" = "$(/usr/local/bin/meshgate version 2>/dev/null)" ] ||
+      die "this server runs another MeshGate version than the hub. Update it first: in the old hub's dashboard, Overview → Update all servers."
+  fi
 
   say "Checking that the old hub and your servers reach this server at $TO..."
   local R code i
@@ -982,7 +1053,7 @@ main() {
   STAGE=frozen
 
   say "Installing MeshGate here with the hub's settings..."
-  MESHGATE_NO_MENU=1 MESHGATE_RESTORE_PASSFILE="$T/pass" bash "$B/install.sh" --restore-hub "$T/hub.mgb" </dev/null ||
+  MESHGATE_NO_MENU=1 MESHGATE_RESTORE_PASSFILE="$T/pass" MESHGATE_RESTORE_ONTO_NODE="$ONTO" bash "$B/install.sh" --restore-hub "$T/hub.mgb" </dev/null ||
     die "installation failed (see above). The old hub keeps running and your servers did not change."
 
   say "Starting the hub on this server..."
@@ -1013,7 +1084,9 @@ main() {
   esac
 
   local tok pubip
-  if tok="$(/usr/local/bin/meshgate-hub join -raw 2>/dev/null)" && [ "${tok#mgjoin1.}" != "$tok" ]; then
+  if [ "$ONTO" = 1 ]; then
+    say "This server's MeshGate now uses the hub here."
+  elif tok="$(/usr/local/bin/meshgate-hub join -raw 2>/dev/null)" && [ "${tok#mgjoin1.}" != "$tok" ]; then
     pubip="$(/usr/local/bin/meshgate-hub info 2>/dev/null | sed -n 's#^dashboard: https://\([0-9.]*\):.*#\1#p' || true)"
     if /usr/local/bin/meshgate node join "$tok" -hub "wss://127.0.0.1:$PORT/v1/node" ${pubip:+-ip "$pubip"} </dev/null >/dev/null 2>&1; then
       say "This server joined its hub as \"$(hostname)\"."

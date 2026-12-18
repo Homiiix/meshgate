@@ -3,7 +3,9 @@ package hub_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -137,6 +139,12 @@ func (e *moveEnv) start(force bool) string {
 
 const checkTok = "00112233445566778899aabbccddeeff"
 
+// checkSeen is what the new address serves for checkTok (its hash).
+func checkSeen() string {
+	sum := sha256.Sum256([]byte(checkTok))
+	return hex.EncodeToString(sum[:])
+}
+
 // checkAndFreeze runs the reachability check and takes the snapshot.
 func (e *moveEnv) checkAndFreeze(code string) (session string, backup []byte) {
 	e.t.Helper()
@@ -149,7 +157,7 @@ func (e *moveEnv) check(code string) {
 	e.t.Helper()
 	e.sw.set(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/meshgate-move-check" {
-			fmt.Fprint(w, checkTok)
+			fmt.Fprint(w, checkSeen())
 		}
 	}))
 	if st, _, body := e.call("POST", "/move/"+code+"/check", checkTok, nil); st != 200 {
@@ -429,6 +437,62 @@ func TestMoveCancelsWhenNoServerCanSwitch(t *testing.T) {
 	if v, ok := e.a.hub.MoveStatus(); !ok || v.Phase != "cancelled" || !strings.Contains(v.Result, "no server could switch") {
 		t.Fatalf("move -status must show the last result: %+v", v)
 	}
+	if _, err := os.Stat(filepath.Join(e.dir, "moved.json")); !os.IsNotExist(err) {
+		t.Fatal("a cancelled switch must remove its marker", err)
+	}
+}
+
+// The old hub records the move before any server acts on it: a hub that
+// stops mid-switch (crash, restart, reboot) must come back retired and send
+// servers on, never take control back.
+func TestMoveRecordedBeforeServersAct(t *testing.T) {
+	defer hub.SetMoveSwitchTimeout(3 * time.Second)()
+	e := newMoveEnv(t)
+	dir, _ := e.joinNode("tehran", true)
+	_, silent := e.joinNode("silent", false)
+	saw := e.fakeNode(silent, "2.10.0", func(op *control.Envelope) string {
+		if op.Action == control.ActRepoint {
+			return noAnswer
+		}
+		return "unsupported action"
+	})
+	<-saw
+	e.a.waitOnline(silent)
+	code := e.start(true)
+	session, backup := e.checkAndFreeze(code)
+	e.restore(backup)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		req, _ := http.NewRequest("POST", e.a.srv.URL+"/move/"+code+"/switch", nil)
+		req.Header.Set("X-Move-Session", session)
+		if resp, err := e.a.srv.Client().Do(req); err == nil {
+			resp.Body.Close()
+		}
+	}()
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if got, _ := node.LoadIdentity(dir); strings.Contains(got.Hub, e.target) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("tehran never moved")
+		}
+	}
+	select {
+	case <-done:
+		t.Fatal("the switch should still wait for the silent server")
+	default:
+	}
+	// The hub process dies now; a new one starts from the same directory.
+	again, err := hub.New(hub.Options{Dir: e.dir, CertSHA256: e.pin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if m, ok := again.MovedTo(); !ok || m.To != e.target {
+		t.Fatal("a hub restarted mid-switch must come back retired")
+	}
+	<-done
 }
 
 const noAnswer = "<no answer>"
@@ -508,7 +572,7 @@ func TestMoveCheckNamesServersThatCannotReach(t *testing.T) {
 	<-saw
 	e.a.waitOnline(id)
 	code := e.start(false)
-	e.sw.set(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, checkTok) }))
+	e.sw.set(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, checkSeen()) }))
 	st, _, out := e.call("POST", "/move/"+code+"/check", checkTok, nil)
 	if st != http.StatusConflict || !strings.Contains(out, "far-away (dial tcp: i/o timeout)") || !strings.Contains(out, "Move anyway") {
 		t.Fatalf("check: %d %s", st, out)
@@ -538,6 +602,17 @@ func TestMoveStateWaitsAndNeedsTheCheck(t *testing.T) {
 	if st, _, _ := e.call("POST", "/move/"+code+"/state", movePass, map[string]string{"X-Move-Check": "ffffffffffffffffffffffffffffffff"}); st != http.StatusForbidden {
 		t.Fatal("a wrong check token must not hand out the snapshot", st)
 	}
+	if st, _, _ := e.call("POST", "/move/"+code+"/state", movePass, map[string]string{"X-Move-Check": checkSeen()}); st != http.StatusForbidden {
+		t.Fatal("what the new address serves (anyone can read it) must not hand out the snapshot", st)
+	}
+	defer hub.SetHubUpdateForTest(nil, func() bool { return true }, "")()
+	if st, _, _ := e.call("POST", "/move/"+code+"/state", movePass, map[string]string{"X-Move-Check": checkTok}); st != http.StatusLocked {
+		t.Fatal("no snapshot while the hub updates itself", st)
+	}
+	if _, err := e.a.hub.StartMove("198.51.100.9", false); err == nil || !strings.Contains(err.Error(), "updating itself") {
+		t.Fatal("no new move while the hub updates itself", err)
+	}
+	hub.SetHubUpdateForTest(nil, func() bool { return false }, "")
 	release := e.a.hub.HoldWork()
 	st, _, out := e.call("POST", "/move/"+code+"/state", movePass, map[string]string{"X-Move-Check": checkTok})
 	if st != http.StatusLocked || !strings.Contains(out, "still running") {
@@ -610,8 +685,8 @@ func TestMoveCheckAndPauseLimits(t *testing.T) {
 	if _, err := f.a.hub.NewJoinToken(time.Minute); err != nil {
 		t.Fatal("an abandoned move must resume changes", err)
 	}
-	if st, _, _ := f.call("POST", "/move/"+code+"/switch", "", map[string]string{"X-Move-Session": session}); st != 404 {
-		t.Fatal("an expired move cannot switch", st)
+	if st, _, out := f.call("POST", "/move/"+code+"/switch", "", map[string]string{"X-Move-Session": session}); st != http.StatusConflict || !strings.Contains(out, "Nothing moved") {
+		t.Fatalf("an expired move must tell its script that nothing moved (so it stops its copy): %d %s", st, out)
 	}
 
 	g := newMoveEnv(t)
@@ -623,8 +698,22 @@ func TestMoveCheckAndPauseLimits(t *testing.T) {
 	if _, err := g.a.hub.NewJoinToken(time.Minute); err != nil {
 		t.Fatal("abort resumes changes", err)
 	}
-	if st, _, _ := g.call("POST", "/move/"+code+"/switch", "", map[string]string{"X-Move-Session": session}); st != 404 {
-		t.Fatal("an aborted move cannot switch", st)
+	if st, _, out := g.call("POST", "/move/"+code+"/switch", "", map[string]string{"X-Move-Session": session}); st != http.StatusConflict || !strings.Contains(out, "Nothing moved") {
+		t.Fatalf("an aborted move cannot switch: %d %s", st, out)
+	}
+
+	// Cancelled in the dashboard while paused: the script learns it too.
+	k := newMoveEnv(t)
+	code = k.start(false)
+	session, _ = k.checkAndFreeze(code)
+	if err := k.a.hub.CancelMove(); err != nil {
+		t.Fatal(err)
+	}
+	if st, _, out := k.call("POST", "/move/"+code+"/switch", "", map[string]string{"X-Move-Session": session}); st != http.StatusConflict || !strings.Contains(out, "cancelled on the old hub") {
+		t.Fatalf("a cancelled move: %d %s", st, out)
+	}
+	if err := k.a.hub.TryWork(); err != nil {
+		t.Fatal("cancel resumes changes", err)
 	}
 }
 
