@@ -32,9 +32,10 @@ import (
 // MGB1 fixes the KDF parameters and authenticates the entire header (magic +
 // random salt). GCM prepends its own nonce. No filenames come from the archive.
 const (
-	backupMagic = "MGB1"
-	headerSize  = len(backupMagic) + 16
-	backupLimit = 32 << 20
+	backupMagic       = "MGB1"
+	headerSize        = len(backupMagic) + 16
+	backupLimit       = 32 << 20
+	backupMemberLimit = 1 << 20
 )
 
 // BackupInfo is safe to print; the snapshot itself must never go to the dashboard.
@@ -71,6 +72,11 @@ func (s *snapshot) validate() (BackupInfo, error) {
 	}
 	if st.Owner.User != "" && !userRe.MatchString(st.Owner.User) {
 		return zero, errors.New("invalid dashboard username")
+	}
+	for name, data := range s.files() {
+		if *data != nil && (len(*data) == 0 || len(*data) > backupMemberLimit) {
+			return zero, fmt.Errorf("%s is empty or too large", name)
+		}
 	}
 	cert, err := tls.X509KeyPair(s.Cert, s.Key)
 	if err != nil {
@@ -209,7 +215,7 @@ func CreateBackup(dir, file, pass string) (BackupInfo, error) {
 			}
 			base = acme
 		}
-		*data, err = readRegular(base, filepath.Base(name), 1<<20)
+		*data, err = readRegular(base, filepath.Base(name), backupMemberLimit)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return zero, err
 		}
