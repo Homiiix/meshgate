@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixes
+
+- A move onto one of the hub's own servers that does not go through no longer tells you to Uninstall MeshGate there. Uninstall would also remove that server's tunnels and its place in the hub. The command and the installer now name only the hub copy to remove.
+- If the old hub restarts while a move has changes paused, the hub started on the new server is stopped. The restarted old hub keeps control, and nothing moved. Before, the new hub kept running and the command said the result was unknown.
+- The move command keeps its check token and move code off command lines, which every user on the new server can read. A local user could otherwise have taken the hub's settings during the move.
+- A new server that reads the hub's settings slowly, or stops reading them, no longer holds up the old hub's dashboard and servers.
+- The record that a hub moved is now flushed to disk with its directory, so a power cut right after a move cannot bring the old hub back in control.
+- Moving the hub back to a server it moved away from now explains how to remove the retired copy there first, and warns against `move -undo`.
+- A server of this hub is recognised by the hub's pinned certificate, not by the address it saved, so a hub reached by a name or a second address can still move onto it. If that server's own MeshGate did not move with the others, the command points it at the hub directly.
+- A hub update cannot start while a move is pending, and a stale cancel never touches a newer move.
+
 ## [2.10.0]
 
 ### Move the hub with one command

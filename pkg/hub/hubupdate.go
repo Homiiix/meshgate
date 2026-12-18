@@ -138,6 +138,7 @@ func ReadHubUpdateStatus() HubUpdateStatus {
 var (
 	errHubUpdateCheck  = errors.New("cannot check for updates")
 	errHubUpdateLaunch = errors.New("could not start the update")
+	errHubMoving       = errors.New("this hub is being moved to another server; update it when the move is done or cancelled (meshgate-hub move -cancel)")
 )
 
 // StartHubUpdate starts updating the hub to the latest GitHub release. The
@@ -163,6 +164,15 @@ func (h *Hub) StartHubUpdate() (VersionStatus, error) {
 	}
 	if err := os.WriteFile(hubUpdateLog, nil, 0o600); err != nil {
 		return vs, fmt.Errorf("%w: %v", errHubUpdateLaunch, err)
+	}
+	// Checked right before the launch: an update must never restart this
+	// hub while a move is pending, paused or switching.
+	h.mu.Lock()
+	h.expireMoveLocked(time.Now())
+	moving := h.move != nil
+	h.mu.Unlock()
+	if moving {
+		return vs, errHubMoving
 	}
 	if err := startHubUpdateRun(version.RepoSlug); err != nil {
 		return vs, fmt.Errorf("%w: %v", errHubUpdateLaunch, err)

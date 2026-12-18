@@ -134,6 +134,35 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
         self.assertNotRegex(calls, r'(?m)^(?:try-restart|restart|enable) ')
         self.assertNotRegex(calls, r'(?m)^.*(?:enable|start) .*meshgate-hub')
 
+    def test_failed_restore_onto_node_never_says_uninstall(self):
+        """A move onto one of the hub's servers that fails after the restore
+        names only the hub copy to remove: Uninstall there would also take
+        down the server's tunnels and its place in the hub."""
+        d, env, run, archive, target, log = self.tree()
+        archive.write_text('fixture')
+        node_bin = d / 'usr/local/bin/meshgate'
+        node_bin.write_text('#!/bin/bash\necho meshgate test\n')
+        node_bin.chmod(0o755)
+        (d / 'etc/meshgate').mkdir(mode=0o700)
+        (d / 'etc/meshgate/node.json').write_text('{}')
+        (d / 'etc/systemd/system/meshgate-node.service').write_text('[Unit]\n')
+        env['UNIT_FILE'] = 'meshgate-node.service'
+        secret = d / 'pass'
+        secret.write_text('fixture only\n')
+        secret.chmod(0o600)
+        env.update(MESHGATE_RESTORE_PASSFILE=str(secret), MESHGATE_RESTORE_ONTO_NODE='1',
+                   FAIL_SERVICE='daemon-reload')
+        (d / 'dev/tty').unlink()
+        failed = run()
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertTrue((target / 'hub.json').is_file(), 'the failure must come after the restore')
+        self.assertIn("MeshGate and tunnels were not touched", failed.stderr)
+        self.assertIn('remove only the hub copy', failed.stderr)
+        self.assertIn('rm -rf ' + str(d) + '/etc/meshgate-hub ', failed.stderr)
+        self.assertNotIn('Uninstall', failed.stderr)
+        self.assertNotIn('clean server', failed.stderr)
+        self.assertEqual(node_bin.read_text(), '#!/bin/bash\necho meshgate test\n')
+
     def check_install(self, fail_service, passfile=False):
         d, env, run, archive, target, log = self.tree()
         archive.touch()

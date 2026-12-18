@@ -127,6 +127,11 @@ func SetMoveSwitchTimeout(d time.Duration) (restore func()) {
 	return func() { moveSwitchTimeout = old }
 }
 
+// MoveScriptForTest returns the script a move command serves.
+func MoveScriptForTest(base, pin, cert, code, to, sums string, archs []string) string {
+	return moveScript(base, pin, cert, code, to, sums, archs)
+}
+
 // HoldWork stands for a change still running (a deploy, test or update).
 func (h *Hub) HoldWork() (release func()) {
 	h.holdWork()

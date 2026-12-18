@@ -164,3 +164,50 @@ func TestMoveListenAnswersTheCheck(t *testing.T) {
 		t.Fatal("the listener must stop on its own")
 	}
 }
+
+// The move script hands the check token to move-listen on stdin: a command
+// line is readable by every user on the server.
+func TestMoveListenReadsTheTokenFromStdin(t *testing.T) {
+	const tok = "00112233445566778899aabbccddeeff"
+	f, err := os.CreateTemp(t.TempDir(), "token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString(tok); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	oldIn := os.Stdin
+	os.Stdin = f
+	defer func() { os.Stdin = oldIn }()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	ln.Close()
+	old := moveListenFor
+	moveListenFor = 2 * time.Second
+	defer func() { moveListenFor = old }()
+	done := make(chan int)
+	go func() { done <- moveListen([]string{addr}) }()
+	c := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	var body string
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if resp, err := c.Get("https://" + addr + "/meshgate-move-check"); err == nil {
+			b, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			body = string(b)
+			break
+		}
+	}
+	sum := sha256.Sum256([]byte(tok))
+	if body != hex.EncodeToString(sum[:]) {
+		t.Fatalf("the listener must serve the hash of the token from stdin, got %q", body)
+	}
+	if code := <-done; code != 0 {
+		t.Fatal("exit", code)
+	}
+}

@@ -29,12 +29,13 @@ Sign in to the new dashboard with your existing login.
 
 **If something goes wrong**
 
-- If the address check, the copy or the installation fails, or you stop the command (Ctrl-C) before servers are moved, the old hub resumes accepting changes and no server changes. The hub started on the new server is stopped.
+- If the address check, the copy or the installation fails, or you stop the command (Ctrl-C) before servers are moved, the old hub resumes accepting changes and no server changes. The hub started on the new server is stopped. The same happens if the old hub restarts while changes are paused: it no longer knows the move, nothing moved, and it keeps control.
 - Once servers are being moved, the move finishes on the old hub even if the command on the new server is interrupted, or the old hub restarts, and the new hub keeps running. See the result with `sudo meshgate-hub move -status` on the old hub.
 - The move is cancelled only when every server that could move answered that it cannot use the new hub: then the old hub resumes, every server stays where it was and the new hub is stopped. As soon as one server moved, or may have moved, the old hub retires and sends the others on when they reconnect. It never takes control back.
-- After a cancelled attempt the new server keeps a stopped copy of the hub. To try again on the same server, first remove it: on a fresh server remove MeshGate with `sudo meshgate`, then **Uninstall**, and also remove the dashboard; on one of the hub's servers remove only the hub (`sudo systemctl disable --now meshgate-hub`, then delete `/etc/meshgate-hub`, `/usr/local/bin/meshgate-hub` and `/etc/systemd/system/meshgate-hub.service*`). Then create a new move command.
+- After a cancelled attempt the new server keeps a stopped copy of the hub. To try again on the same server, first remove it: on a fresh server remove MeshGate with `sudo meshgate`, then **Uninstall**, and also remove the dashboard; on one of the hub's servers remove only the hub (`sudo systemctl disable --now meshgate-hub`, then delete `/etc/meshgate-hub`, `/usr/local/bin/meshgate-hub` and `/etc/systemd/system/meshgate-hub.service*`, then `sudo systemctl daemon-reload`). Never Uninstall on one of the hub's servers: that also removes its tunnels and its place in the hub. The command prints the right steps for the server it ran on. Then create a new move command.
 - If the command dies without cleaning up (for example the server loses power) after the copy, the old hub resumes changes after 20 minutes. To resume at once, run **Cancel move** in the dashboard or `sudo meshgate-hub move -cancel`.
-- To go back after a finished move:
+- To move the hub back to a server it moved away from, use a new move command, not `move -undo`. That server still has the retired copy of the hub, so the command first asks you to remove only that copy (the same hub-only steps as above), then run it again. The servers that never noticed the move find the hub at its old address again.
+- To go back after a finished move without a new move command:
   1. Turn the new hub off.
   2. On the old hub, run `sudo meshgate-hub move -undo` and then `sudo systemctl restart meshgate-hub`.
   3. On each server, run `sudo meshgate node repoint OLD-ADDRESS:8443`.
