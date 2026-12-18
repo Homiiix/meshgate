@@ -40,6 +40,7 @@ func TestOneLineInstallServesScriptAndBundlePinned(t *testing.T) {
 	for name, body := range map[string]string{
 		"install.sh": "#!/bin/sh\n", "SHA256SUMS": "x\n", "meshgate-kernel.sh": "k\n",
 		"meshgate-linux-amd64": "bin", "meshgate-engine-linux-amd64": "eng", "meshgate-hub.service": "[Unit]\n",
+		"hub.mgb": "private backup", "snapshot": "archive without extension",
 	} {
 		if err := os.WriteFile(filepath.Join(bundle, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)

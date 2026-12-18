@@ -72,7 +72,9 @@ func (h *Hub) bundleDir() string {
 	return filepath.Join(h.opt.Dir, "bundle")
 }
 
-var bundleFile = regexp.MustCompile(`^[A-Za-z0-9@][A-Za-z0-9@._-]{0,80}$`)
+// Never include a backup placed in the bundle directory in a join or update.
+// This is the release layout from scripts/build-release.sh, not a generic tar.
+var bundleFile = regexp.MustCompile(`^(SHA256SUMS|install\.sh|meshgate-kernel\.sh|LICENSE|NOTICE|OFFLINE\.txt|meshgate(-(engine|hub))?-linux-(amd64|arm64|armv7)|meshgate(@|-(engine@|agent|hub|panel|proxy|node|watchdog@))\.service)$`)
 var archFile = regexp.MustCompile(`^meshgate-linux-(amd64|arm64|armv7)$`)
 
 // bundleInfo lists the files the hub can serve and the CPU types they cover.
