@@ -28,8 +28,7 @@ func backupPhrase(prompt string) (string, error) {
 		if err := unix.IoctlSetTermios(fd, unix.TCSETS, &quiet); err != nil {
 			return "", err
 		}
-		fmt.Fprint(os.Stderr, prompt)
-		// A terminal read can block indefinitely. On interruption discard the
+		// Either prompt or read can block indefinitely. On interruption discard the
 		// partial line and restore echo before the one-shot CLI exits.
 		type result struct {
 			data []byte
@@ -37,14 +36,21 @@ func backupPhrase(prompt string) (string, error) {
 		}
 		done := make(chan result, 1)
 		go func() {
+			if _, e := fmt.Fprint(os.Stderr, prompt); e != nil {
+				done <- result{err: e}
+				return
+			}
 			b, e := in().ReadSlice('\n')
 			done <- result{b, e}
 		}()
 		select {
 		case <-interrupted:
-			err = errors.Join(errors.New("backup prompt interrupted"), unix.IoctlSetTermios(fd, unix.TCSETSF, original))
-			fmt.Fprintln(os.Stderr)
-			return "", err
+			// Do not drain or write stderr: it may be the blocked descriptor.
+			_ = unix.IoctlSetInt(fd, unix.TCFLSH, unix.TCIFLUSH)
+			if err := unix.IoctlSetTermios(fd, unix.TCSETS, original); err != nil {
+				return "", err
+			}
+			return "", errQuiet
 		case r := <-done:
 			line, err = r.data, r.err
 		}

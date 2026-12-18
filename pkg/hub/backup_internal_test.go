@@ -154,6 +154,41 @@ func TestBackupPhraseLengthAndMetadata(t *testing.T) {
 	}
 }
 
+func TestBackupMemberLimit(t *testing.T) {
+	h, file := backupFixture(t)
+	s := snapshot{Created: time.Now(), Version: "1.0.0", State: h.st}
+	s.State.SessionKey = nil
+	s.Cert, _ = os.ReadFile(filepath.Join(h.Dir(), "cert.pem"))
+	s.Key, _ = os.ReadFile(filepath.Join(h.Dir(), "key.pem"))
+	if _, err := s.validate(); err != nil {
+		t.Fatal(err)
+	}
+	s.Cert = append(s.Cert, bytes.Repeat([]byte(" "), 1<<20)...)
+	raw, err := json.Marshal(&s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := make([]byte, headerSize)
+	copy(header, backupMagic)
+	rand.Read(header[len(backupMagic):])
+	a, err := backupCipher(testPhrase, header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(file, append(header, a.Seal(nil, nil, raw, header)...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "new")
+	for _, dir := range []string{"", dest} {
+		if _, err := ReadBackup(file, testPhrase, dir); err == nil {
+			t.Error("accepted oversized member")
+		}
+	}
+	if _, err := os.Lstat(dest); !os.IsNotExist(err) {
+		t.Error("published state")
+	}
+}
+
 func TestBackupNearLimit(t *testing.T) {
 	h, file := backupFixture(t)
 	// A compact source can fit the archive but grow past the limit if indented.
@@ -194,6 +229,9 @@ func TestBackupNearLimit(t *testing.T) {
 	}
 	if fi, err := os.Stat(r.statePath()); err != nil || fi.Size() > backupLimit {
 		t.Fatal("normal save broke portability", err)
+	}
+	if _, err = CreateBackup(dest, file+".restart", testPhrase); err != nil {
+		t.Fatal(err)
 	}
 }
 
