@@ -1,6 +1,6 @@
 package main
 
-// The command line. Every command talks to the running hub through its
+// Apart from offline backup commands, the CLI talks to the hub through its
 // root-only admin socket, which serves the dashboard's own API: the command
 // line and the dashboard always have the same features and the same rules.
 

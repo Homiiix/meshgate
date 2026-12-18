@@ -59,6 +59,11 @@ Groups (several tunnels behind one port on the Iran server)
   group edit GROUP [-name N] [-iran S] [-port N] [-members ...] [-policy P]
   group remove GROUP [-force]
 
+Back up and move (local files, no running hub needed)
+  backup FILE                    encrypted hub settings and identity; enter passphrase twice
+  backup-verify FILE             verify integrity and show inventory without restoring
+  restore FILE -dir NEW_DIR      restore into a path that does not exist; never starts the hub
+
 Dashboard
   info                           dashboard address and certificate fingerprint
   update [-status] [-no-wait]    update the hub itself to the latest release from GitHub
@@ -74,6 +79,7 @@ Changes wait until the hub has applied them; add -no-wait to return at once.
 // cliCommands are handled by runCLI; anything else is the hub itself or one
 // of the older commands in main.go.
 var cliCommands = map[string]bool{
+	"backup": true, "backup-verify": true, "restore": true,
 	"status": true, "servers": true, "server": true, "tunnels": true, "tunnel": true,
 	"methods": true, "test": true, "trial": true, "groups": true, "group": true,
 	"live": true, "menu": true, "update": true, "help": true, "completion": true, "__complete": true,
@@ -109,6 +115,8 @@ func dispatch(o *opts, cmd string, args []string) error {
 		return args[0], args[1:]
 	}
 	switch cmd {
+	case "backup", "backup-verify", "restore":
+		return cmdBackup(o, cmd, args)
 	case "help":
 		if len(args) > 0 {
 			return dispatch(o, args[0], []string{"-h"})
