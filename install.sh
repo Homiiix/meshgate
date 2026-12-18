@@ -10,6 +10,9 @@
 #   ... | sudo bash -s -- --hub [--public-cert] [--user NAME]   this server runs the dashboard
 #   ... | sudo bash -s -- --join 'mgjoin1.…'                     join an existing dashboard
 #
+# Move a hub onto a clean server (terminal required; restored hub stays stopped):
+#   sudo bash install.sh --restore-hub /root/hub.mgb
+#
 # Offline (no GitHub access; copy the bundle to the server first):
 #   sudo bash meshgate-offline/install.sh [--hub]
 #
@@ -53,6 +56,7 @@ resolve_installer_version() {
     APPLY_LINK="${MESHGATE_APPLY_LINK:-}"
     OFFLINE_PATH="${MESHGATE_OFFLINE:-}"
     HUB_WANTED=0
+    HUB_RESTORE=""
     JOIN_TOKEN=""
     PUBLIC_CERT=""   # 1 / 0 / "" (ask)
     HUB_USER=""
@@ -93,6 +97,12 @@ resolve_installer_version() {
                 [[ -n "$OFFLINE_PATH" ]] || die "--offline requires a bundle path (.zip, .tar.gz, or directory)"
                 shift
                 ;;
+            --restore-hub)
+                [[ $# -ge 2 && $2 == /* && -z "$HUB_RESTORE" ]] || die "--restore-hub requires one absolute archive path"
+                HUB_RESTORE="$2"
+                HUB_WANTED=1
+                shift 2
+                ;;
             --hub)
                 HUB_WANTED=1
                 shift
@@ -131,6 +141,9 @@ resolve_installer_version() {
     [[ "$VERSION" == latest || "$VERSION" =~ ^v?[0-9][A-Za-z0-9_.-]*$ ]] || die "invalid version"
     if [[ "$VERSION" != latest && "$VERSION" != v* ]]; then
         VERSION="v${VERSION}"
+    fi
+    if [[ -n "$HUB_RESTORE" && -n "${HUB_USER}${PUBLIC_CERT}${JOIN_TOKEN}${APPLY_LINK}" ]]; then
+        die "--restore-hub cannot be combined with login, certificate, join or setup flags"
     fi
     if [[ -n "$HUB_USER" ]]; then
         [[ "$HUB_USER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$ ]] || die "--user: 3-32 characters, a-z 0-9 . _ -"
@@ -222,7 +235,7 @@ if [[ "${HUB_WANTED}" == 0 && -z "${JOIN_TOKEN}" && -z "${APPLY_LINK}" && "${ALR
             ;;
     esac
 fi
-if [[ "${HUB_WANTED}" == 1 && "${ALREADY_HUB}" == 0 ]] && has_tty; then
+if [[ "${HUB_WANTED}" == 1 && "${ALREADY_HUB}" == 0 && -z "${HUB_RESTORE:-}" ]] && has_tty; then
     if [[ -z "${PUBLIC_CERT}" ]]; then
         echo "  The dashboard opens over HTTPS. Let's Encrypt can give it a free certificate for this" >/dev/tty
         echo "  server's IP, so the browser shows no warning (TCP port 80 must be reachable)." >/dev/tty
@@ -248,6 +261,13 @@ if command -v flock >/dev/null 2>&1; then
     flock -w 120 9 || die "another installation is running"
 elif [[ -z "${OFFLINE_SRC}" ]]; then
     die "install util-linux (flock) first"
+fi
+
+if [[ -n "$HUB_RESTORE" ]]; then
+    [[ -f "$HUB_RESTORE" && ! -L "$HUB_RESTORE" ]] || die "expected a regular backup file"
+    for path in /etc/meshgate-hub /usr/local/bin/meshgate-hub /etc/systemd/system/meshgate-hub.service /etc/meshgate/node.json /etc/meshgate/state.json; do
+        [[ ! -e "$path" && ! -L "$path" ]] || die "restore needs a fresh server: $path already exists"
+    done
 fi
 
 if [[ -n "${OFFLINE_SRC}" ]]; then
@@ -514,6 +534,15 @@ else
     fetch_release
 fi
 
+if [[ -n "$HUB_RESTORE" ]]; then
+    # Use this release's verified binary, never a program from the backup.
+    # The installer itself may be arriving on stdin.
+    install_stage=restore-hub
+    chmod 0700 "${WORK}/meshgate-hub-linux-${ARCH}"
+    "${WORK}/meshgate-hub-linux-${ARCH}" restore "$HUB_RESTORE" -dir /etc/meshgate-hub </dev/tty \
+        || die "restore failed; check the terminal, backup and destination"
+fi
+
 install_stage=install-files
 # Rename on the same filesystem: running executables remain intact until restart.
 atomic_binary() {
@@ -601,11 +630,21 @@ install_hub() {
         install -d -m 0700 /etc/meshgate-hub/bundle.new
         local f
         for f in "${BUNDLE_DIR}"/*; do
-            [[ -f "$f" ]] && cp "$f" /etc/meshgate-hub/bundle.new/
+            [[ -f "$f" && ! -L "$f" ]] || continue
+            # An offline installer can sit beside a private backup. Only
+            # release files belong in the bundle distributed to other hosts.
+            if [[ "${f##*/}" != SHA256SUMS ]]; then
+                awk -v n="${f##*/}" '$2 == n { found=1 } END { exit !found }' "${WORK}/SHA256SUMS" || continue
+            fi
+            cp "$f" /etc/meshgate-hub/bundle.new/
         done
         rm -rf /etc/meshgate-hub/bundle && mv /etc/meshgate-hub/bundle.new /etc/meshgate-hub/bundle
     fi
     systemctl daemon-reload
+    # No bootstrap login, local enrollment or automatic second active hub.
+    if [[ -n "$HUB_RESTORE" ]]; then
+        return 0
+    fi
     failed_service=meshgate-hub.service
     systemctl enable "$failed_service" >/dev/null 2>&1 || die "cannot enable $failed_service"
     systemctl restart "$failed_service" || die "hub installed, but it did not start; inspect journalctl -u $failed_service"
@@ -679,7 +718,13 @@ box() { # lines of the final summary
     done
     printf ' %b╰%s╯%b\n\n' "${C_GREEN}" "$(printf '─%.0s' $(seq 1 $w))" "${C_RST}"
 }
-if [[ "${HUB_DONE}" == 1 ]]; then
+if [[ -n "$HUB_RESTORE" ]]; then
+    box "Hub restored, NOT started. Keep your existing login." \
+        "Disable the old hub first: systemctl disable --now meshgate-hub" \
+        "Then here: systemctl enable --now meshgate-hub" \
+        "Check: meshgate-hub info  and  meshgate-hub servers" \
+        "On each node whose address changed: meshgate node repoint HOST:PORT"
+elif [[ "${HUB_DONE}" == 1 ]]; then
     url="$(/usr/local/bin/meshgate-hub info 2>/dev/null | sed -n 's/^dashboard: //p')"
     if [[ "${ALREADY_HUB}" == 1 ]]; then
         lines=("MeshGate updated to ${INSTALLED_VER}." "" "Dashboard:  ${url:-https://<this server>:8443}")

@@ -169,6 +169,11 @@ table.cards tbody tr:hover td{background:var(--sunk)}
 /* Version, join, groups panels */
 #verCard .head .row{gap:7px}
 #verInfo b{font-weight:650}
+#moveHub{margin-top:12px;border-top:1px solid var(--ln);font-size:13px;overflow-wrap:anywhere}
+#moveHub summary{padding:14px 0 2px;font-size:13px}
+#moveHub h3{margin:16px 0 4px;font-size:14px}
+#moveHub input{max-width:320px;width:100%}
+#moveInventory{margin:12px 0 6px}
 #joinBox,#gForm{padding:15px;background:var(--s2);border:1px solid var(--ln);border-radius:12px;margin-bottom:14px}
 #cert{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--mu);font-size:12px;padding:0 4px}
 #filter{margin-left:auto;max-width:220px;min-height:36px;border-radius:999px;background:var(--s2);font-size:12px;font-weight:400}
@@ -296,7 +301,7 @@ canvas{display:block;width:100%}
   #pairs td:last-child .row{width:100%}
   .lc{padding:14px}
 }
-@media(max-width:540px),(pointer:coarse){button,input:not([type=checkbox],[type=radio]),select{min-height:44px}input:not([type=checkbox]),select,#filter{font-size:16px}}
+@media(max-width:540px),(pointer:coarse){button,button.s,button.icon,.seg button,input:not([type=checkbox],[type=radio]),select,#filter{min-height:44px}input:not([type=checkbox]),select,#filter{font-size:16px}}
 @media(prefers-reduced-motion:reduce){.bar i{transition:none}.spin{animation:none}}
 @media(prefers-reduced-transparency:reduce){.gate::before{display:none}}
 </style>
@@ -353,6 +358,31 @@ canvas{display:block;width:100%}
   </div>
   <div id="verExtra" class="small mut" style="margin-top:8px"></div>
   <div id="verLogWrap" class="hide" style="margin-top:8px"><details id="verLogDet"><summary>Update log</summary><pre id="verLog"></pre></details></div>
+  <details id="moveHub">
+    <summary>Back up or move this hub</summary>
+    <div id="moveInventory" class="mut"></div>
+    <div class="row"><label for="moveAddr">New hub address</label><input id="moveAddr" placeholder="hub.example.org:8443" autocomplete="off" spellcheck="false"><button id="saveMove" class="g">Save checklist</button></div>
+    <div id="moveSteps">
+      <h3>1 · Back up on the old hub</h3>
+      Save this checklist before disconnecting. Update nodes first. Finish tests and changes. For a move only, stop the old hub before the final backup:
+      <pre>sudo systemctl disable --now meshgate-hub</pre>
+      Run these commands in a terminal. Choose an unused filename and keep the passphrase separately. This covers the login, servers, tunnels, groups, test history and keys, not files on individual nodes.
+      <pre>sudo meshgate-hub backup /root/hub.mgb
+sudo meshgate-hub backup-verify /root/hub.mgb</pre>
+      <h3>2 · Restore on a clean server</h3>
+      Copy the encrypted file securely to /root/hub.mgb. Use the same or a newer release’s installer. Compare the inventory and certificate fingerprint. Never run both hubs at once.
+      <pre>sudo bash install.sh --restore-hub /root/hub.mgb</pre>
+      Only after confirming the old hub is off, open TCP 8443 and start the new hub. Use the existing login. Old sessions and join links do not transfer.
+      <pre>sudo systemctl enable --now meshgate-hub
+sudo meshgate-hub info</pre>
+      <h3>3 · Reconnect existing servers</h3>
+      If the saved address still works, let the node reconnect. Otherwise run this on each affected node, including the old hub’s local node. Do not join again.
+      <pre id="moveNode"></pre>
+      Check the new dashboard or run <code>sudo meshgate-hub servers</code> there. Keep the old host running if it carries tunnel traffic.
+      <h3>Roll back</h3>
+      Stop and disable the new hub first. Reconcile any changes made there, then enable and start the old hub and reverse the address changes.
+    </div>
+  </details>
 </section>
 <section data-page="overview" class="card">
   <h2>Servers<span class="sp"></span><button class="g" id="updAll">Update all servers</button><button id="addSrv">+ Add server</button></h2>
@@ -656,9 +686,22 @@ $('updAll').onclick=async()=>{
   }catch(err){alert(err.message)}
   renderVersion()
 };
+function moveCommand(){
+  const addr=$('moveAddr').value.trim(), m=/^(?:[a-z0-9][a-z0-9.-]{0,252}|\[[0-9a-f:.]+\]):([0-9]{1,5})$/i.exec(addr);
+  const valid=m&&+m[1]>0&&+m[1]<=65535;
+  $('moveNode').textContent=valid?'sudo meshgate node repoint '+(addr.startsWith('[')?"'"+addr+"'":addr):'Enter the new host:port above or replace HOST:PORT in the saved checklist.';
+  $('saveMove').disabled=!!addr&&!valid;
+}
+$('moveAddr').oninput=moveCommand;moveCommand();
+$('saveMove').onclick=()=>{
+  const text=$('moveSteps').innerText.replace($('moveNode').innerText,$('moveAddr').value.trim()?$('moveNode').innerText:'sudo meshgate node repoint HOST:PORT');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+  a.download='meshgate-move.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
 function render(){
   const visible=S.pairs.filter(p=>!(p.name==='trial'&&S.trial?.running));
   const on=S.nodes.filter(n=>n.online).length,ok=visible.filter(p=>p.state==='healthy').length;
+  $('moveInventory').textContent=`${on}/${S.nodes.length} servers online · ${visible.length} tunnels · ${(S.groups||[]).length} groups`+(S.trial?.running||visible.some(p=>p.state==='deploying')?' · Wait for active work to finish.':'');
   const ut=$('updTime');if(ut)ut.textContent='Updated '+new Date().toLocaleTimeString();
   $('sum').textContent=tab==='overview'?(S.trial?.running?'Method test in progress':!S.nodes.length?'Add your first server to get started.':on===S.nodes.length&&ok===visible.length?(visible.length?'All servers online and tunnels healthy':'All servers online'):`Offline servers: ${S.nodes.length-on} · Tunnels to check: ${visible.length-ok}`):`${on}/${S.nodes.length} servers online · ${ok}/${visible.length} tunnels healthy`;
   safe(noticeChanges);

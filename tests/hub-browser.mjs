@@ -36,6 +36,7 @@ async function check(browser) {
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
     if (path === '/api/state') return route.fulfill({ json: state });
     if (path === '/api/live') return route.fulfill({ json: { now: Date.now(), nodes, pairs: [pairs[0]] } });
+    if (req.method() === 'GET' && ['/api/version', '/api/hub/update'].includes(path)) return route.fulfill({ json: {} });
     writes.push([req.method(), path, req.postDataJSON()]);
     return route.fulfill({ json: {} });
   });
@@ -55,6 +56,22 @@ async function check(browser) {
   const $ = sel => page.locator(sel);
   const tab = name => $(`[data-tab=${name}]`).click();
   await $('#nodes tr').first().waitFor();
+  await $('#moveHub summary').click();
+  assert.match(await $('#moveInventory').innerText(), /2\/3 servers online.*2 tunnels/);
+  assert.match(await $('#moveHub').innerText(), /backup-verify/);
+  assert.match(await $('#moveHub').innerText(), /--restore-hub/);
+  await $('#moveAddr').fill('bad; echo bad:8443');
+  assert.doesNotMatch(await $('#moveNode').innerText(), /repoint|echo/);
+  await $('#moveAddr').fill('example.org:8443');
+  await page.evaluate(() => load());
+  assert.equal(await $('#moveNode').innerText(), 'sudo meshgate node repoint example.org:8443');
+  assert.ok(!writes.some(([method]) => method !== 'GET'));
+  const [download] = await Promise.all([page.waitForEvent('download'), $('#saveMove').click()]);
+  const guide = readFileSync(await download.path(), 'utf8');
+  assert.match(guide, /node repoint example.org:8443/);
+  assert.match(guide, /disable --now meshgate-hub/);
+  assert.match(guide, /Roll back/);
+  assert.ok(!guide.includes(nodes[0].name));
   for (const theme of ['dark', 'light']) {
     if (theme === 'light') await $('#theme').click();
     for (const width of [320, 375, 540, 768, 960, 961, 1280, 1920]) {
