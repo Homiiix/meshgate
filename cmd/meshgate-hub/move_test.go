@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"encoding/hex"
 	"io"
 	"net"
 	"net/http"
@@ -90,7 +92,7 @@ func TestMoveCommand(t *testing.T) {
 	code, out = mg(t, dir, "move", "-to", "203.0.113.7")
 	want(t, code, out, 1, "tehran (2.9.0)", "Update all servers")
 	code, out = mg(t, dir, "move", "-to", "203.0.113.7", "-force")
-	want(t, code, out, 0, "Run this as root on the NEW server (203.0.113.7:8443)", "curl -fsSk --pinnedpubkey 'sha256//", "/move/", "| sudo bash",
+	want(t, code, out, 0, "Run this as root on the NEW server (203.0.113.7:8443), a fresh server or one of this hub", "curl -fsSk --pinnedpubkey 'sha256//", "/move/", "| sudo bash",
 		"Too old to follow on their own", "node repoint 203.0.113.7:8443")
 	code, out = mg(t, dir, "move", "-status")
 	want(t, code, out, 0, "203.0.113.7:8443", "waiting for the command on the new server")
@@ -149,8 +151,9 @@ func TestMoveListenAnswersTheCheck(t *testing.T) {
 			break
 		}
 	}
-	if body != "00112233445566778899aabbccddeeff" {
-		t.Fatalf("got %q", body)
+	sum := sha256.Sum256([]byte("00112233445566778899aabbccddeeff"))
+	if body != hex.EncodeToString(sum[:]) {
+		t.Fatalf("the listener must serve only the token's hash, got %q", body)
 	}
 	select {
 	case code := <-done:
