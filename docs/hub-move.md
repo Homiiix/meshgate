@@ -49,6 +49,12 @@ This produces **unencrypted private state**, not a running service. Protect it l
    For IPv6 use `'[2001:db8::1]:8443'`. This checks the pinned TLS certificate, signing key and enrollment before changing just the hub URL. It restarts `meshgate-node`, not tunnel engines. With `-no-service`, restart the control process yourself. If restart fails after saving, retry `sudo systemctl restart meshgate-node`. Do not use `node join` for an existing enrollment.
 6. Check server IDs, tunnel health, groups and real traffic before accepting changes. If a node joined after the snapshot, its enrollment is missing: take a fresh backup if possible. Use **Add server** only for genuinely new nodes, including the new hub host if desired. **Moving the dashboard does not move tunnel endpoints.** Keep the old host if it still carries traffic.
 
+Do not run an explicit `install.sh --hub` on the retired host: that requests activation. Routine node updates with this installer leave a disabled, inactive hub off.
+
+## If installation fails
+
+If `--restore-hub` reports an incomplete installation, **do not start the new hub or retry over the same files**. Isolate that host, keep `/etc/meshgate-hub` private (it contains unencrypted keys), and preserve the original encrypted backup and passphrase. Check the reported failing step, correct the cause and repeat step 3 on a clean server with the verified backup. Do not copy a partial installation over the original. If the move must wait, confirm the new host is off and use the rollback steps below. Take a new final backup after any further changes.
+
 ## Roll back
 
 Disable and stop the new hub first. Do not discard changes made there: preserve a new backup and reconcile any settings, enrollments or credential changes before switching back. On the old host enable and start `meshgate-hub`, reverse DNS or run `node repoint` with each original host and port, and check `meshgate-hub servers` and traffic again. Protect or retire unused copies of the hub keys once the move is settled.

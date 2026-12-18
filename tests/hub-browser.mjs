@@ -27,12 +27,13 @@ const pairs = [{ ...pair, id: 'p', state: 'healthy', iran_test: { ok: true, rtt_
 async function check(browser) {
   const page = await browser.newPage();
   page.setDefaultTimeout(5000);
-  const errors = [], writes = [];
+  const errors = [], writes = [], requests = [];
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   const state = { nodes, pairs, methods, last_trials: { '0|1': trial } };
   await page.route('**/*', route => {
     const req = route.request(), path = new URL(req.url()).pathname;
+    requests.push([req.method(), req.url(), req.postData()]);
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
     if (path === '/api/state') return route.fulfill({ json: state });
     if (path === '/api/live') return route.fulfill({ json: { now: Date.now(), nodes, pairs: [pairs[0]] } });
@@ -56,6 +57,7 @@ async function check(browser) {
   const $ = sel => page.locator(sel);
   const tab = name => $(`[data-tab=${name}]`).click();
   await $('#nodes tr').first().waitFor();
+  requests.length = 0;
   await $('#moveHub summary').click();
   assert.match(await $('#moveInventory').innerText(), /2\/3 servers online.*2 tunnels/);
   assert.match(await $('#moveHub').innerText(), /backup-verify/);
@@ -72,6 +74,9 @@ async function check(browser) {
   assert.match(guide, /disable --now meshgate-hub/);
   assert.match(guide, /Roll back/);
   assert.ok(!guide.includes(nodes[0].name));
+  assert.ok(requests.some(([,url]) => url.endsWith('/api/state')));
+  assert.ok(requests.every(([method]) => method === 'GET'));
+  assert.doesNotMatch(JSON.stringify(requests), /example\.org|bad;|echo/i);
   for (const theme of ['dark', 'light']) {
     if (theme === 'light') await $('#theme').click();
     for (const width of [320, 375, 540, 768, 960, 961, 1280, 1920]) {

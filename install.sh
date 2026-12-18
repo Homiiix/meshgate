@@ -36,9 +36,13 @@ warn() { printf '%b!%b %s\n' "${C_YELLOW}" "${C_RST}" "$*" >&2; }
 
 install_stage=preflight
 failed_service=-
+HUB_RESTORED=0
 installer_exit() {
     local rc="$1" disk_version
     if ((rc != 0)); then
+        if [[ "$HUB_RESTORED" == 1 ]]; then
+            warn "Installation incomplete. Keep this hub off, preserve /etc/meshgate-hub and the backup, and retry on a clean server."
+        fi
         disk_version="$(/usr/local/bin/meshgate version 2>/dev/null | awk '$1 == "meshgate" {print $2; exit}')" || disk_version=""
         printf 'MESHGATE_FAILURE %s %s %s\n' "$install_stage" "${disk_version:-unknown}" "$failed_service" >&2
     fi
@@ -265,9 +269,15 @@ fi
 
 if [[ -n "$HUB_RESTORE" ]]; then
     [[ -f "$HUB_RESTORE" && ! -L "$HUB_RESTORE" ]] || die "expected a regular backup file"
-    for path in /etc/meshgate-hub /usr/local/bin/meshgate-hub /etc/systemd/system/meshgate-hub.service /etc/meshgate/node.json /etc/meshgate/state.json; do
+    [[ "${MESHGATE_LOCAL:-0}" != 1 ]] || die "restore requires a release, not a local build"
+    # Detect even dangling boot links: installing the missing unit could
+    # otherwise activate the restored identity at the next boot.
+    for path in /etc/meshgate /etc/meshgate-hub /usr/local/bin/meshgate{,-*} /usr/local/lib/meshgate \
+        /etc/systemd/system/{,*.wants/,*.requires/}meshgate* /run/systemd/system/{,*.wants/,*.requires/}meshgate*; do
         [[ ! -e "$path" && ! -L "$path" ]] || die "restore needs a fresh server: $path already exists"
     done
+    existing_units="$(systemctl list-unit-files --no-legend 'meshgate*.service')" || die "cannot check existing MeshGate services"
+    [[ -z "$existing_units" ]] || die "restore needs a fresh server without MeshGate services"
 fi
 
 if [[ -n "${OFFLINE_SRC}" ]]; then
@@ -541,6 +551,7 @@ if [[ -n "$HUB_RESTORE" ]]; then
     chmod 0700 "${WORK}/meshgate-hub-linux-${ARCH}"
     "${WORK}/meshgate-hub-linux-${ARCH}" restore "$HUB_RESTORE" -dir /etc/meshgate-hub </dev/tty \
         || die "restore failed; check the terminal, backup and destination"
+    HUB_RESTORED=1
 fi
 
 install_stage=install-files
@@ -643,6 +654,14 @@ install_hub() {
     systemctl daemon-reload
     # No bootstrap login, local enrollment or automatic second active hub.
     if [[ -n "$HUB_RESTORE" ]]; then
+        return 0
+    fi
+    # A moved hub's old host can still be an enrolled node. A routine
+    # node upgrade must never re-enable its retired control plane.
+    if [[ "$HUB_WANTED" == 0 ]] && ! systemctl is-enabled --quiet meshgate-hub.service; then
+        if systemctl is-active --quiet meshgate-hub.service; then
+            systemctl try-restart meshgate-hub.service || die "cannot refresh the running hub"
+        fi
         return 0
     fi
     failed_service=meshgate-hub.service

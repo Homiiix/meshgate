@@ -11,6 +11,12 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RestoreInstaller(unittest.TestCase):
     def test_restore_hub(self):
+        self.check_install(False)
+
+    def test_preserve_partial_restore(self):
+        self.check_install(True)
+
+    def check_install(self, fail_agent):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         d = Path(temp.name)
@@ -23,7 +29,11 @@ class RestoreInstaller(unittest.TestCase):
         (d / 'dev').mkdir()
         (d / 'dev/tty').write_text('fixture only\n')
         (d / 'install.sh').write_text(script)
-        for cmd, body in [('systemctl', 'echo "$*" >> "$LOG"'), ('uname', 'echo x86_64'),
+        for cmd, body in [('systemctl', '''echo "$*" >> "$LOG"
+case $1 in
+    is-enabled|is-active) exit 1 ;;
+    restart) [[ $2 != "${FAIL_SERVICE:-}" ]] ;;
+esac'''), ('uname', 'echo x86_64'), ('sleep', ':'),
                           ('restorecon', ':'), ('apt-get', 'exit 1')]:
             (d / cmd).write_text('#!/bin/bash\n' + body + '\n')
             (d / cmd).chmod(0o755)
@@ -34,7 +44,7 @@ class RestoreInstaller(unittest.TestCase):
         for name in assets:
             body = '#!/bin/bash\necho "$*" >> "$LOG"\n'
             if name == 'meshgate-hub-linux-amd64':
-                body += '''[[ $1 == completion ]] && exit 0
+                body += '''[[ $1 == completion || $1 == info ]] && exit 0
 [[ $1 == restore && $2 == "$ARCHIVE" && $3 == -dir && $4 == "$TARGET" ]] || exit 1
 read -r line; [[ "$line" == "fixture only" && -s "$2" ]] || exit 1
 mkdir -m 700 "$4" && echo restored > "$4/hub.json"
@@ -62,11 +72,44 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
         self.assertFalse(target.exists())
         self.assertFalse((d / 'usr/local/bin/meshgate').exists())
         archive.write_text('fixture')
+        if fail_agent:
+            env['FAIL_SERVICE'] = 'meshgate-agent.service'
+            failed = run()
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn('preserve', failed.stderr)
+            self.assertNotEqual(run().returncode, 0)
+            self.assertEqual((target / 'hub.json').read_text(), 'restored\n')
+            self.assertNotRegex(log.read_text(), r'(?m)^.*(?:enable|start) .*meshgate-hub')
+            return
         self.assertNotEqual(run('--user', 'other').returncode, 0)
         self.assertNotEqual(run('--public-cert').returncode, 0)
-        target.mkdir()
+        for name in ['meshgate-hub', 'systemd/system/meshgate-node.service',
+                     'systemd/system/multi-user.target.wants/meshgate-hub.service', 'meshgate']:
+            with self.subTest(path=name):
+                path = d / 'etc' / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if 'wants/' in name:
+                    path.symlink_to('../meshgate-hub.service')
+                elif 'systemd/' in name:
+                    path.touch()
+                else:
+                    path.mkdir()
+                self.assertNotEqual(run().returncode, 0)
+                path.rename(d / ('preserved-' + path.name))
+                self.assertFalse(target.exists())
+        env['MESHGATE_LOCAL'] = '1'
         self.assertNotEqual(run().returncode, 0)
-        target.rename(d / 'preserved')
+        del env['MESHGATE_LOCAL']
+        hub = d / 'bundle/meshgate-hub-linux-amd64'
+        clean = hub.read_bytes()
+        hub.write_bytes(clean + b'# corrupted')
+        before = log.read_text()
+        bad = run()
+        self.assertNotEqual(bad.returncode, 0)
+        self.assertIn('checksum mismatch', bad.stderr)
+        self.assertNotIn('restore ', log.read_text()[len(before):])
+        self.assertFalse(target.exists())
+        hub.write_bytes(clean)
         result = run()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('systemctl enable --now meshgate-hub', result.stdout)
@@ -74,5 +117,11 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
         self.assertTrue((target / 'bundle/meshgate-linux-amd64').is_file())
         for name in ['hub.mgb', 'other.mgb', 'unlisted']:
             self.assertFalse((target / 'bundle' / name).exists(), name)
-        self.assertNotRegex(log.read_text(), r'(?m)^(?:.*(?:enable|start).*meshgate-hub|join|passwd|node join)')
+        no_activation = r'(?m)^(?:.*(?:enable|start) .*meshgate-hub|join|passwd|node join)'
+        self.assertNotRegex(log.read_text(), no_activation)
         self.assertNotEqual(run().returncode, 0)
+        # An ordinary node update must not resurrect the disabled old hub.
+        upgrade = subprocess.run(['bash', str(d / 'install.sh'), '--offline', str(d / 'bundle')],
+                                 stdin=subprocess.DEVNULL, env=env, text=True, capture_output=True, timeout=15)
+        self.assertEqual(upgrade.returncode, 0, upgrade.stderr)
+        self.assertNotRegex(log.read_text(), no_activation)
