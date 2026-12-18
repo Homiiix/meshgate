@@ -298,8 +298,8 @@ if [[ -n "$HUB_RESTORE" ]]; then
     done
     # A pattern with no match exits 1 on current systemd, so list every
     # service file (never empty under systemd) and filter here.
-    all_units="$(systemctl list-unit-files --no-legend --type=service)" && [[ -n "$all_units" ]] \
-        || die "cannot check existing MeshGate services"
+    all_units="$(systemctl list-unit-files --no-legend --type=service)" || die "cannot check existing MeshGate services"
+    [[ -n "$all_units" ]] || die "cannot check existing MeshGate services"
     existing_units="$(awk -v p="$unit_pattern" '$1 ~ p' <<<"$all_units")"
     [[ -z "$existing_units" ]] || die "restore needs a server without MeshGate services: $(awk '{printf "%s ", $1}' <<<"$existing_units")"
 fi
