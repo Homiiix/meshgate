@@ -107,3 +107,25 @@ func SetMoveFreezeLimit(d time.Duration) (restore func()) {
 	moveFreezeLimit = d
 	return func() { moveFreezeLimit = old }
 }
+
+// SetMoveSwitchTimeout shortens how long a switch waits for servers.
+func SetMoveSwitchTimeout(d time.Duration) (restore func()) {
+	old := moveSwitchTimeout
+	moveSwitchTimeout = d
+	return func() { moveSwitchTimeout = old }
+}
+
+// HoldWork stands for a change still running (a deploy, test or update).
+func (h *Hub) HoldWork() (release func()) {
+	h.holdWork()
+	return h.endWork
+}
+
+// TryWork reports whether a change could start now.
+func (h *Hub) TryWork() error {
+	if err := h.beginWork(); err != nil {
+		return err
+	}
+	h.endWork()
+	return nil
+}

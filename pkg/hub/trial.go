@@ -58,12 +58,19 @@ var errHubClosing = errors.New("the hub is shutting down")
 // WaitGroup is joined under tmu, so once Close has set trialShut no trial can
 // start and Close's wait covers every trial that did.
 func (h *Hub) beginTrial() error {
+	// A trial creates and removes tunnels: a move waits for it, and none
+	// starts while a move pauses changes.
+	if err := h.beginWork(); err != nil {
+		return err
+	}
 	h.tmu.Lock()
 	defer h.tmu.Unlock()
 	if h.trialShut {
+		h.endWork()
 		return errHubClosing
 	}
 	if !h.trialRun.TryLock() {
+		h.endWork()
 		return errTrialRunning
 	}
 	h.trialWG.Add(1)
@@ -73,6 +80,7 @@ func (h *Hub) beginTrial() error {
 func (h *Hub) endTrial() {
 	h.trialRun.Unlock()
 	h.trialWG.Done()
+	h.endWork()
 }
 
 // waitTrial waits up to d for a running trial to finish its cleanup.

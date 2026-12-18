@@ -47,6 +47,14 @@ type RepointPayload struct {
 	Addr string `json:"addr"`
 }
 
+// ReachPayload names the new hub address (HOST:PORT) a node should test.
+type ReachPayload struct {
+	Addr string `json:"addr"`
+}
+
+// ReachPath is where a server taking over the hub answers the check.
+const ReachPath = "/meshgate-move-check"
+
 // CreatePayload asks a node to create and start a tunnel from a config the hub
 // prepared. Empty fields are filled with the node's local defaults exactly as
 // the node's own panel would (local IP, MTU, index, token, tunnel addresses).

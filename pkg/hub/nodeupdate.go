@@ -55,7 +55,9 @@ func (h *Hub) StartNodeUpdate(id string) error {
 	h.updates[id] = u
 	h.umu.Unlock()
 
+	h.holdWork() // a move waits until the server took the update
 	go func() {
+		defer h.endWork()
 		ctx, cancel := context.WithTimeout(context.Background(), updateCallLimit)
 		defer cancel()
 		_, err := h.Call(ctx, id, "", control.ActUpdate, nil)

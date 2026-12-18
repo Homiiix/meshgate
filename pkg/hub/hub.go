@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -187,9 +188,12 @@ type Hub struct {
 	vmu            sync.Mutex // guards versionCached/versionChecked
 	versionCached  VersionStatus
 	versionChecked time.Time
-	hubuMu         sync.Mutex // serializes starting a hub self-update
-	move           *moveRec   // a running move to another server (guarded by mu)
-	moved          *Moved     // set once this hub moved away (guarded by mu)
+	hubuMu         sync.Mutex  // serializes starting a hub self-update
+	move           *moveRec    // a running move to another server (guarded by mu)
+	lastMove       *moveRec    // the finished or cancelled switch, for its script (guarded by mu)
+	moved          *Moved      // set once this hub moved away (guarded by mu)
+	retired        atomic.Bool // moved != nil, readable without mu (node registration)
+	inflight       int         // changes still running; a move waits for none (guarded by mu)
 }
 
 func New(opt Options) (*Hub, error) {
@@ -252,6 +256,7 @@ func New(opt Options) (*Hub, error) {
 		}
 	}
 	h.moved = loadMoved(opt.Dir)
+	h.retired.Store(h.moved != nil)
 	h.trialStop, h.trialEnd = context.WithCancel(context.Background())
 	return h, h.saveLocked()
 }
@@ -1113,6 +1118,11 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 			refuse("unknown node or bad signature")
 			return
 		}
+		if h.retired.Load() {
+			// A retired hub must never become a move target again.
+			refuse("this hub moved to another server")
+			return
+		}
 		_ = ws.WriteJSON(control.Frame{Type: control.FrameProbe, Node: f.Node, Sig: control.SignHello(h.key, f.Node, "proof", both)})
 		ws.Close()
 	case control.FrameHello:
@@ -1146,6 +1156,13 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 		}
 		c := newConn(ws)
 		h.cmu.Lock()
+		if h.retired.Load() {
+			// The hub moved after this hello was checked: hang up, and
+			// the server learns the new address when it says hello again.
+			h.cmu.Unlock()
+			c.close()
+			return
+		}
 		if old := h.conns[f.Node]; old != nil {
 			old.close()
 		}

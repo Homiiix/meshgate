@@ -467,8 +467,11 @@ func (s *web) deleteNode(w http.ResponseWriter, r *http.Request) {
 }
 
 // background runs a long pair operation after the HTTP response; the UI polls /api/state.
+// A move waits for it to finish.
 func (s *web) background(f func(ctx context.Context)) {
+	s.h.holdWork()
 	go func() {
+		defer s.h.endWork()
 		ctx, cancel := context.WithTimeout(s.bg, 5*time.Minute)
 		defer cancel()
 		f(ctx)
