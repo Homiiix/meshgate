@@ -273,8 +273,17 @@ func (h *Hub) Dir() string           { return h.opt.Dir }
 func (h *Hub) CertSHA256() string    { return h.opt.CertSHA256 }
 func (h *Hub) SetPublicURL(u string) { h.mu.Lock(); h.opt.PublicURL = u; h.mu.Unlock() }
 
+// Do not let indentation alone make a restored state too large to back up.
+func marshalState(st *state) ([]byte, error) {
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err == nil && len(b) > backupLimit {
+		return json.Marshal(st)
+	}
+	return b, err
+}
+
 func (h *Hub) saveLocked() error {
-	b, err := json.MarshalIndent(h.st, "", "  ")
+	b, err := marshalState(&h.st)
 	if err != nil {
 		return err
 	}

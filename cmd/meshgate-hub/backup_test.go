@@ -57,6 +57,12 @@ func TestBackupCLI(t *testing.T) {
 	cmd(phrase+"\n", 1, "restore", file, "-dir", dest, "-yes")
 	cmd("wrong passphrase\n", 1, "backup-verify", file)
 	cmd(phrase+"\n", 2, "restore", file, "-dir", "")
+	// Never restore into an inherited MESHGATE_HUB_DIR, even if it is unused.
+	dir = filepath.Join(t.TempDir(), "default")
+	cmd(phrase+"\n", 2, "restore", file)
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatal("created implicit destination")
+	}
 	if _, err := os.Stat(filepath.Join(dest, "hub.json")); err != nil {
 		t.Fatal(err)
 	}

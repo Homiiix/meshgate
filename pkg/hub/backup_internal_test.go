@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -148,6 +151,49 @@ func TestBackupPhraseLengthAndMetadata(t *testing.T) {
 	s.Version = "1000.0.0"
 	if _, err := s.validate(); err == nil {
 		t.Error("allowed downgrade")
+	}
+}
+
+func TestBackupNearLimit(t *testing.T) {
+	h, file := backupFixture(t)
+	// A compact source can fit the archive but grow past the limit if indented.
+	for i := range 500 {
+		id := strconv.Itoa(i)
+		h.st.Nodes[id] = &NodeRec{ID: id, PubKey: h.key.Public().(ed25519.PublicKey)}
+	}
+	base, err := json.Marshal(h.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.st.Nodes["0"].Software = strings.Repeat("x", backupLimit-len(base)-8192)
+	raw, err := json.Marshal(h.st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(h.statePath(), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = CreateBackup(h.Dir(), file, testPhrase); err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(t.TempDir(), "new")
+	if _, err = ReadBackup(file, testPhrase, dest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = CreateBackup(dest, file+".again", testPhrase); err != nil {
+		t.Fatal(err)
+	}
+	// Starting a hub rotates session data and can cause another save.
+	r, err := New(Options{Dir: dest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if err = r.save(); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Stat(r.statePath()); err != nil || fi.Size() > backupLimit {
+		t.Fatal("normal save broke portability", err)
 	}
 }
 
