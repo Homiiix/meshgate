@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.9.0]
+
+### Back up and move the hub
+
+- `sudo meshgate-hub backup FILE` writes an encrypted backup of the hub, protected by a passphrase you choose (Argon2id + AES-256-GCM). It holds the dashboard login, every server's enrollment and address, tunnels with their fallback methods, groups, last test results, the hub signing key and its pinned certificate. `backup-verify FILE` checks a backup and prints what it contains without touching the hub. `restore FILE -dir NEW_DIR` unpacks it into a new directory for a rehearsal.
+- `sudo bash install.sh --restore-hub FILE` sets up a fresh server with the hub from a backup; the offline bundle's `install.sh` works the same way. It refuses a server that already has MeshGate. It never starts the restored hub itself and keeps your existing login. Turn off the old hub, then run `systemctl enable --now meshgate-hub` on the new one.
+- `sudo meshgate node repoint HOST:PORT` moves a server to the hub's new address without joining again. It first checks the hub's pinned certificate, its signing key and this server's enrollment. The server keeps its ID, and only the control channel restarts, so tunnels keep running. A different hub or an unreachable address leaves the server unchanged.
+- **Overview → Back up or move this hub** in the dashboard shows what a backup contains and prepares the repoint command for the new address. It also saves a step-by-step checklist you can follow while the dashboard is down. The full guide, including rollback, is in `docs/hub-move.md`.
+- Login sessions, unused Add server links, files kept on each server (tunnel keys and settings) and program files are not part of the backup.
+
+### Safety fixes
+
+- Add server and update downloads from the hub now contain only the release files listed in `SHA256SUMS`, each checked against its checksum. A backup or any other file placed next to the offline bundle is never handed out.
+- A routine MeshGate update on a server whose hub was turned off (for example after a move) no longer turns that old hub back on.
+- `meshgate node join` takes the server's identity lock before it uses the one-time code. Two joins at the same moment can no longer waste the code or overwrite each other.
+
 ## [2.8.1]
 
 ### Server stability fix
