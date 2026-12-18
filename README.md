@@ -100,6 +100,7 @@ that is already added updates it.
 
 | Task | How |
 |---|---|
+| Back up or move the hub | **Overview → Back up or move this hub** · [Encrypted backup, restore and rollback](docs/hub-move.md) |
 | Change the dashboard login | `sudo meshgate-hub passwd` (or in `sudo meshgate` → Dashboard login) |
 | See what runs on a server | `sudo meshgate` → Status |
 | Update | Main server: run the install line again. Other servers: run a new **Add server** line |

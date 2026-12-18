@@ -62,6 +62,7 @@ curl -fsSk --pinnedpubkey 'sha256//…' https://<dashboard-ip>:8443/install/<cod
 
 | کار | روش |
 |---|---|
+| پشتیبان‌گیری و انتقال هاب | **Overview → Back up or move this hub** · [راهنمای پشتیبان رمزگذاری‌شده، بازیابی و بازگشت](docs/hub-move.md) |
 | تغییر نام کاربری و رمز داشبورد | `sudo meshgate-hub passwd` |
 | دیدن وضعیت یک سرور | `sudo meshgate` ← Status |
 | به‌روزرسانی | سرور اصلی: دوباره همان دستور نصب. سرورهای دیگر: یک خط جدید از **Add server** |

@@ -1,0 +1,78 @@
+"""Run the offline installer in an isolated tree with no host services."""
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class RestoreInstaller(unittest.TestCase):
+    def test_restore_hub(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        d = Path(temp.name)
+        for path in ['etc/systemd/system', 'usr/local/bin', 'run', 'bundle']:
+            (d / path).mkdir(parents=True)
+        script = (ROOT / 'install.sh').read_text()
+        for prefix in ['/usr/local/', '/etc/', '/run/', '/dev/tty']:
+            script = script.replace(prefix, str(d) + prefix)
+        script = script.replace('${EUID:-$(id -u)}', '0')
+        (d / 'dev').mkdir()
+        (d / 'dev/tty').write_text('fixture only\n')
+        (d / 'install.sh').write_text(script)
+        for cmd, body in [('systemctl', 'echo "$*" >> "$LOG"'), ('uname', 'echo x86_64'),
+                          ('restorecon', ':'), ('apt-get', 'exit 1')]:
+            (d / cmd).write_text('#!/bin/bash\n' + body + '\n')
+            (d / cmd).chmod(0o755)
+        assets = ['meshgate-linux-amd64', 'meshgate-engine-linux-amd64', 'meshgate-kernel.sh',
+                  'meshgate@.service', 'meshgate-engine@.service', 'meshgate-panel.service',
+                  'meshgate-agent.service', 'meshgate-hub-linux-amd64', 'meshgate-hub.service']
+        sums = []
+        for name in assets:
+            body = '#!/bin/bash\necho "$*" >> "$LOG"\n'
+            if name == 'meshgate-hub-linux-amd64':
+                body += '''[[ $1 == completion ]] && exit 0
+[[ $1 == restore && $2 == "$ARCHIVE" && $3 == -dir && $4 == "$TARGET" ]] || exit 1
+read -r line; [[ "$line" == "fixture only" && -s "$2" ]] || exit 1
+mkdir -m 700 "$4" && echo restored > "$4/hub.json"
+'''
+            elif name == 'meshgate-linux-amd64':
+                body += 'echo meshgate test\n'
+            (d / 'bundle' / name).write_text(body)
+            sums.append(hashlib.sha256(body.encode()).hexdigest() + '  ' + name)
+        (d / 'bundle/SHA256SUMS').write_text('\n'.join(sums) + '\n')
+        (d / 'bundle/other.mgb').write_text('private archive')
+        (d / 'bundle/unlisted').write_text('not a release file')
+        archive = d / 'bundle/hub.mgb'
+        target = d / 'etc/meshgate-hub'
+        log = d / 'calls'
+        env = dict(PATH=str(d) + ':/usr/bin:/bin', TMPDIR=str(d), LOG=str(log),
+                   ARCHIVE=str(archive), TARGET=str(target), MESHGATE_NO_MENU='1')
+
+        def run(*extra):
+            return subprocess.run(['bash', str(d / 'install.sh'), '--offline', str(d / 'bundle'),
+                                   '--restore-hub', str(archive), *extra], stdin=subprocess.DEVNULL,
+                                  env=env, text=True, capture_output=True, timeout=15)
+
+        archive.touch()
+        self.assertNotEqual(run().returncode, 0)
+        self.assertFalse(target.exists())
+        self.assertFalse((d / 'usr/local/bin/meshgate').exists())
+        archive.write_text('fixture')
+        self.assertNotEqual(run('--user', 'other').returncode, 0)
+        self.assertNotEqual(run('--public-cert').returncode, 0)
+        target.mkdir()
+        self.assertNotEqual(run().returncode, 0)
+        target.rename(d / 'preserved')
+        result = run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('systemctl enable --now meshgate-hub', result.stdout)
+        self.assertEqual((target / 'hub.json').read_text(), 'restored\n')
+        self.assertTrue((target / 'bundle/meshgate-linux-amd64').is_file())
+        for name in ['hub.mgb', 'other.mgb', 'unlisted']:
+            self.assertFalse((target / 'bundle' / name).exists(), name)
+        self.assertNotRegex(log.read_text(), r'(?m)^(?:.*(?:enable|start).*meshgate-hub|join|passwd|node join)')
+        self.assertNotEqual(run().returncode, 0)
