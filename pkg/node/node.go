@@ -19,7 +19,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -93,33 +92,25 @@ func LoadIdentity(dir string) (Identity, error) {
 	return id, nil
 }
 
-func saveIdentity(dir string, id Identity) error {
-	return saveIdentityIfCurrent(dir, id, nil)
-}
-
-// Serialize the final compare and rename with other repoints and joins.
-// Lock the directory: the inode of node.json changes on every save.
-func saveIdentityIfCurrent(dir string, id Identity, expected *Identity) error {
+// Lock the directory: the inode of node.json changes on every save. Joins
+// must acquire this lock before sending the single-use token to the hub.
+func lockIdentity(dir string) (*os.File, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return nil, err
 	}
 	d, err := os.Open(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	defer d.Close()
 	if err = unix.Flock(int(d.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
-		return fmt.Errorf("lock node identity: %w", err)
+		d.Close()
+		return nil, fmt.Errorf("lock node identity: %w", err)
 	}
-	if expected != nil {
-		cur, err := LoadIdentity(dir)
-		if err != nil {
-			return err
-		}
-		if !reflect.DeepEqual(cur, *expected) {
-			return errors.New("node identity changed during check; retry")
-		}
-	}
+	return d, nil
+}
+
+// The caller holds lockIdentity across enrollment or compare-and-save.
+func saveIdentity(dir string, id Identity) error {
 	b, err := json.MarshalIndent(id, "", "  ")
 	if err != nil {
 		return err
@@ -208,6 +199,11 @@ func JoinVia(ctx context.Context, token, hubURL, dir, name, publicIP string) (Id
 	if err != nil || ch.Type != control.FrameChallenge {
 		return Identity{}, fmt.Errorf("hub handshake failed: %v", err)
 	}
+	lock, err := lockIdentity(dir)
+	if err != nil {
+		return Identity{}, err
+	}
+	defer lock.Close()
 	if err := c.WriteJSON(control.Frame{Type: control.FrameEnroll, Secret: j.Secret, PubKey: pub, Name: name,
 		PublicIP: publicIP, Software: version.Version, Sig: control.SignHello(priv, "enroll", publicIP, ch.Nonce)}); err != nil {
 		return Identity{}, err
