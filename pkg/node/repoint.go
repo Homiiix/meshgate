@@ -3,8 +3,10 @@ package node
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"reflect"
 	"regexp"
@@ -77,4 +79,35 @@ func Repoint(ctx context.Context, dir, addr string) error {
 	}
 	id.Hub = endpoint
 	return saveIdentity(dir, id)
+}
+
+// repoint answers ActRepoint: the hub that moved asks this node to verify
+// and save its new address. Nothing changes unless that check passes.
+func repoint(ctx context.Context, dir string, op control.Envelope) control.Report {
+	r := control.Report{OpID: op.OpID}
+	var p control.RepointPayload
+	if err := json.Unmarshal(op.Payload, &p); err != nil {
+		r.Error = err.Error()
+		return r
+	}
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := Repoint(ctx, dir, p.Addr); err != nil {
+		r.Error = "cannot use the new hub at " + p.Addr + ": " + err.Error()
+		return r
+	}
+	r.OK = true
+	return r
+}
+
+// followMove handles a moved old hub that a node reached after the move,
+// for example because it was offline at the time.
+func followMove(ctx context.Context, dir, addr string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if err := Repoint(ctx, dir, addr); err != nil {
+		return fmt.Errorf("the hub moved to %s, but this server cannot use it yet: %w", addr, err)
+	}
+	log.Printf("the hub moved to %s; this server saved the new address", addr)
+	return errMoved
 }

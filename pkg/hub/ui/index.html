@@ -79,6 +79,8 @@ code,.mono{font-family:var(--mono)}
 .update-pill{white-space:nowrap;min-height:34px;padding:0 12px;border:1px solid color-mix(in srgb,var(--wr) 45%,transparent);background:color-mix(in srgb,var(--wr) 8%,transparent);color:var(--wr);border-radius:999px;font-size:12px;font-weight:600;cursor:pointer}
 .update-pill b{font-weight:700}
 #lost{background:color-mix(in srgb,var(--er) 12%,var(--s1));border:1px solid color-mix(in srgb,var(--er) 45%,transparent);color:var(--er);padding:10px 16px;border-radius:12px;font-size:13px;margin:14px 0 0}
+#moving{background:color-mix(in srgb,var(--wr) 12%,var(--s1));border:1px solid color-mix(in srgb,var(--wr) 45%,transparent);padding:10px 16px;border-radius:12px;font-size:13px;margin:14px 0 0}
+#moveCmd{white-space:pre-wrap;overflow-wrap:anywhere}
 .workspace{display:grid;grid-template-columns:clamp(176px,16vw,212px) minmax(0,1fr);grid-template-areas:"navigation content";column-gap:clamp(20px,2.4vw,32px);align-items:start;padding:24px 0 40px}
 .rail{grid-area:navigation;display:grid;align-content:start;gap:12px;min-width:0}
 .rail-menu{display:grid;gap:12px;min-width:0;padding:8px;border:1px solid var(--ln);border-radius:var(--r-lg);background:var(--s2);box-shadow:inset 0 1px var(--rim),0 3px 9px -6px var(--edge-shadow)}
@@ -323,6 +325,19 @@ canvas{display:block;width:100%}
     <div role="alert" id="loginErr" class="err"></div>
   </div>
 </div>
+<div id="movedGate" class="gate hide">
+  <div class="card">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 28 28" aria-hidden="true"><path stroke-width="3.5" d="M3 21V7l11 12L25 7v14M9 5l5 5 5-5"/></svg></div>
+      <strong>MeshGate</strong><span class="version">Hub</span>
+    </div>
+    <div>
+      <h1>This hub moved</h1>
+      <p>The dashboard now runs at <a id="movedLink" rel="noreferrer"></a>. Sign in there with the same login.</p>
+      <p class="small mut">This server now only sends servers that reconnect late to the new hub. Once every server shows online there, turn it off here: <code>sudo systemctl disable --now meshgate-hub</code></p>
+    </div>
+  </div>
+</div>
 
 <div id="app" class="shell hide">
 <header class="top">
@@ -335,6 +350,7 @@ canvas{display:block;width:100%}
   <button class="g icon" id="logout" title="Sign out" aria-label="Sign out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg></button>
 </header>
 <div id="lost" class="hide">Connection to the hub lost — retrying…</div>
+<div id="moving" class="hide" role="status"></div>
 <div class="workspace">
 <aside class="rail">
   <div class="rail-menu">
@@ -359,9 +375,21 @@ canvas{display:block;width:100%}
   <div id="verExtra" class="small mut" style="margin-top:8px"></div>
   <div id="verLogWrap" class="hide" style="margin-top:8px"><details id="verLogDet"><summary>Update log</summary><pre id="verLog"></pre></details></div>
   <details id="moveHub">
-    <summary>Back up or move this hub</summary>
+    <summary>Move this hub to another server</summary>
     <div id="moveInventory" class="mut"></div>
-    <div class="row"><label for="moveAddr">New hub address</label><input id="moveAddr" placeholder="hub.example.org:8443" autocomplete="off" spellcheck="false"><button id="saveMove" class="g">Save checklist</button></div>
+    <div class="small">On a <b>fresh</b> server, one command installs this hub there with every setting, moves all servers to it and keeps their tunnels running. Open TCP 8443 on the new server first. Update older servers first (Update all servers).</div>
+    <div class="row"><label for="moveAddr">New server address</label><input id="moveAddr" placeholder="203.0.113.7 or hub.example.org" autocomplete="off" spellcheck="false"><button id="moveStart">Create move command</button></div>
+    <label id="moveForceRow" class="small hide"><input type="checkbox" id="moveForce"> Move anyway; I will reconnect the servers named above by hand</label>
+    <div id="moveErr" class="err small"></div>
+    <div id="moveBox" class="hide">
+      <div id="moveHow" class="small"></div>
+      <pre id="moveCmd"></pre>
+      <div id="moveWarn" class="small mut"></div>
+      <div class="row"><button class="g" id="copyMove">Copy</button><button class="g" id="cancelMove">Cancel move</button></div>
+    </div>
+    <details id="moveManual">
+    <summary>Manual backup, restore and rollback</summary>
+    <div class="row"><button id="saveMove" class="g">Save checklist</button></div>
     <div id="moveSteps">
       <h3>1 · Back up on the old hub</h3>
       Save this checklist before disconnecting. Update nodes first. Finish tests and changes. For a move only, stop the old hub before the final backup:
@@ -382,6 +410,7 @@ sudo meshgate-hub info</pre>
       <h3>Roll back</h3>
       Stop and disable the new hub first. Reconcile any changes made there, then enable and start the old hub and reverse the address changes.
     </div>
+    </details>
   </details>
 </section>
 <section data-page="overview" class="card">
@@ -523,10 +552,18 @@ async function api(method,path,body){
     const r=await fetch(path,{method,signal:controller?.signal,headers:body?{"Content-Type":"application/json","X-MG-CSRF":csrf}:{"X-MG-CSRF":csrf},body:body?JSON.stringify(body):undefined,credentials:"same-origin"});
     if(r.status===401){show(false);throw new Error("login required")}
     const j=await r.json().catch(e=>{if(poll&&r.ok)throw e;return {}});
+    if(r.status===410&&j.moved_to)showMoved(j.moved_to);
     if(!r.ok)throw new Error(j.error||r.statusText);return j;
   }finally{if(poll)clearTimeout(timer)}
 }
 function show(app){$("app").classList.toggle("hide",!app);$("login").classList.toggle("hide",app);if(!app){request++;releaseLive();$('joinCmd').textContent=$('joinCmd2').textContent='';$('joinBox').classList.add('hide');$('toasts').replaceChildren()}if(!app)($("user").value?$("pw"):$("user")).focus()}
+// After a move the old hub answers 410 with the new dashboard's address.
+function showMoved(url){
+  if(!/^https:\/\/[A-Za-z0-9.:\[\]-]+$/.test(url))return;
+  request++;releaseLive();
+  const a=$('movedLink');a.href=url+'/';a.textContent=url;
+  $('app').classList.add('hide');$('login').classList.add('hide');$('movedGate').classList.remove('hide');
+}
 let request=0,pending=0;
 async function load(){const id=++request;pending++;try{const next=await api('GET','/api/state');if(id!==request)return;S=next;csrf=S.csrf;fails=0;$("lost").classList.add("hide");show(true);
     if(V&&V.current&&S.hub?.version&&V.current!==S.hub.version){V=null;verFetched=0}
@@ -686,19 +723,52 @@ $('updAll').onclick=async()=>{
   }catch(err){alert(err.message)}
   renderVersion()
 };
+// HOST, HOST:PORT, [IPv6] or IPv6, as the hub's NormalizeMoveTarget accepts.
+function moveTarget(){
+  let a=$('moveAddr').value.trim().replace(/^https:\/\//i,'').replace(/\/$/,'');
+  if(!a)return '';
+  if(/^[0-9a-f:]+$/i.test(a)&&a.includes('::')||(a.match(/:/g)||[]).length>1&&!a.startsWith('['))a='['+a+']';
+  if(!/:[0-9]{1,5}$/.test(a)||a.endsWith(']'))a+=':8443';
+  const m=/^(?:[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?|\[[0-9a-f:.]+\]):([0-9]{1,5})$/i.exec(a);
+  return m&&+m[1]>0&&+m[1]<=65535?a:null;
+}
 function moveCommand(){
-  const addr=$('moveAddr').value.trim(), m=/^(?:[a-z0-9][a-z0-9.-]{0,252}|\[[0-9a-f:.]+\]):([0-9]{1,5})$/i.exec(addr);
-  const valid=m&&+m[1]>0&&+m[1]<=65535;
-  $('moveNode').textContent=valid?'sudo meshgate node repoint '+(addr.startsWith('[')?"'"+addr+"'":addr):'Enter the new host:port above or replace HOST:PORT in the saved checklist.';
-  $('saveMove').disabled=!!addr&&!valid;
+  const t=moveTarget();
+  $('moveNode').textContent=t?'sudo meshgate node repoint '+(t.startsWith('[')?"'"+t+"'":t):'Enter the new host:port above or replace HOST:PORT in the saved checklist.';
+  $('saveMove').disabled=t===null;$('moveStart').disabled=!t;
+  $('moveForceRow').classList.add('hide');$('moveForce').checked=false;$('moveErr').textContent='';
 }
 $('moveAddr').oninput=moveCommand;moveCommand();
 $('saveMove').onclick=()=>{
-  const text=$('moveSteps').innerText.replace($('moveNode').innerText,$('moveAddr').value.trim()?$('moveNode').innerText:'sudo meshgate node repoint HOST:PORT');
+  const text=$('moveSteps').innerText.replace($('moveNode').innerText,moveTarget()?$('moveNode').innerText:'sudo meshgate node repoint HOST:PORT');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
   a.download='meshgate-move.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 };
+$('moveStart').onclick=async()=>{
+  $('moveErr').textContent='';
+  try{
+    const j=await api('POST','/api/move',{to:moveTarget(),force:$('moveForce').checked});
+    $('moveHow').textContent=`Run this one line as root on the new server (${j.to}). It must not have MeshGate yet. It works once, until ${new Date(j.expires).toLocaleTimeString()}. While it runs, this hub pauses changes; then every server moves and this hub only forwards late ones.`;
+    $('moveCmd').textContent=j.command;
+    $('moveWarn').textContent=[j.older?.length?'Reconnect by hand later (too old): '+j.older.join(', ')+' with sudo meshgate node repoint '+j.to:'',
+      j.offline?.length?'Offline now, they follow when they next connect here: '+j.offline.join(', '):''].filter(Boolean).join(' · ');
+    $('moveBox').classList.remove('hide');$('moveForceRow').classList.add('hide');
+  }catch(e){
+    $('moveErr').textContent=e.message;
+    if(/Update all servers/.test(e.message))$('moveForceRow').classList.remove('hide');
+  }
+};
+$('copyMove').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText($('moveCmd').textContent);
+$('cancelMove').onclick=async()=>{try{await api('DELETE','/api/move');$('moveBox').classList.add('hide');$('moveCmd').textContent='';toast('Move cancelled. The hub accepts changes again.');load()}catch(e){alert(e.message)}};
+function renderMove(){
+  const m=S.move,busy=m&&m.phase!=='pending';
+  $('moving').classList.toggle('hide',!busy);
+  if(busy)$('moving').textContent=m.phase==='switching'?`Moving every server to ${m.to} now…`:`Moving this hub to ${m.to}: changes are paused until the new server finishes or the move is cancelled.`;
+  if(!m&&!$('moveBox').classList.contains('hide')&&$('moveCmd').textContent){$('moveBox').classList.add('hide');$('moveCmd').textContent=''}
+  $('cancelMove').disabled=m?.phase==='switching';
+}
 function render(){
+  safe(renderMove);
   const visible=S.pairs.filter(p=>!(p.name==='trial'&&S.trial?.running));
   const on=S.nodes.filter(n=>n.online).length,ok=visible.filter(p=>p.state==='healthy').length;
   $('moveInventory').textContent=`${on}/${S.nodes.length} servers online · ${visible.length} tunnels · ${(S.groups||[]).length} groups`+(S.trial?.running||visible.some(p=>p.state==='deploying')?' · Wait for active work to finish.':'');

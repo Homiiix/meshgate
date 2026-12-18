@@ -172,6 +172,10 @@ func shQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) 
 // GET /install/{code}/bundle.tar.gz (the bundle).
 func (h *Hub) serveInstall(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
+	if m, ok := h.MovedTo(); ok {
+		moveText(w, http.StatusGone, `echo "✗ This hub moved to https://`+m.To+`. Use Add server there." >&2; exit 1`)
+		return
+	}
 	if !h.joinSecretUsable(code) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)

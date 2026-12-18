@@ -100,3 +100,10 @@ func (m *CertManager) SetPublicForTest(c tls.Certificate) {
 	m.pub = &c
 	m.mu.Unlock()
 }
+
+// SetMoveFreezeLimit shortens how long a move may pause changes.
+func SetMoveFreezeLimit(d time.Duration) (restore func()) {
+	old := moveFreezeLimit
+	moveFreezeLimit = d
+	return func() { moveFreezeLimit = old }
+}

@@ -188,6 +188,8 @@ type Hub struct {
 	versionCached  VersionStatus
 	versionChecked time.Time
 	hubuMu         sync.Mutex // serializes starting a hub self-update
+	move           *moveRec   // a running move to another server (guarded by mu)
+	moved          *Moved     // set once this hub moved away (guarded by mu)
 }
 
 func New(opt Options) (*Hub, error) {
@@ -249,6 +251,7 @@ func New(opt Options) (*Hub, error) {
 			p.State, p.LastError = StateDegraded, "left over from an interrupted test; delete it"
 		}
 	}
+	h.moved = loadMoved(opt.Dir)
 	h.trialStop, h.trialEnd = context.WithCancel(context.Background())
 	return h, h.saveLocked()
 }
@@ -300,6 +303,9 @@ func (h *Hub) save() error {
 func (h *Hub) NewJoinToken(ttl time.Duration) (string, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if err := h.changeBlockedLocked(); err != nil {
+		return "", err
+	}
 	if h.opt.PublicURL == "" {
 		return "", errors.New("hub public URL is not set")
 	}
@@ -1115,6 +1121,13 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 			refuse("unknown node or bad signature")
 			return
 		}
+		if m, moved := h.MovedTo(); moved {
+			// Send the server on; it verifies the new hub before using it.
+			_ = ws.WriteJSON(control.Frame{Type: control.FrameMoved, Hub: m.To,
+				Error: "this hub moved to " + m.To + "; on this server run: sudo meshgate node repoint " + m.To})
+			ws.Close()
+			return
+		}
 		h.mu.Lock()
 		if rec := h.st.Nodes[f.Node]; rec != nil {
 			rec.SeenIP, rec.LastSeen, rec.Software = seen, time.Now(), f.Software
@@ -1151,6 +1164,10 @@ func (h *Hub) enroll(f control.Frame, nonce []byte, seen string) (string, error)
 	sum := sha256.Sum256([]byte(f.Secret))
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	// A server enrolled after the move's snapshot would be lost.
+	if err := h.changeBlockedLocked(); err != nil {
+		return "", err
+	}
 	j, ok := h.st.Joins[hex.EncodeToString(sum[:])]
 	if !ok || j.Used || time.Now().After(j.Expires) {
 		return "", errors.New("join token is invalid, expired or already used")

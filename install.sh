@@ -281,7 +281,11 @@ if [[ -n "$HUB_RESTORE" ]]; then
         /etc/systemd/system/{,*.wants/,*.requires/}meshgate* /run/systemd/system/{,*.wants/,*.requires/}meshgate*; do
         [[ ! -e "$path" && ! -L "$path" ]] || die "restore needs a fresh server: $path already exists"
     done
-    existing_units="$(systemctl list-unit-files --no-legend 'meshgate*.service')" || die "cannot check existing MeshGate services"
+    # A pattern with no match exits 1 on current systemd, so list every
+    # service file (never empty under systemd) and filter here.
+    all_units="$(systemctl list-unit-files --no-legend --type=service)" && [[ -n "$all_units" ]] \
+        || die "cannot check existing MeshGate services"
+    existing_units="$(awk '$1 ~ /^meshgate/' <<<"$all_units")"
     [[ -z "$existing_units" ]] || die "restore needs a fresh server without MeshGate services"
 fi
 
@@ -551,11 +555,18 @@ fi
 
 if [[ -n "$HUB_RESTORE" ]]; then
     # Use this release's verified binary, never a program from the backup.
-    # The installer itself may be arriving on stdin.
+    # The installer itself may be arriving on stdin. A one-line hub move
+    # supplies the passphrase in a private file instead of a terminal.
     install_stage=restore-hub
     chmod 0700 "${WORK}/meshgate-hub-linux-${ARCH}"
-    "${WORK}/meshgate-hub-linux-${ARCH}" restore "$HUB_RESTORE" -dir /etc/meshgate-hub </dev/tty \
-        || die "restore failed; check the terminal, backup and destination"
+    pass_src=/dev/tty restore_out=/dev/stdout
+    if [[ -n "${MESHGATE_RESTORE_PASSFILE:-}" ]]; then
+        pass_src="$MESHGATE_RESTORE_PASSFILE" restore_out=/dev/null
+        [[ -f "$pass_src" && ! -L "$pass_src" && -O "$pass_src" ]] || die "MESHGATE_RESTORE_PASSFILE must be a regular file owned by root"
+        [[ "$(stat -c %a "$pass_src")" == 600 ]] || die "MESHGATE_RESTORE_PASSFILE must not be readable by others (chmod 600)"
+    fi
+    "${WORK}/meshgate-hub-linux-${ARCH}" restore "$HUB_RESTORE" -dir /etc/meshgate-hub <"$pass_src" >"$restore_out" \
+        || die "restore failed; check the passphrase, backup and destination"
     HUB_RESTORED=1
 fi
 
@@ -759,7 +770,10 @@ box() { # lines of the final summary
     done
     printf ' %b╰%s╯%b\n\n' "${C_GREEN}" "$(printf '─%.0s' $(seq 1 $w))" "${C_RST}"
 }
-if [[ -n "$HUB_RESTORE" ]]; then
+if [[ -n "$HUB_RESTORE" && -n "${MESHGATE_RESTORE_PASSFILE:-}" ]]; then
+    # A one-line move: its script starts this hub and moves the servers.
+    ok "Hub settings restored."
+elif [[ -n "$HUB_RESTORE" ]]; then
     box "Hub restored, NOT started. Keep your existing login." \
         "Disable the old hub first: systemctl disable --now meshgate-hub" \
         "Then here: systemctl enable --now meshgate-hub" \

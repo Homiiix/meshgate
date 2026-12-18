@@ -31,11 +31,17 @@ async function check(browser) {
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   const state = { nodes, pairs, methods, last_trials: { '0|1': trial } };
+  let moveReply = null, moved = null;
   await page.route('**/*', route => {
     const req = route.request(), path = new URL(req.url()).pathname;
     requests.push([req.method(), req.url(), req.postData()]);
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (path === '/api/state' && moved) return route.fulfill({ status: 410, json: moved });
     if (path === '/api/state') return route.fulfill({ json: state });
+    if (path === '/api/move' && req.method() === 'POST') {
+      writes.push([req.method(), path, req.postDataJSON()]);
+      return route.fulfill(moveReply);
+    }
     if (path === '/api/live') return route.fulfill({ json: { now: Date.now(), nodes, pairs: [pairs[0]] } });
     if (req.method() === 'GET' && ['/api/version', '/api/hub/update'].includes(path)) return route.fulfill({ json: {} });
     writes.push([req.method(), path, req.postDataJSON()]);
@@ -58,8 +64,10 @@ async function check(browser) {
   const tab = name => $(`[data-tab=${name}]`).click();
   await $('#nodes tr').first().waitFor();
   requests.length = 0;
-  await $('#moveHub summary').click();
+  await $('#moveHub > summary').click();
   assert.match(await $('#moveInventory').innerText(), /2\/3 servers online.*2 tunnels/);
+  assert.ok(await $('#moveStart').isDisabled(), 'no move without an address');
+  await $('#moveManual summary').click();
   assert.match(await $('#moveHub').innerText(), /backup-verify/);
   assert.match(await $('#moveHub').innerText(), /--restore-hub/);
   await $('#moveAddr').fill('bad; echo bad:8443');
@@ -77,6 +85,36 @@ async function check(browser) {
   assert.ok(requests.some(([,url]) => url.endsWith('/api/state')));
   assert.ok(requests.every(([method]) => method === 'GET'));
   assert.doesNotMatch(JSON.stringify(requests), /example\.org|bad;|echo/i);
+
+  // One-command move: the hub decides; the page shows its answer.
+  await $('#moveAddr').fill('203.0.113.7');
+  assert.equal(await $('#moveNode').innerText(), 'sudo meshgate node repoint 203.0.113.7:8443');
+  moveReply = { status: 409, json: { error: 'update these servers first (Overview → Update all servers), or move anyway: West (2.9.0)' } };
+  await $('#moveStart').click();
+  await $('#moveErr').filter({ hasText: 'West (2.9.0)' }).waitFor();
+  assert.ok(await $('#moveForceRow').isVisible());
+  await $('#moveForce').check();
+  const command = "curl -fsSk --pinnedpubkey 'sha256//abc=' https://hub.test:8443/move/0123456789abcdef0123456789abcdef | sudo bash";
+  moveReply = { json: { to: '203.0.113.7:8443', phase: 'pending', command, expires: '2026-01-01T11:00:00Z',
+    older: ['West (2.9.0)'], offline: [nodes[2].name] } };
+  await $('#moveStart').click();
+  await $('#moveBox').waitFor();
+  assert.equal(await $('#moveCmd').innerText(), command);
+  assert.match(await $('#moveHow').innerText(), /203\.0\.113\.7:8443/);
+  assert.match(await $('#moveWarn').innerText(), /too old.*West.*repoint 203\.0\.113\.7:8443.*Offline now/s);
+  assert.deepEqual(writes.splice(0), [['POST', '/api/move', { to: '203.0.113.7:8443', force: false }],
+    ['POST', '/api/move', { to: '203.0.113.7:8443', force: true }]]);
+  state.move = { to: '203.0.113.7:8443', phase: 'frozen', expires: '2026-01-01T11:00:00Z' };
+  await page.evaluate(() => load());
+  assert.match(await $('#moving').innerText(), /203\.0\.113\.7:8443.*paused/);
+  await $('#cancelMove').click();
+  await $('#toasts').getByText('Move cancelled').waitFor();
+  assert.deepEqual(writes.splice(0), [['DELETE', '/api/move', null]]);
+  delete state.move;
+  await page.evaluate(() => load());
+  assert.ok(await $('#moving').isHidden());
+  assert.ok(await $('#moveBox').isHidden(), 'a finished or cancelled move hides its command');
+  await $('#moveAddr').fill('');
   for (const theme of ['dark', 'light']) {
     if (theme === 'light') await $('#theme').click();
     for (const width of [320, 375, 540, 768, 960, 961, 1280, 1920]) {
@@ -302,6 +340,19 @@ async function check(browser) {
   await page.evaluate(() => load());
   assert.equal(await focus(), 'methodSearch', 'focused method removed');
   assert.deepEqual(await chosen(), []);
+
+  // After a move the old hub only points the way.
+  moved = { error: 'this hub moved to https://javascript:alert(1)', moved_to: 'javascript:alert(1)' };
+  await page.evaluate(() => load().catch(() => {}));
+  assert.ok(await $('#movedGate').isHidden(), 'never link to anything but an https address');
+  moved = { error: 'this hub moved to https://203.0.113.7:8443: use the dashboard there', moved_to: 'https://203.0.113.7:8443' };
+  await page.evaluate(() => load().catch(() => {}));
+  await $('#movedGate').waitFor();
+  assert.ok(await $('#app').isHidden());
+  assert.equal(await $('#movedLink').getAttribute('href'), 'https://203.0.113.7:8443/');
+  assert.match(await $('#movedGate').innerText(), /disable --now meshgate-hub/);
+  // Browsers log the hub's expected 409 and 410 answers as failed loads.
+  errors.splice(0, errors.length, ...errors.filter(e => !/status of 4(09|10)/.test(e)));
   assert.deepEqual(errors, []);
 }
 

@@ -73,6 +73,12 @@ const (
 	// SpeedPayload.Bytes upload to the Kharej server through the tunnel, then
 	// downloads as much back. Payload SpeedPayload; result SpeedResult.
 	ActSpeed = "speed"
+
+	// ActRepoint moves the node to the hub's new address (RepointPayload).
+	// The node checks that address on its own (pinned certificate, a proof
+	// of the hub key and its own enrollment) before saving it, answers, and
+	// reconnects there once the hub closes this connection.
+	ActRepoint = "repoint"
 )
 
 var (

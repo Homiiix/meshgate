@@ -32,6 +32,10 @@ import (
 )
 
 func main() {
+	// Runs on the new server during a move, before anything is installed.
+	if len(os.Args) > 1 && os.Args[1] == "move-listen" {
+		os.Exit(moveListen(os.Args[2:]))
+	}
 	// The command line (status, servers, tunnels, test, ...) has its own
 	// flags; everything else below is the hub itself and its setup commands.
 	if len(os.Args) > 1 && cliCommands[os.Args[1]] {

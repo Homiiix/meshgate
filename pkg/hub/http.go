@@ -70,13 +70,17 @@ func (h *Hub) Handler() http.Handler {
 	w.apiRoutes(mux, w.auth)
 	mux.HandleFunc("GET /install/{code}", h.serveInstall)
 	mux.HandleFunc("GET /install/{code}/{file}", h.serveInstall)
+	mux.HandleFunc("GET /move/{code}", h.serveMove)
+	mux.HandleFunc("GET /move/{code}/{step}", h.serveMove)
+	mux.HandleFunc("POST /move/{code}/{step}", h.serveMove)
 	return securityHeaders(mux)
 }
 
 // apiRoutes is the owner's JSON API. The dashboard reaches it with a signed-in
 // session (auth); the meshgate-hub command line through the root-only admin
 // socket, so both always offer the same features.
-func (s *web) apiRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.HandlerFunc) {
+func (s *web) apiRoutes(mux *http.ServeMux, signedIn func(http.HandlerFunc) http.HandlerFunc) {
+	auth := func(f http.HandlerFunc) http.HandlerFunc { return signedIn(s.h.guard(f)) }
 	mux.HandleFunc("GET /api/state", auth(s.state))
 	mux.HandleFunc("GET /api/version", auth(s.versionInfo))
 	mux.HandleFunc("GET /api/hub/update", auth(s.hubUpdateStatus))
@@ -98,6 +102,9 @@ func (s *web) apiRoutes(mux *http.ServeMux, auth func(http.HandlerFunc) http.Han
 	mux.HandleFunc("PUT /api/groups/{id}", auth(s.putGroup))
 	mux.HandleFunc("DELETE /api/groups/{id}", auth(s.deleteGroup))
 	mux.HandleFunc("GET /api/groups/{id}/status", auth(s.groupStatus))
+	mux.HandleFunc("POST /api/move", auth(s.startMove))
+	mux.HandleFunc("GET /api/move", auth(s.moveStatus))
+	mux.HandleFunc("DELETE /api/move", auth(s.cancelMove))
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -367,6 +374,7 @@ func (s *web) state(w http.ResponseWriter, r *http.Request) {
 		"cert":            s.h.CertStatus(),
 		"user":            s.h.User(),
 		"hub":             map[string]string{"version": version.Version, "url": s.h.hubBaseURL()},
+		"move":            s.h.moveForState(),
 		"csrf":            s.csrfFor(sess),
 	})
 }

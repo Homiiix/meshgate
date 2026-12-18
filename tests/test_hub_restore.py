@@ -19,7 +19,10 @@ class RestoreInstaller(unittest.TestCase):
     def test_resume_after_reload_failure(self):
         self.check_install('daemon-reload')
 
-    def check_install(self, fail_service):
+    def test_restore_reads_private_passphrase_file(self):
+        self.check_install('', passfile=True)
+
+    def check_install(self, fail_service, passfile=False):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         d = Path(temp.name)
@@ -37,6 +40,11 @@ case $1 in
     is-enabled|is-active) exit 1 ;;
     daemon-reload) [[ $1 != "${FAIL_SERVICE:-}" ]] ;;
     restart) [[ $2 != "${FAIL_SERVICE:-}" ]] ;;
+    list-unit-files)
+        # Like systemd 255+: a pattern without a match exits 1.
+        [[ $* != *meshgate* ]] || exit 1
+        echo "ssh.service enabled enabled"
+        [[ -z "${UNIT_FILE:-}" ]] || echo "$UNIT_FILE disabled enabled" ;;
 esac'''), ('uname', 'echo x86_64'), ('sleep', ':'),
                           ('restorecon', ':'), ('apt-get', 'exit 1')]:
             (d / cmd).write_text('#!/bin/bash\n' + body + '\n')
@@ -78,6 +86,38 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
         self.assertFalse(target.exists())
         self.assertFalse((d / 'usr/local/bin/meshgate').exists())
         archive.write_text('fixture')
+        # A unit file left by an earlier MeshGate means this is not fresh.
+        env['UNIT_FILE'] = 'meshgate-node.service'
+        leftover = run()
+        self.assertNotEqual(leftover.returncode, 0)
+        self.assertIn('without MeshGate services', leftover.stderr)
+        self.assertFalse(target.exists())
+        del env['UNIT_FILE']
+        if passfile:
+            # The one-line move: no terminal, the passphrase is in a private file.
+            (d / 'dev/tty').unlink()
+            secret = d / 'pass'
+            secret.write_text('fixture only\n')
+            env['MESHGATE_RESTORE_PASSFILE'] = str(secret)
+            for mode in [0o644, 0o640]:
+                secret.chmod(mode)
+                refused = run()
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn('chmod 600', refused.stderr)
+                self.assertFalse(target.exists())
+                self.assertFalse((d / 'usr/local/bin/meshgate').exists())
+            secret.chmod(0o600)
+            link = d / 'pass-link'
+            link.symlink_to(secret)
+            env['MESHGATE_RESTORE_PASSFILE'] = str(link)
+            self.assertNotEqual(run().returncode, 0)
+            self.assertFalse(target.exists())
+            env['MESHGATE_RESTORE_PASSFILE'] = str(secret)
+            done = run()
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual((target / 'hub.json').read_text(), 'restored\n')
+            self.assertNotRegex(log.read_text(), r'(?m)^.*(?:enable|start) .*meshgate-hub')
+            return
         if fail_service:
             env['FAIL_SERVICE'] = fail_service
             failed = run()

@@ -23,6 +23,7 @@ type Frame struct {
 	PublicIP string    `json:"public_ip,omitempty"`
 	Software string    `json:"software,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	Hub      string    `json:"hub,omitempty"` // moved: the hub's new HOST:PORT
 	Op       *Envelope `json:"op,omitempty"`
 	Report   *Report   `json:"report,omitempty"`
 }
@@ -36,7 +37,15 @@ const (
 	FrameError     = "error"
 	FrameOp        = "op"
 	FrameReport    = "report"
+	// FrameMoved answers a valid hello on a hub that moved: Hub names the
+	// new address. Error explains it to nodes that predate this frame.
+	FrameMoved = "moved"
 )
+
+// RepointPayload names the address (HOST:PORT) of the moved hub.
+type RepointPayload struct {
+	Addr string `json:"addr"`
+}
 
 // CreatePayload asks a node to create and start a tunnel from a config the hub
 // prepared. Empty fields are filled with the node's local defaults exactly as

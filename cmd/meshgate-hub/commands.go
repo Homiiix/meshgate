@@ -59,7 +59,13 @@ Groups (several tunnels behind one port on the Iran server)
   group edit GROUP [-name N] [-iran S] [-port N] [-members ...] [-policy P]
   group remove GROUP [-force]
 
-Back up and move (local files, no running hub needed)
+Move to another server
+  move -to NEW_SERVER[:PORT]     one-line command for the new server: installs the hub there and
+                 [-force]        moves every server to it (fresh server; TCP 8443 open)
+  move -status | -cancel         show or withdraw a pending move
+  move -undo                     use this hub again after a move
+
+Back up (local files, no running hub needed)
   backup FILE                    encrypted hub settings and identity; enter passphrase twice
   backup-verify FILE             verify integrity and show inventory without restoring
   restore FILE -dir NEW_DIR      restore into a path that does not exist; never starts the hub
@@ -79,7 +85,7 @@ Changes wait until the hub has applied them; add -no-wait to return at once.
 // cliCommands are handled by runCLI; anything else is the hub itself or one
 // of the older commands in main.go.
 var cliCommands = map[string]bool{
-	"backup": true, "backup-verify": true, "restore": true,
+	"backup": true, "backup-verify": true, "restore": true, "move": true,
 	"status": true, "servers": true, "server": true, "tunnels": true, "tunnel": true,
 	"methods": true, "test": true, "trial": true, "groups": true, "group": true,
 	"live": true, "menu": true, "update": true, "help": true, "completion": true, "__complete": true,
@@ -117,6 +123,8 @@ func dispatch(o *opts, cmd string, args []string) error {
 	switch cmd {
 	case "backup", "backup-verify", "restore":
 		return cmdBackup(o, cmd, args)
+	case "move":
+		return cmdMove(o, args)
 	case "help":
 		if len(args) > 0 {
 			return dispatch(o, args[0], []string{"-h"})
