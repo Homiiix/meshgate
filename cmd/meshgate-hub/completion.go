@@ -44,12 +44,13 @@ var flagsOf = map[string][]string{
 	"update":        {"-status", "-no-wait"},
 	"live":          {"-watch", "-range", "-every"},
 	"methods":       {"-v", "-family", "-goal", "-search", "-encrypted"},
+	"move":          {"-to", "-force", "-status", "-cancel", "-undo"},
 }
 
 // cmdComplete prints candidates for the word after args, one per line.
 func cmdComplete(o *opts, args []string) error {
 	top := []string{"status", "servers", "server", "tunnels", "tunnel", "methods", "test", "groups", "group",
-		"live", "menu", "update", "info", "passwd", "join", "backup", "backup-verify", "restore", "completion", "version", "help"}
+		"live", "menu", "update", "info", "passwd", "join", "move", "backup", "backup-verify", "restore", "completion", "version", "help"}
 	out := func(list []string) error {
 		fmt.Println(strings.Join(list, "\n"))
 		return nil

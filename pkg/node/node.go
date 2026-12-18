@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -219,6 +220,9 @@ func JoinVia(ctx context.Context, token, hubURL, dir, name, publicIP string) (Id
 	return id, saveIdentity(dir, id)
 }
 
+// errMoved ends a session after this node saved the hub's new address.
+var errMoved = errors.New("the hub moved and this server saved its new address")
+
 // Run keeps the control channel to the hub open until ctx ends, reconnecting
 // with backoff. It never returns early because of hub or network failures.
 func Run(ctx context.Context, dir string, ex Executor) error {
@@ -229,10 +233,19 @@ func Run(ctx context.Context, dir string, ex Executor) error {
 	guard := control.NewGuard()
 	backoff := time.Second
 	for {
+		// A move saves a new hub address: always dial the saved one.
+		if cur, err := LoadIdentity(dir); err == nil {
+			id = cur
+		}
 		start := time.Now()
-		err := session(ctx, id, ex, guard)
+		err := session(ctx, dir, id, ex, guard)
 		if ctx.Err() != nil {
 			return nil
+		}
+		if errors.Is(err, errMoved) {
+			// Reconnect after the usual short pause, so two hubs that
+			// point at each other cannot make this a tight loop.
+			start, backoff = time.Now(), time.Second
 		}
 		if time.Since(start) > time.Minute {
 			backoff = time.Second
@@ -247,7 +260,7 @@ func Run(ctx context.Context, dir string, ex Executor) error {
 	}
 }
 
-func session(ctx context.Context, id Identity, ex Executor, guard *control.Guard) error {
+func session(ctx context.Context, dir string, id Identity, ex Executor, guard *control.Guard) error {
 	c, _, err := pinnedDialer(id.CertSHA256).DialContext(ctx, id.Hub, http.Header{"User-Agent": {"meshgate-node/" + version.Version}})
 	if err != nil {
 		return err
@@ -264,6 +277,12 @@ func session(ctx context.Context, id Identity, ex Executor, guard *control.Guard
 	w, err := readFrame(c, 15*time.Second)
 	if err != nil {
 		return err
+	}
+	if w.Type == control.FrameMoved {
+		// The pinned old hub names its new address. Repoint verifies the new
+		// hub independently before saving it, exactly as a manual repoint.
+		c.Close()
+		return followMove(ctx, dir, w.Hub)
 	}
 	if w.Type != control.FrameWelcome {
 		return fmt.Errorf("hub refused this node: %s", w.Error)
@@ -304,9 +323,13 @@ func session(ctx context.Context, id Identity, ex Executor, guard *control.Guard
 	c.SetPongHandler(func(string) error { return c.SetReadDeadline(time.Now().Add(90 * time.Second)) })
 
 	var exMu sync.Mutex // one tunnel operation at a time on this server
+	var moved atomic.Bool
 	for {
 		f, err := readFrame(c, 90*time.Second)
 		if err != nil {
+			if moved.Load() {
+				return errMoved
+			}
 			return err
 		}
 		if f.Type != control.FrameOp || f.Op == nil {
@@ -316,6 +339,26 @@ func session(ctx context.Context, id Identity, ex Executor, guard *control.Guard
 		if err := guard.Check(id.HubKey, op, id.Node, time.Now()); err != nil {
 			log.Printf("rejected operation %q: %v", op.OpID, err)
 			_ = send(control.Report{OpID: op.OpID, Error: err.Error()})
+			continue
+		}
+		if moved.Load() {
+			// The new address is saved: take no more work from the old hub.
+			_ = send(control.Report{OpID: op.OpID, Error: errMoved.Error()})
+			continue
+		}
+		if op.Action == control.ActRepoint {
+			go func() {
+				r := repoint(sctx, dir, op)
+				if r.OK {
+					moved.Store(true)
+				}
+				_ = send(r)
+				if r.OK {
+					// Wait briefly for the hub to read the answer and close
+					// the connection, then reconnect to the new address.
+					time.AfterFunc(10*time.Second, cancel)
+				}
+			}()
 			continue
 		}
 		go func() {

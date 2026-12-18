@@ -185,27 +185,47 @@ func decodeBackup(raw []byte, v any) error {
 // CreateBackup reads the last atomically published hub.json. The TLS identity
 // is stable across public cert renewals. Never bootstrap missing state here.
 func CreateBackup(dir, file, pass string) (BackupInfo, error) {
+	info, sealed, err := sealBackup(dir, pass)
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	f, err := os.CreateTemp(filepath.Dir(file), ".mgb-*")
+	if err != nil {
+		return BackupInfo{}, err
+	}
+	defer os.Remove(f.Name())
+	if _, err = f.Write(sealed); err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return BackupInfo{}, err
+	}
+	return info, publishBackup(f.Name(), file)
+}
+
+// sealBackup returns the encrypted MGB1 archive of the hub state in dir.
+func sealBackup(dir, pass string) (BackupInfo, []byte, error) {
 	var zero BackupInfo
 	const flags = unix.O_DIRECTORY | unix.O_CLOEXEC | unix.O_NOFOLLOW
 	root, err := unix.Open(dir, flags, 0)
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	defer unix.Close(root)
 	raw, err := readRegular(root, "hub.json", backupLimit)
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	s := snapshot{Created: time.Now().UTC(), Version: version.Version}
 	if err = decodeBackup(raw, &s.State); err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	s.State.Joins, s.State.Sessions, s.State.SessionKey = nil, nil, nil
 	acme, err := unix.Openat(root, "acme", flags, 0)
 	if err == nil {
 		defer unix.Close(acme)
 	} else if !errors.Is(err, unix.ENOENT) {
-		return zero, err
+		return zero, nil, err
 	}
 	for name, data := range s.files() {
 		base := root
@@ -217,40 +237,28 @@ func CreateBackup(dir, file, pass string) (BackupInfo, error) {
 		}
 		*data, err = readRegular(base, filepath.Base(name), backupMemberLimit)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return zero, err
+			return zero, nil, err
 		}
 	}
 	info, err := s.validate()
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	raw, err = json.Marshal(&s)
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	header := make([]byte, headerSize)
 	copy(header, backupMagic)
 	rand.Read(header[len(backupMagic):])
 	a, err := backupCipher(pass, header)
 	if err != nil {
-		return zero, err
+		return zero, nil, err
 	}
 	if len(raw)+headerSize+a.Overhead() > backupLimit {
-		return zero, errors.New("hub backup exceeds 32 MiB")
+		return zero, nil, errors.New("hub backup exceeds 32 MiB")
 	}
-	sealed := append(header, a.Seal(nil, nil, raw, header)...)
-	f, err := os.CreateTemp(filepath.Dir(file), ".mgb-*")
-	if err != nil {
-		return zero, err
-	}
-	defer os.Remove(f.Name())
-	if _, err = f.Write(sealed); err == nil {
-		err = f.Sync()
-	}
-	if err = errors.Join(err, f.Close()); err != nil {
-		return zero, err
-	}
-	return info, publishBackup(f.Name(), file)
+	return info, append(header, a.Seal(nil, nil, raw, header)...), nil
 }
 
 // ReadBackup verifies and reports an archive. With a nonempty destination it

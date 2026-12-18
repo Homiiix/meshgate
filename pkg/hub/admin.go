@@ -17,15 +17,15 @@ func (h *Hub) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
 	(&web{h: h, sessionKey: h.sessionKey(), bg: context.Background()}).apiRoutes(mux,
 		func(f http.HandlerFunc) http.HandlerFunc { return f })
-	mux.HandleFunc("POST /join", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /join", h.guard(func(w http.ResponseWriter, r *http.Request) {
 		tok, err := h.NewJoinToken(time.Hour)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"token": tok, "install": h.InstallCommand(tok)})
-	})
-	mux.HandleFunc("POST /passwd", func(w http.ResponseWriter, r *http.Request) {
+	}))
+	mux.HandleFunc("POST /passwd", h.guard(func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
@@ -39,9 +39,9 @@ func (h *Hub) AdminHandler() http.Handler {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-	})
+	}))
 	// Trial streams one JSON line per method as each finishes.
-	mux.HandleFunc("POST /trial", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /trial", h.guard(func(w http.ResponseWriter, r *http.Request) {
 		var req TrialRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, err)
@@ -78,6 +78,6 @@ func (h *Hub) AdminHandler() http.Handler {
 		if err != nil {
 			_ = enc.Encode(map[string]string{"error": err.Error()})
 		}
-	})
+	}))
 	return mux
 }

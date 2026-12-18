@@ -1,8 +1,50 @@
-# Back up or move MeshGate Hub
+# Move or back up MeshGate Hub
 
-**Overview → Back up or move this hub** shows the inventory, prepares the node command and saves a text checklist you can read while the dashboard is down. The checklist is **not** a backup. Run the commands on the indicated servers, not in the browser.
+## Move to another server with one command
 
-## Routine backups
+1. Prepare a **fresh** server with no MeshGate on it. Open TCP 8443 there, and TCP 80 if you use a free public certificate. In the dashboard, update older servers first: **Overview → Update all servers**.
+2. On the old hub, open **Overview → Move this hub to another server**. Enter the new server's address, for example `203.0.113.7` or `hub.example.org`. Port 8443 is used unless you add another. Click **Create move command**. From a terminal on the old hub, `sudo meshgate-hub move -to 203.0.113.7` prints the same command.
+3. Run the command as root on the new server. It looks like an Add server line:
+
+   ```sh
+   curl -fsSk --pinnedpubkey 'sha256//…' https://OLD-HUB:8443/move/<code> | sudo bash
+   ```
+
+The command works once, for one hour. It does the following:
+
+1. Downloads this hub's MeshGate version from the old hub.
+2. Has the old hub reach the new address. If the port is closed or the address leads elsewhere, it stops before anything changes.
+3. Pauses changes on the old hub and copies its settings encrypted. A new random passphrase protects the copy.
+4. Installs MeshGate on the new server with those settings and starts the hub there.
+5. Asks the old hub to move every connected server. Each server checks the new hub's certificate, signing key and its own enrollment before it saves the new address. Tunnels keep running; only each server's control connection restarts.
+6. Adds the new server to its own hub.
+
+Sign in to the new dashboard with your existing login.
+
+**After the move**
+
+- The old hub stays running, but only to send servers that were offline during the move to the new address when they reconnect. Its dashboard shows where the hub went. Once every server shows online on the new hub, turn the old one off: `sudo systemctl disable --now meshgate-hub`.
+- A server too old to follow on its own is named in the result. Update MeshGate there and run `sudo meshgate node repoint NEW-ADDRESS:8443`.
+- Moving the dashboard does not move tunnel endpoints. Keep the old server if it still carries tunnel traffic.
+
+**If something goes wrong**
+
+- If the address check, the copy or the installation fails, the old hub resumes accepting changes and no server changes.
+- If the new hub runs but no server can reach it, the move is cancelled: the old hub resumes, every server stays where it was and the new hub is stopped.
+- After a failed attempt the new server keeps a stopped copy of the hub. To try again on the same server, first remove MeshGate there with `sudo meshgate`, then **Uninstall**, and also remove the dashboard. Then create a new move command.
+- If the script is interrupted after the copy, the old hub resumes changes after 20 minutes. To resume at once, run **Cancel move** in the dashboard or `sudo meshgate-hub move -cancel`.
+- To go back after a finished move:
+  1. Turn the new hub off.
+  2. On the old hub, run `sudo meshgate-hub move -undo` and then `sudo systemctl restart meshgate-hub`.
+  3. On each server, run `sudo meshgate node repoint OLD-ADDRESS:8443`.
+
+  Changes made on the new hub in the meantime are not copied back.
+
+## Back up manually
+
+**Overview → Move this hub → Manual backup, restore and rollback** shows the inventory, prepares the node command and saves a text checklist you can read while the dashboard is down. The checklist is **not** a backup. Run the commands on the indicated servers, not in the browser.
+
+### Routine backups
 
 Wait for changes, tests and updates to finish. Use a new filename in a private directory on the hub:
 
@@ -21,13 +63,13 @@ sudo meshgate-hub restore /root/hub.mgb -dir /root/hub-rehearsal
 
 This produces **unencrypted private state**, not a running service. Protect it like the original. Existing paths are never replaced. The parent must already exist and be trusted.
 
-### What's in the file
+#### What's in the file
 
 - The latest persisted hub settings: dashboard login hash, server identities and addresses, tunnel definitions and fallback methods, groups, last tests, hub signing key, pinned TLS certificate and private key, and optional ACME files and installer public-certificate setting. MGB1 uses Argon2id and AES-256-GCM. Archive limit: 32 MiB.
 - Sessions, session keys, outstanding join links and the first-login password file **do not transfer**. Use the existing login or reset it with `sudo meshgate-hub passwd` after startup. Issue fresh join links when needed. Restoring an older backup can bring back **old logins and removed servers**; review access before exposing it.
 - No node-local keys, engine files, panel data, live graphs, logs, caches, systemd overrides or binaries. The installer rebuilds the software bundle. Keep a separate offline release bundle if needed. Only the installer’s `MESHGATE_HUB_PUBLIC_CERT=0` or `1` setting is supported in `hub.env`; other entries cause backup to fail. Reapply custom listen/public addresses and firewall rules separately.
 
-## Move to a fresh server
+## Move manually with a backup
 
 1. Update the old hub and affected nodes to a version with these commands. Record each `sudo meshgate node status` address. Prepare the new server, a trusted matching or newer `install.sh`, and TCP 8443 (also TCP 80 for public IP certificates). Make and verify a routine backup first.
 2. **Old hub:** stop administrative changes. Run `sudo systemctl disable --now meshgate-hub` and check `systemctl is-active meshgate-hub` reports `inactive`. Leave the node and tunnel services running. Repeat the two backup commands with a **new filename** for the final copy. Transfer that file over SSH to `/root/hub.mgb` on the new server, outside the software bundle.
@@ -51,13 +93,13 @@ This produces **unencrypted private state**, not a running service. Protect it l
 
 Do not run an explicit `install.sh --hub` on the retired host: that requests activation. Routine node updates with this installer leave a disabled, inactive hub off.
 
-## If installation fails
+### If the manual restore fails
 
 If `--restore-hub` reports an incomplete installation, **keep the new hub off and do not repeat the restore over existing files**. Protect `/etc/meshgate-hub` (it contains unencrypted keys) and preserve the encrypted backup and passphrase.
 
 - If the installer says software repair is available, fix the reported failure (for example, `daemon-reload` or the agent failing to start). Confirm the new hub is inactive and not enabled. Run `sudo bash install.sh` from the **same release** with no `--hub` or `--restore-hub` flag. For offline use, run the extracted bundle's script. This finishes installing the software without restoring the data again. Check the inventory and fingerprint from the original restore report and continue at step 4.
 - If repair is unavailable or the state is uncertain, isolate that host and repeat step 3 on a clean server with the verified backup. Do not copy a partial installation over the original. If the move must wait, confirm the new host is off and use the rollback steps below. Take a new final backup after any further changes.
 
-## Roll back
+### Roll back a manual move
 
 Disable and stop the new hub first. Do not discard changes made there: preserve a new backup and reconcile any settings, enrollments or credential changes before switching back. On the old host enable and start `meshgate-hub`, reverse DNS or run `node repoint` with each original host and port, and check `meshgate-hub servers` and traffic again. Protect or retire unused copies of the hub keys once the move is settled.

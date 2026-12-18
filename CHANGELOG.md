@@ -1,5 +1,24 @@
 # Changelog
 
+## [Unreleased]
+
+### Move the hub with one command
+
+- **Overview → Move this hub to another server** (or `sudo meshgate-hub move -to NEW_SERVER`) gives you one command to run on a fresh server, just like Add server. That command:
+  - installs MeshGate there from this hub's own package, with no GitHub access needed;
+  - copies the hub's settings encrypted;
+  - starts the hub on the new server;
+  - moves every connected server to it.
+
+  Each server first checks that the new hub has the same certificate, signing key and its own enrollment. It keeps its ID, and its tunnels keep running.
+- Before anything changes, the old hub checks that it can reach the new address. While the copy is made, the old hub pauses changes. If anything fails, nothing moves and the old hub resumes accepting changes.
+- Servers that were offline during the move follow it the next time they reach the old hub. After the move the old hub only shows where the hub went. `meshgate-hub move -cancel` withdraws a pending move. `meshgate-hub move -undo` makes an old hub usable again.
+- Servers need this version to follow a move by themselves. The dashboard names older ones so you can update them first; otherwise run `meshgate node repoint` on them afterwards.
+
+### Fixes
+
+- `install.sh --restore-hub` no longer stops with "cannot check existing MeshGate services" on a fresh server running systemd 255 or newer (Ubuntu 24.04 and later).
+
 ## [2.9.0]
 
 ### Back up and move the hub
