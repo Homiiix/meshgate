@@ -32,7 +32,7 @@ This produces **unencrypted private state**, not a running service. Protect it l
 1. Update the old hub and affected nodes to a version with these commands. Record each `sudo meshgate node status` address. Prepare the new server, a trusted matching or newer `install.sh`, and TCP 8443 (also TCP 80 for public IP certificates). Make and verify a routine backup first.
 2. **Old hub:** stop administrative changes. Run `sudo systemctl disable --now meshgate-hub` and check `systemctl is-active meshgate-hub` reports `inactive`. Leave the node and tunnel services running. Repeat the two backup commands with a **new filename** for the final copy. Transfer that file over SSH to `/root/hub.mgb` on the new server, outside the software bundle.
 3. **New server:** in a terminal run `sudo bash install.sh --restore-hub /root/hub.mgb`. For offline installation, run the same command with the extracted bundle's `install.sh`. Do not first install a blank hub. Compare the report with the source. Restore does not start the hub, overwrite an installation, change your login or automatically enroll this host.
-4. **Never run two copies with the same identity.** Verify the old service is still off or the old server has been isolated. This is a manual check, not a distributed lock. Then run:
+4. **Never run two copies with the same identity.** Verify the old service is still off or the old server has been isolated. This is a manual check, not a distributed lock. The restored service has a systemd guard that requires the boot link created by `enable`; `start` alone is not enough. Then run:
 
    ```sh
    sudo systemctl enable --now meshgate-hub

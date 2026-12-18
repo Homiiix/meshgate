@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sys/unix"
+
 	"meshgate/pkg/control"
 	"meshgate/pkg/version"
 )
@@ -77,6 +79,23 @@ func (h *Hub) bundleDir() string {
 var bundleFile = regexp.MustCompile(`^(SHA256SUMS|install\.sh|meshgate-kernel\.sh|LICENSE|NOTICE|OFFLINE\.txt|meshgate(-(engine|hub))?-linux-(amd64|arm64|armv7)|meshgate(@|-(engine@|agent|hub|panel|proxy|node|watchdog@))\.service)$`)
 var archFile = regexp.MustCompile(`^meshgate-linux-(amd64|arm64|armv7)$`)
 
+// Check the opened file, not just its name: a backup can even be named
+// after a release asset, or replace a file between listing and streaming.
+func openBundleFile(path string) (*os.File, error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	var prefix [len(backupMagic)]byte
+	_, err = f.ReadAt(prefix[:], 0)
+	if (err != nil && err != io.EOF) || string(prefix[:]) == backupMagic {
+		f.Close()
+		return nil, errors.New("not a release asset")
+	}
+	return f, nil
+}
+
 // bundleInfo lists the files the hub can serve and the CPU types they cover.
 func (h *Hub) bundleInfo() (files []string, archs []string) {
 	ents, err := os.ReadDir(h.bundleDir())
@@ -88,6 +107,11 @@ func (h *Hub) bundleInfo() (files []string, archs []string) {
 		if !e.Type().IsRegular() || !bundleFile.MatchString(e.Name()) {
 			continue
 		}
+		f, err := openBundleFile(filepath.Join(h.bundleDir(), e.Name()))
+		if err != nil {
+			continue
+		}
+		f.Close()
 		files = append(files, e.Name())
 		have[e.Name()] = true
 		if m := archFile.FindStringSubmatch(e.Name()); m != nil {
@@ -194,7 +218,7 @@ func (h *Hub) writeBundle(w http.ResponseWriter, files []string) {
 }
 
 func addFile(tw *tar.Writer, path, name string) error {
-	f, err := os.Open(path)
+	f, err := openBundleFile(path)
 	if err != nil {
 		return err
 	}

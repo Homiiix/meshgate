@@ -629,6 +629,13 @@ install_hub() {
             || rm -f /etc/bash_completion.d/meshgate-hub
     fi
     sed 's/\r$//' "${WORK}/meshgate-hub.service" > "${WORK}/unit-normalized"
+    if [[ -n "$HUB_RESTORE" ]]; then
+        # A stale Wants= dependency can request even a disabled service on
+        # boot. Gate startup on the link created by explicit enable --now.
+        install -d -m 0755 /etc/systemd/system/meshgate-hub.service.d
+        printf '%s\n' '[Unit]' 'ConditionPathExists=/etc/systemd/system/multi-user.target.wants/meshgate-hub.service' > "${WORK}/restore.conf"
+        atomic_binary "${WORK}/restore.conf" /etc/systemd/system/meshgate-hub.service.d/restore.conf 0644
+    fi
     atomic_binary "${WORK}/unit-normalized" /etc/systemd/system/meshgate-hub.service 0644
     install -d -m 0700 /etc/meshgate-hub
     if [[ -n "${PUBLIC_CERT}" ]]; then
@@ -639,16 +646,22 @@ install_hub() {
     if [[ -n "${BUNDLE_DIR}" ]]; then
         rm -rf /etc/meshgate-hub/bundle.new
         install -d -m 0700 /etc/meshgate-hub/bundle.new
-        local f
-        for f in "${BUNDLE_DIR}"/*; do
-            [[ -f "$f" && ! -L "$f" ]] || continue
-            # An offline installer can sit beside a private backup. Only
-            # release files belong in the bundle distributed to other hosts.
-            if [[ "${f##*/}" != SHA256SUMS ]]; then
-                awk -v n="${f##*/}" '$2 == n { found=1 } END { exit !found }' "${WORK}/SHA256SUMS" || continue
+        local f digest asset staged
+        cp "${WORK}/SHA256SUMS" /etc/meshgate-hub/bundle.new/
+        # Check the copied bytes too, including other CPU types that the
+        # installer itself did not need. Never redistribute an adjacent backup.
+        while read -r digest asset; do
+            [[ "$digest" =~ ^[[:xdigit:]]{64}$ && "$asset" =~ ^[a-zA-Z0-9@][a-zA-Z0-9@._-]{0,80}$ && "$asset" != SHA256SUMS ]] || continue
+            f="${BUNDLE_DIR}/$asset"
+            [[ -f "$f" && ! -L "$f" && ! "$f" -ef "$HUB_RESTORE" ]] || continue
+            staged="${WORK}/asset-check"
+            cp "$f" "$staged"
+            if verify_sha256_file "$digest" "$staged"; then
+                mv "$staged" "/etc/meshgate-hub/bundle.new/$asset"
+            else
+                warn "Not distributing $asset: checksum mismatch"
             fi
-            cp "$f" /etc/meshgate-hub/bundle.new/
-        done
+        done < "${WORK}/SHA256SUMS"
         rm -rf /etc/meshgate-hub/bundle && mv /etc/meshgate-hub/bundle.new /etc/meshgate-hub/bundle
     fi
     systemctl daemon-reload
