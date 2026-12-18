@@ -11,12 +11,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class RestoreInstaller(unittest.TestCase):
     def test_restore_hub(self):
-        self.check_install(False)
+        self.check_install('')
 
     def test_preserve_partial_restore(self):
-        self.check_install(True)
+        self.check_install('meshgate-agent.service')
 
-    def check_install(self, fail_agent):
+    def test_resume_after_reload_failure(self):
+        self.check_install('daemon-reload')
+
+    def check_install(self, fail_service):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         d = Path(temp.name)
@@ -32,6 +35,7 @@ class RestoreInstaller(unittest.TestCase):
         for cmd, body in [('systemctl', '''echo "$*" >> "$LOG"
 case $1 in
     is-enabled|is-active) exit 1 ;;
+    daemon-reload) [[ $1 != "${FAIL_SERVICE:-}" ]] ;;
     restart) [[ $2 != "${FAIL_SERVICE:-}" ]] ;;
 esac'''), ('uname', 'echo x86_64'), ('sleep', ':'),
                           ('restorecon', ':'), ('apt-get', 'exit 1')]:
@@ -74,12 +78,26 @@ mkdir -m 700 "$4" && echo restored > "$4/hub.json"
         self.assertFalse(target.exists())
         self.assertFalse((d / 'usr/local/bin/meshgate').exists())
         archive.write_text('fixture')
-        if fail_agent:
-            env['FAIL_SERVICE'] = 'meshgate-agent.service'
+        if fail_service:
+            env['FAIL_SERVICE'] = fail_service
             failed = run()
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn('preserve', failed.stderr)
+            self.assertIn('software repair', failed.stderr)
             self.assertNotEqual(run().returncode, 0)
+            state = (target / 'hub.json').stat()
+            del env['FAIL_SERVICE']
+            # Repair software only. Never rerun restore or activate a second hub.
+            before = log.read_text()
+            retry = subprocess.run(['bash', str(d / 'install.sh'), '--offline', str(d / 'bundle')],
+                                   stdin=subprocess.DEVNULL, env=env, text=True, capture_output=True, timeout=15)
+            self.assertEqual(retry.returncode, 0, retry.stderr)
+            self.assertTrue((d / 'usr/local/bin/meshgate-hub').is_file())
+            self.assertTrue((d / 'etc/systemd/system/meshgate-hub.service').is_file())
+            self.assertTrue((d / 'etc/systemd/system/meshgate-hub.service.d/restore.conf').is_file())
+            self.assertTrue((target / 'bundle/meshgate-linux-amd64').is_file())
+            self.assertNotIn('restore ', log.read_text()[len(before):])
+            self.assertEqual(state.st_ino, (target / 'hub.json').stat().st_ino)
             self.assertEqual((target / 'hub.json').read_text(), 'restored\n')
             self.assertNotRegex(log.read_text(), r'(?m)^.*(?:enable|start) .*meshgate-hub')
             return

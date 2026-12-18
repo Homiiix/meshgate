@@ -53,7 +53,10 @@ Do not run an explicit `install.sh --hub` on the retired host: that requests act
 
 ## If installation fails
 
-If `--restore-hub` reports an incomplete installation, **do not start the new hub or retry over the same files**. Isolate that host, keep `/etc/meshgate-hub` private (it contains unencrypted keys), and preserve the original encrypted backup and passphrase. Check the reported failing step, correct the cause and repeat step 3 on a clean server with the verified backup. Do not copy a partial installation over the original. If the move must wait, confirm the new host is off and use the rollback steps below. Take a new final backup after any further changes.
+If `--restore-hub` reports an incomplete installation, **keep the new hub off and do not repeat the restore over existing files**. Protect `/etc/meshgate-hub` (it contains unencrypted keys) and preserve the encrypted backup and passphrase.
+
+- If the installer says software repair is available, fix the reported failure (for example, `daemon-reload` or the agent failing to start). Confirm the new hub is inactive and not enabled. Run `sudo bash install.sh` from the **same release** with no `--hub` or `--restore-hub` flag. For offline use, run the extracted bundle's script. This finishes installing the software without restoring the data again. Check the inventory and fingerprint from the original restore report and continue at step 4.
+- If repair is unavailable or the state is uncertain, isolate that host and repeat step 3 on a clean server with the verified backup. Do not copy a partial installation over the original. If the move must wait, confirm the new host is off and use the rollback steps below. Take a new final backup after any further changes.
 
 ## Roll back
 

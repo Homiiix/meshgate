@@ -41,7 +41,12 @@ installer_exit() {
     local rc="$1" disk_version
     if ((rc != 0)); then
         if [[ "$HUB_RESTORED" == 1 ]]; then
-            warn "Installation incomplete. Keep this hub off, preserve /etc/meshgate-hub and the backup, and retry on a clean server."
+            warn "Installation incomplete. Keep this hub off and preserve /etc/meshgate-hub and the backup."
+            if [[ -x /usr/local/bin/meshgate-hub && -f /etc/systemd/system/meshgate-hub.service.d/restore.conf ]]; then
+                warn "For software repair, fix the failure, confirm the hub is inactive and disabled, then rerun the same installer without --restore-hub or --hub."
+            else
+                warn "Retry the restore on a clean server."
+            fi
         fi
         disk_version="$(/usr/local/bin/meshgate version 2>/dev/null | awk '$1 == "meshgate" {print $2; exit}')" || disk_version=""
         printf 'MESHGATE_FAILURE %s %s %s\n' "$install_stage" "${disk_version:-unknown}" "$failed_service" >&2
@@ -566,6 +571,15 @@ atomic_binary() {
 }
 atomic_binary "${WORK}/meshgate-linux-${ARCH}" /usr/local/bin/meshgate
 atomic_binary "${WORK}/meshgate-engine-linux-${ARCH}" /usr/local/bin/meshgate-engine
+if [[ -n "$HUB_RESTORE" ]]; then
+    # Install the activation guard and binary before reloading systemd.
+    # A plain installer retry can then repair the software without restoring
+    # again. Even a stale Wants= cannot start it until explicit enable --now.
+    install -d -m 0755 /etc/systemd/system/meshgate-hub.service.d
+    printf '%s\n' '[Unit]' 'ConditionPathExists=/etc/systemd/system/multi-user.target.wants/meshgate-hub.service' > "${WORK}/restore.conf"
+    atomic_binary "${WORK}/restore.conf" /etc/systemd/system/meshgate-hub.service.d/restore.conf 0644
+    atomic_binary "${WORK}/meshgate-hub-linux-${ARCH}" /usr/local/bin/meshgate-hub
+fi
 # Older versions linked /usr/local/bin/c-tunnel to MeshGate; remove only that
 # link (a real c-tunnel install is never touched).
 if [[ "$(readlink /usr/local/bin/c-tunnel 2>/dev/null)" == /usr/local/bin/meshgate ]]; then
@@ -622,20 +636,15 @@ install_hub() {
     [[ -x /usr/local/bin/meshgate-hub ]] || fresh=1
     step "Installing MeshGate Hub..."
     install_stage=install-hub
-    atomic_binary "${WORK}/meshgate-hub-linux-${ARCH}" /usr/local/bin/meshgate-hub
+    if [[ -z "$HUB_RESTORE" ]]; then
+        atomic_binary "${WORK}/meshgate-hub-linux-${ARCH}" /usr/local/bin/meshgate-hub
+    fi
     # Tab completion for the meshgate-hub command line (best effort).
     if [[ -d /etc/bash_completion.d ]]; then
         /usr/local/bin/meshgate-hub completion bash > /etc/bash_completion.d/meshgate-hub 2>/dev/null \
             || rm -f /etc/bash_completion.d/meshgate-hub
     fi
     sed 's/\r$//' "${WORK}/meshgate-hub.service" > "${WORK}/unit-normalized"
-    if [[ -n "$HUB_RESTORE" ]]; then
-        # A stale Wants= dependency can request even a disabled service on
-        # boot. Gate startup on the link created by explicit enable --now.
-        install -d -m 0755 /etc/systemd/system/meshgate-hub.service.d
-        printf '%s\n' '[Unit]' 'ConditionPathExists=/etc/systemd/system/multi-user.target.wants/meshgate-hub.service' > "${WORK}/restore.conf"
-        atomic_binary "${WORK}/restore.conf" /etc/systemd/system/meshgate-hub.service.d/restore.conf 0644
-    fi
     atomic_binary "${WORK}/unit-normalized" /etc/systemd/system/meshgate-hub.service 0644
     install -d -m 0700 /etc/meshgate-hub
     if [[ -n "${PUBLIC_CERT}" ]]; then
