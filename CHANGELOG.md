@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [2.10.0]
 
 ### Move the hub with one command
 
@@ -18,6 +18,7 @@
 ### Fixes
 
 - `install.sh --restore-hub` no longer stops with "cannot check existing MeshGate services" on a fresh server running systemd 255 or newer (Ubuntu 24.04 and later).
+- Uninstall also removes the hub's service settings folder `/etc/systemd/system/meshgate-hub.service.d` that a restore leaves behind.
 
 ## [2.9.0]
 
