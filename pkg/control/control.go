@@ -79,6 +79,12 @@ const (
 	// of the hub key and its own enrollment) before saving it, answers, and
 	// reconnects there once the hub closes this connection.
 	ActRepoint = "repoint"
+
+	// ActReach asks the node whether it can reach a new hub address before
+	// a move (ReachPayload). The node fetches the check path there over TLS
+	// without verifying it (a throwaway listener answers) and returns what
+	// it read as a JSON string. Nothing changes on the node.
+	ActReach = "reach"
 )
 
 var (

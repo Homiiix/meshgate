@@ -11,7 +11,7 @@
   - moves every connected server to it.
 
   Each server first checks that the new hub has the same certificate, signing key and its own enrollment. It keeps its ID, and its tunnels keep running.
-- Before anything changes, the old hub checks that it can reach the new address. While the copy is made, the old hub pauses changes. If anything fails, nothing moves and the old hub resumes accepting changes.
+- Before anything changes, the old hub and every connected server check that they can reach the new address. The old hub then waits for running deployments, tests and updates to finish and pauses changes while the copy is made. If anything fails before servers move, nothing moves and the old hub resumes accepting changes. Once servers are moving, the move finishes even if the command is interrupted, and the old hub never takes control back.
 - Servers that were offline during the move follow it the next time they reach the old hub. After the move the old hub only shows where the hub went. `meshgate-hub move -cancel` withdraws a pending move. `meshgate-hub move -undo` makes an old hub usable again.
 - Servers need this version to follow a move by themselves. The dashboard names older ones so you can update them first; otherwise run `meshgate node repoint` on them afterwards.
 

@@ -20,7 +20,7 @@ import (
 func cmdMove(o *opts, args []string) error {
 	fs := flags(o, "move", "move -to NEW_SERVER[:PORT] [-force] | move -status | move -cancel | move -undo")
 	to := fs.String("to", "", "address of the new server (IP or name; port 8443 unless given)")
-	force := fs.Bool("force", false, "move even though some online servers are too old to follow on their own")
+	force := fs.Bool("force", false, "move even though some servers are too old or cannot reach the new address now")
 	status := fs.Bool("status", false, "show the pending move")
 	cancel := fs.Bool("cancel", false, "withdraw the move command and accept changes again")
 	undo := fs.Bool("undo", false, "use this hub again after a move (then restart it and repoint servers back)")
@@ -69,6 +69,10 @@ func cmdMove(o *opts, args []string) error {
 			fmt.Println("No move is pending.")
 			return nil
 		}
+		if v.Result != "" {
+			fmt.Println(strings.TrimSuffix(v.Result, "\n"))
+			return nil
+		}
 		kv("Moving to", v.To)
 		kv("Step", map[string]string{"pending": "waiting for the command on the new server", "frozen": "copied; changes are paused",
 			"switching": "moving servers now"}[v.Phase])
@@ -100,10 +104,10 @@ func cmdMove(o *opts, args []string) error {
 var moveListenToken = regexp.MustCompile(`^[0-9a-f]{16,128}$`)
 
 // moveListenFor bounds the throwaway listener (shorter in tests).
-var moveListenFor = time.Minute
+var moveListenFor = 2 * time.Minute
 
 // moveListen answers the old hub's reachability check during a move: it
-// serves TOKEN over TLS with a throwaway certificate on ADDR for a minute.
+// serves TOKEN over TLS with a throwaway certificate on ADDR for two minutes.
 // The move script runs it before MeshGate is installed here.
 func moveListen(args []string) int {
 	if len(args) != 2 || !moveListenToken.MatchString(args[1]) {

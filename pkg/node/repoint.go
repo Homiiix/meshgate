@@ -3,14 +3,18 @@ package node
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"net"
+	"net/http"
 	"reflect"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"meshgate/pkg/control"
@@ -55,6 +59,9 @@ func Repoint(ctx context.Context, dir, addr string) error {
 	reply, err := readFrame(c, 10*time.Second)
 	if err != nil {
 		return err
+	}
+	if reply.Type == control.FrameError && reply.Error != "" {
+		return fmt.Errorf("hub did not confirm enrollment (%.200s); check backup date and hub version", reply.Error)
 	}
 	if reply.Type != control.FrameProbe || reply.Node != id.Node {
 		return errors.New("hub did not confirm enrollment; check backup date and hub version")
@@ -110,4 +117,45 @@ func followMove(ctx context.Context, dir, addr string) error {
 	}
 	log.Printf("the hub moved to %s; this server saved the new address", addr)
 	return errMoved
+}
+
+// reach answers ActReach: can this server open the new hub address? The
+// server there runs a throwaway listener, so its certificate is not
+// checked; the hub compares the answer with what it gave that listener.
+func reach(ctx context.Context, op control.Envelope) control.Report {
+	r := control.Report{OpID: op.OpID}
+	var p control.ReachPayload
+	if err := json.Unmarshal(op.Payload, &p); err != nil {
+		r.Error = err.Error()
+		return r
+	}
+	host, port, err := net.SplitHostPort(p.Addr)
+	if n, perr := strconv.ParseUint(port, 10, 16); err != nil || perr != nil || n == 0 || (!hubHost.MatchString(host) && net.ParseIP(host) == nil) {
+		r.Error = "bad address"
+		return r
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	c := &http.Client{Transport: &http.Transport{Proxy: nil, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	defer c.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+net.JoinHostPort(host, port)+control.ReachPath, nil)
+	if err != nil {
+		r.Error = err.Error()
+		return r
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		r.Error = err.Error()
+		return r
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 256))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		r.Error = "unexpected answer " + resp.Status
+		return r
+	}
+	r.Result, _ = json.Marshal(strings.TrimSpace(string(b)))
+	r.OK = true
+	return r
 }

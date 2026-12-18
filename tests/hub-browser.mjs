@@ -107,6 +107,11 @@ async function check(browser) {
   state.move = { to: '203.0.113.7:8443', phase: 'frozen', expires: '2026-01-01T11:00:00Z' };
   await page.evaluate(() => load());
   assert.match(await $('#moving').innerText(), /203\.0\.113\.7:8443.*paused/);
+  // A reload loses the one-time command, but the move can still be cancelled.
+  await page.evaluate(() => { document.getElementById('moveBox').classList.add('hide'); return load(); });
+  assert.match(await $('#moveHow').innerText(), /only shown once/);
+  assert.ok(await $('#moveCmd').isHidden());
+  assert.ok(await $('#cancelMove').isVisible());
   await $('#cancelMove').click();
   await $('#toasts').getByText('Move cancelled').waitFor();
   assert.deepEqual(writes.splice(0), [['DELETE', '/api/move', null]]);

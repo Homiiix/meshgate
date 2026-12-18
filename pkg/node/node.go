@@ -243,9 +243,11 @@ func Run(ctx context.Context, dir string, ex Executor) error {
 			return nil
 		}
 		if errors.Is(err, errMoved) {
-			// Reconnect after the usual short pause, so two hubs that
-			// point at each other cannot make this a tight loop.
-			start, backoff = time.Now(), time.Second
+			// Go to the new address soon, but only when it really changed:
+			// hubs that point at each other must not make a tight loop.
+			if cur, lerr := LoadIdentity(dir); lerr == nil && cur.Hub != id.Hub {
+				start, backoff = time.Now(), time.Second
+			}
 		}
 		if time.Since(start) > time.Minute {
 			backoff = time.Second
@@ -344,6 +346,10 @@ func session(ctx context.Context, dir string, id Identity, ex Executor, guard *c
 		if moved.Load() {
 			// The new address is saved: take no more work from the old hub.
 			_ = send(control.Report{OpID: op.OpID, Error: errMoved.Error()})
+			continue
+		}
+		if op.Action == control.ActReach {
+			go func() { _ = send(reach(sctx, op)) }()
 			continue
 		}
 		if op.Action == control.ActRepoint {
