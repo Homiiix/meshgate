@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -77,19 +78,27 @@ func (h *Hub) fetchToMirror(ctx context.Context, sha string, a addon.Asset, path
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	var raw []byte
-	var err error
-	if len(a.Embedded) > 0 {
-		raw, err = addon.Verify(a, a.Embedded)
-	} else {
-		raw, err = addon.Upstream(ctx, a)
-		if err == nil {
-			raw, err = addon.Verify(a, raw)
-		}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
 	}
+	if len(a.Embedded) > 0 {
+		raw, err := addon.Verify(a, a.Embedded)
+		if err != nil {
+			return err
+		}
+		return atomicfile.Write(path, raw, 0o600)
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".fetch-*") // mode 0600
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name()) // no-op after the rename
+	err = addon.UpstreamTo(ctx, a, f)
 	if err == nil {
-		_ = os.MkdirAll(filepath.Dir(path), 0o700)
-		err = atomicfile.Write(path, raw, 0o600)
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), path)
 	}
 	return err
 }
