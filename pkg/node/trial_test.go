@@ -471,6 +471,89 @@ func TestRemoveEndsWorkOnTheTunnel(t *testing.T) {
 	release()
 }
 
+// lateExec's probe notices the end of its session late and only then starts
+// its responder.
+type lateExec struct {
+	slowExec
+	probing chan struct{}
+	bound   atomic.Bool
+	ended   chan bool // whether the responder was there to be stopped
+}
+
+func (e *lateExec) TrialTest(ctx context.Context, p control.TestPayload) (control.TestResult, error) {
+	close(e.probing)
+	<-ctx.Done()
+	time.Sleep(200 * time.Millisecond)
+	e.bound.Store(true)
+	return control.TestResult{Name: p.Name}, nil
+}
+
+func (e *lateExec) EndSession() { e.ended <- e.bound.Load() }
+
+func TestSessionEndsItsProbesBeforeTheirResponders(t *testing.T) {
+	h := newFakeHub(t)
+	dir := t.TempDir()
+	if err := saveIdentity(dir, h.id); err != nil {
+		t.Fatal(err)
+	}
+	ex := &lateExec{probing: make(chan struct{}), ended: make(chan bool, 4)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = Run(ctx, dir, ex) }()
+	defer func() { cancel(); recv(t, done, "node stops") }()
+	c := recv(t, h.conns, "session")
+	h.send(c, control.ActTest, control.TestPayload{Name: "x", Mode: "quick"})
+	recv(t, ex.probing, "probe")
+	c.Close()
+	if !recv(t, ex.ended, "session end") {
+		t.Error("the responders were stopped while a probe could still start one")
+	}
+}
+
+// A probe that was held up until its session is over must not leave a
+// responder behind.
+func TestLateProbeStartsNoResponder(t *testing.T) {
+	k, _ := pair(freePort(t), freePort(t))
+	ex := addonExec(t, k)
+	fs, err := forwardsOf(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := tunnel.Run
+	asked, answer := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	tunnel.Run = func(name string, args ...string) (string, error) {
+		once.Do(func() { close(asked); <-answer })
+		return run(name, args...)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = ex.TrialTest(ctx, control.TestPayload{Name: "t", Mode: "quick"})
+	}()
+	recv(t, asked, "probe asks for the service state")
+	cancel()
+	ex.EndSession()
+	close(answer)
+	recv(t, done, "probe ends")
+	defer ex.EndSession()
+	if listening(fs[0].Target) {
+		t.Error("a probe of a finished session started a responder")
+	}
+}
+
+// The hub needs the far end and the backup method to see which tunnels a test
+// would disturb.
+func TestStatusNamesPeersAndBackup(t *testing.T) {
+	ex := addonExec(t, catalog.TunnelConfig{Name: "t", Role: "iran", Method: "gre", RemoteIP: "10.0.0.2",
+		RemoteAlternates: []string{"10.0.0.3"}, BackupMethod: "xfrm-ipsec"})
+	st, err := ex.Status("")
+	if err != nil || len(st) != 1 || st[0].BackupMethod != "xfrm-ipsec" || !slices.Equal(st[0].Peers, []string{"10.0.0.2", "10.0.0.3"}) {
+		t.Fatalf("%+v %v", st, err)
+	}
+}
+
 func TestTrialTestThroughAnAddon(t *testing.T) {
 	listen, target := freePort(t), freePort(t)
 	k, i := pair(listen, target)

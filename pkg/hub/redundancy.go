@@ -14,16 +14,26 @@ func (h *Hub) SetBackupMethod(ctx context.Context, id, backup string) (Pair, err
 		h.mu.Unlock()
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
 	}
+	if activeTrial(*p) {
+		h.mu.Unlock()
+		return Pair{}, errActiveTrial
+	}
 	spec := p.PairSpec
 	spec.BackupMethod = backup
-	if err := h.validate(&spec, id); err != nil {
-		h.mu.Unlock()
-		return Pair{}, err
-	}
-	p.BackupMethod = spec.BackupMethod
-	err := h.saveLocked()
+	err := h.validate(&spec, id)
 	h.mu.Unlock()
 	if err != nil {
+		return Pair{}, err
+	}
+	// Nothing is saved while a test is in the way: the pair must not promise a
+	// fallback that its servers do not have.
+	release, err := h.claimWire(ctx, id, spec)
+	if err != nil {
+		q, _ := h.updatePair(id, func(q *Pair) { q.LastError = "backup method not changed: " + err.Error() })
+		return q, err
+	}
+	defer release()
+	if _, err := h.updatePair(id, func(q *Pair) { q.BackupMethod = spec.BackupMethod }); err != nil {
 		return Pair{}, err
 	}
 	return h.Deploy(ctx, id)

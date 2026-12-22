@@ -455,6 +455,21 @@ func TestMeasureWindowHandshakeFailure(t *testing.T) {
 	}
 }
 
+// The peak is what the best second really carried, even where trimming the
+// stalls lifts the sustained rate above it.
+func TestPeakIsTheRealBestSecond(t *testing.T) {
+	var bins []float64
+	for range 20 {
+		bins = append(bins, 0)
+		for range 9 {
+			bins = append(bins, 1000)
+		}
+	}
+	if r := resultOf(bins, 1, 8); !near(r.Mbps, 1000) || !near(r.PeakMbps, 900) {
+		t.Errorf("sustained %v, peak %v, want 1000 and 900", r.Mbps, r.PeakMbps)
+	}
+}
+
 func TestMeasureWindowStopsWhenCanceled(t *testing.T) {
 	addr, stop, err := StartServer("127.0.0.1:0")
 	if err != nil {

@@ -366,9 +366,16 @@ func session(ctx context.Context, dir string, id Identity, ex Executor, guard *c
 	}()
 	c.SetPongHandler(func(string) error { return c.SetReadDeadline(time.Now().Add(90 * time.Second)) })
 
-	if sx, ok := ex.(SessionEnder); ok {
-		defer sx.EndSession()
-	}
+	// First end what the session started, then its responders: a probe still
+	// under way could start another one.
+	var probes sync.WaitGroup
+	defer func() {
+		cancel()
+		probes.Wait()
+		if sx, ok := ex.(SessionEnder); ok {
+			sx.EndSession()
+		}
+	}()
 	var moved atomic.Bool
 	for {
 		f, err := readFrame(c, 90*time.Second)
@@ -415,7 +422,7 @@ func session(ctx context.Context, dir string, id Identity, ex Executor, guard *c
 		case control.ActTest, control.ActSpeed, control.ActStatus, control.ActSpeedLive:
 			// These change nothing on the server: they must not wait for a
 			// deploy of another tunnel.
-			go func() { _ = send(execute(sctx, ex, op)) }()
+			probes.Go(func() { _ = send(execute(sctx, ex, op)) })
 		case control.ActMetrics:
 			// Polled every few seconds: one at a time under its own lock.
 			go func() {

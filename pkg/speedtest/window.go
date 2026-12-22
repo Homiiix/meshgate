@@ -67,15 +67,19 @@ func MeasureWindow(ctx context.Context, dial Dial, dir byte, p control.SpeedPlan
 	if bins == nil {
 		return WindowResult{}, err // nothing was measured, not even a zero
 	}
-	sus := sustained(bins)
-	// In a short window that still ramps the trimmed mean can pass the plain
-	// mean of its best second; a peak below the sustained rate would mislead.
-	r := WindowResult{Mbps: sus, PeakMbps: max(peak(bins), sus), Bytes: moved, Streams: streams}
+	r := resultOf(bins, moved, streams)
 	if err == nil && moved == 0 {
 		err = ErrNoData
 	}
 	r.Complete = err == nil
 	return r, err
+}
+
+// resultOf sums up a window. The peak can be below the sustained rate: a path
+// with regular short stalls loses them to the trimming, but not to its best
+// second.
+func resultOf(bins []float64, moved int64, streams int) WindowResult {
+	return WindowResult{Mbps: sustained(bins), PeakMbps: peak(bins), Bytes: moved, Streams: streams}
 }
 
 // searchStreams returns the count after which one more step gains under 10%.

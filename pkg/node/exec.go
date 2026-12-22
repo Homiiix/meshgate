@@ -224,7 +224,8 @@ func (e *TunnelExecutor) Status(name string) ([]control.TunnelStatus, error) {
 	for i, tc := range tcs {
 		s := states[i]
 		out[i] = control.TunnelStatus{Name: tc.Name, Method: tc.Method, Role: tc.Role, Service: s.Service,
-			LinkUp: s.LinkUp, Up: s.Up(), RxBytes: s.RxBytes, TxBytes: s.TxBytes}
+			LinkUp: s.LinkUp, Up: s.Up(), RxBytes: s.RxBytes, TxBytes: s.TxBytes,
+			BackupMethod: tc.BackupMethod, Peers: append([]string{tc.RemoteIP}, tc.RemoteAlternates...)}
 	}
 	return out, nil
 }

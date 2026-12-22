@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -92,6 +93,16 @@ func (w *world) check(t *testing.T) {
 	}
 }
 
+// allowDuring accepts what overlapped the one speed test whose hub connection
+// or call was cut: its server ends it a moment later. Everything else counts.
+func (w *world) allowDuring(method string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.broken = slices.DeleteFunc(w.broken, func(s string) bool {
+		return strings.HasSuffix(s, "during the speed test of "+method) || strings.HasSuffix(s, "during that of "+method)
+	})
+}
+
 func (w *world) count() int { w.mu.Lock(); defer w.mu.Unlock(); return len(w.up) }
 
 // trialExec is a server with trial2, unless old.
@@ -99,12 +110,56 @@ type trialExec struct {
 	*fakeExec
 	w     *world
 	cores int
+
+	polls     int              // speed-live requests, guarded by w.mu
+	liveFails func(n int) bool // whether the nth one fails
+
+	old      atomic.Bool // answers like a version before trial2
+	probeBad atomic.Bool // probes find no peer
+
+	// Guarded by fakeExec.mu.
+	local      []control.TunnelStatus // made on this server, unknown to the hub
+	statusFail int                    // status requests that fail from now on
+}
+
+func (e *trialExec) Status(name string) ([]control.TunnelStatus, error) {
+	e.fakeExec.mu.Lock()
+	if e.statusFail > 0 {
+		e.statusFail--
+		e.fakeExec.mu.Unlock()
+		return nil, errors.New("systemctl timed out")
+	}
+	local := slices.Clone(e.local)
+	e.fakeExec.mu.Unlock()
+	out, err := e.fakeExec.Status(name)
+	return append(out, local...), err
+}
+
+// has reports whether a tunnel is on this server.
+func (e *trialExec) has(name string) bool {
+	e.fakeExec.mu.Lock()
+	defer e.fakeExec.mu.Unlock()
+	return e.running[name] || slices.ContainsFunc(e.local, func(t control.TunnelStatus) bool { return t.Name == name })
+}
+
+// madeMethods lists the methods created here, in order.
+func (e *trialExec) madeMethods() (out []string) {
+	e.fakeExec.mu.Lock()
+	defer e.fakeExec.mu.Unlock()
+	for _, tc := range e.created {
+		out = append(out, tc.Method)
+	}
+	return out
 }
 
 func (e *trialExec) UsedSubnets() ([]int, error) { return nil, nil }
 
 func (e *trialExec) Metrics(context.Context, control.MetricsRequest) (control.NodeMetrics, error) {
-	return control.NodeMetrics{Host: control.HostMetrics{Cores: e.cores, MemAvailable: 8 << 30, Caps: []string{control.CapTrial2}}}, nil
+	host := control.HostMetrics{Cores: e.cores, MemAvailable: 8 << 30, Caps: []string{control.CapTrial2}}
+	if e.old.Load() {
+		host.Caps = nil
+	}
+	return control.NodeMetrics{Host: host}, nil
 }
 
 func (e *trialExec) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
@@ -155,6 +210,7 @@ func (e *trialExec) Remove(name string) error {
 	}
 	e.fakeExec.mu.Lock()
 	was := e.running[name]
+	e.local = slices.DeleteFunc(e.local, func(t control.TunnelStatus) bool { return t.Name == name })
 	e.fakeExec.mu.Unlock()
 	if err := e.fakeExec.Remove(name); err != nil {
 		return err
@@ -175,6 +231,9 @@ func (e *trialExec) TrialTest(_ context.Context, p control.TestPayload) (control
 	e.w.mu.Lock()
 	e.w.tests = append(e.w.tests, fmt.Sprintf("%s %s %v", e.role, p.Mode, p.TimeoutMS > 0))
 	e.w.mu.Unlock()
+	if e.probeBad.Load() {
+		return control.TestResult{Name: p.Name, Detail: "peer not reachable through the tunnel yet"}, nil
+	}
 	jitter := 0.5
 	return control.TestResult{Name: p.Name, OK: true, RTTms: 10, JitterMs: &jitter, MTU: 1400}, nil
 }
@@ -210,6 +269,10 @@ func (e *trialExec) Speed(ctx context.Context, p control.SpeedPayload) (control.
 func (e *trialExec) SpeedLive(context.Context, control.NamePayload) (control.SpeedLiveResult, error) {
 	e.w.mu.Lock()
 	defer e.w.mu.Unlock()
+	e.polls++
+	if e.liveFails != nil && e.liveFails(e.polls) {
+		return control.SpeedLiveResult{}, errors.New("no answer")
+	}
 	r := control.SpeedLiveResult{Load: e.w.load[e.role]}
 	if e.role == "iran" {
 		r = e.w.live
@@ -337,9 +400,7 @@ func TestStopTrialWithFourActive(t *testing.T) {
 	if v.Error == "" || len(v.Results) != 4 || len(v.Active) != 0 || v.Current != "" {
 		t.Fatalf("after stop: %+v", v)
 	}
-	w.mu.Lock()
-	w.broken = nil // the canceled speed test may still run while its tunnel is removed: the server ends it
-	w.mu.Unlock()
+	w.allowDuring("gre") // the server ends the canceled one when its tunnel is removed
 	w.check(t)
 	if n := len(r.hub.Pairs()); n != 0 {
 		t.Fatalf("%d pairs left", n)
@@ -427,9 +488,6 @@ func TestTrialNodeDropsAndReturns(t *testing.T) {
 	if unmeasured != 1 {
 		t.Errorf("%d methods lost their speed test, want only the one under way", unmeasured)
 	}
-	w.mu.Lock()
-	w.broken = nil // the server still ran the speed test whose hub connection was cut
-	w.mu.Unlock()
 	w.check(t)
 	if n := len(r.hub.Pairs()); n != 0 {
 		t.Fatalf("%d pairs left", n)
@@ -653,6 +711,24 @@ func TestLiveRatesAndHostLimit(t *testing.T) {
 		if !strings.Contains(why, part) {
 			t.Errorf("recommendation lacks %q:\n%s", part, why)
 		}
+	}
+}
+
+// Busy, no answer, busy again: those are not two busy seconds in a row.
+func TestHostLimitNeedsConsecutiveAnswers(t *testing.T) {
+	hub.SetTrialTimers(t, 10*time.Millisecond, time.Second, time.Second)
+	w := newWorld()
+	w.load["kharej"] = control.HostLoad{CPUPct: 97}
+	r, _, kharej := trialRig(t, w)
+	kharej.liveFails = func(n int) bool { return n%2 == 0 }
+	enough := func() bool { w.mu.Lock(); defer w.mu.Unlock(); return kharej.polls >= 7 }
+	w.onSpeed = func(string) { r.wait("polls", enough) }
+	got, err := r.trial(trialReq("gre"))
+	if err != nil || len(got) != 1 || got[0].Speed == nil {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if got[0].Speed.HostLimited {
+		t.Fatalf("host limit without two consecutive busy answers: %+v", got[0].Speed)
 	}
 }
 

@@ -144,10 +144,12 @@ func answer(key, challenge []byte) []byte {
 // kharejEcho makes sure the first forward's target answers. ok=false when the
 // responder could not be started and the port is not simply in use.
 func kharejEcho(tc catalog.TunnelConfig) (string, bool, error) {
-	return startKharejEcho(tc, echoLifetime)
+	return startKharejEcho(context.Background(), tc, echoLifetime)
 }
 
-func startKharejEcho(tc catalog.TunnelConfig, life time.Duration) (string, bool, error) {
+// startKharejEcho starts nothing once ctx is over: whoever ended it has
+// stopped the responders already.
+func startKharejEcho(ctx context.Context, tc catalog.TunnelConfig, life time.Duration) (string, bool, error) {
 	fs, err := forwardsOf(tc)
 	if err != nil {
 		return "", false, err
@@ -158,7 +160,7 @@ func startKharejEcho(tc catalog.TunnelConfig, life time.Duration) (string, bool,
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(fs[0].Target))
 	key := probeKey(tc)
-	tcpErr, udpErr := startTCPEcho(addr, key, life), startUDPEcho(addr, key, life)
+	tcpErr, udpErr := startTCPEcho(ctx, addr, key, life), startUDPEcho(ctx, addr, key, life)
 	switch {
 	case tcpErr == nil && udpErr == nil:
 		return "probe responder on " + addr, true, nil
@@ -174,10 +176,13 @@ func startKharejEcho(tc catalog.TunnelConfig, life time.Duration) (string, bool,
 
 func isAddrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
-func startTCPEcho(addr string, key []byte, life time.Duration) error {
+func startTCPEcho(ctx context.Context, addr string, key []byte, life time.Duration) error {
 	id, trial := "tcp "+addr, life > echoLifetime
 	echoMu.Lock()
 	defer echoMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if claim(id, key, trial) {
 		return nil
 	}
@@ -240,10 +245,13 @@ func startTCPEcho(addr string, key []byte, life time.Duration) error {
 	return nil
 }
 
-func startUDPEcho(addr string, key []byte, life time.Duration) error {
+func startUDPEcho(ctx context.Context, addr string, key []byte, life time.Duration) error {
 	id, trial := "udp "+addr, life > echoLifetime
 	echoMu.Lock()
 	defer echoMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if claim(id, key, trial) {
 		return nil
 	}

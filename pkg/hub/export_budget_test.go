@@ -46,6 +46,10 @@ func SetTrialTimers(t *testing.T, live, sweep, retry time.Duration) {
 	t.Cleanup(func() { speedLiveEvery, trialSweepDelay, trialRetryEvery = a, b, c })
 }
 
+// RemoveTrialPair is a trial's cleanup of one pair, as a preflight with a stale
+// list of pairs would call it.
+func (h *Hub) RemoveTrialPair(id string) error { return h.removeTrialPair(id) }
+
 // Conflicts exposes the conflict table.
 func Conflicts(a, b string) bool { return conflicts(a, b) }
 

@@ -100,6 +100,10 @@ type TunnelStatus struct {
 	Up      bool   `json:"up"`
 	RxBytes uint64 `json:"rx_bytes"`
 	TxBytes uint64 `json:"tx_bytes"`
+	// Only in the answer to ActStatus: what the hub needs to see whether this
+	// tunnel and another one would disturb each other. Older nodes send none.
+	BackupMethod string   `json:"backup_method,omitempty"`
+	Peers        []string `json:"peers,omitempty"` // addresses of the far end
 }
 
 // SubnetsResult lists the 10.77.N subnet indices in use on a node.

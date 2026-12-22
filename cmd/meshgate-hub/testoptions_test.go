@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -256,6 +257,25 @@ func TestCLIStatusShowsEveryActiveMethod(t *testing.T) {
 	}
 	code, out = mg(t, dir, "status")
 	want(t, code, out, 0, "now gre, backhaul-ipx-icmp, tcp, ws")
+}
+
+// With an older Iran server the hub falls back to the fixed-size transfer in
+// every mode: its rate is not a sustained one, before and after results exist.
+func TestCLIDoesNotCallAFixedSizeRateSustained(t *testing.T) {
+	const view = `{"running":true,"iran":"n1","kharej":"n2","total":1,"mode":"quick","selection":"all","concurrency":1,"active":[],
+"notes":["Iran lacks trial2: concurrency 1, legacy speed test."],"results":[%s],"started":"2026-01-02T03:04:05Z"}`
+	const row = `{"method":"gre","ok":true,"rtt_ms":2,"loss_pct":0,"seconds":70,"speed":{"up_mbps":900,"down_mbps":500,"complete":true,"measured":true}}`
+	for name, state := range map[string]string{
+		"no result yet": fmt.Sprintf(view, ""),
+		"measured":      fmt.Sprintf(view, row),
+		"no note":       strings.Replace(fmt.Sprintf(view, row), "legacy speed test", "x", 1),
+	} {
+		code, out := mg(t, (&scriptedHub{states: []string{state}}).start(t), "test", "status")
+		want(t, code, out, 0, "UP/DOWN")
+		if strings.Contains(out, "SUSTAINED") {
+			t.Errorf("%s: a fixed-size rate is called sustained:\n%s", name, out)
+		}
+	}
 }
 
 // Deep mode measures the best methods twice: their final rows must be shown.

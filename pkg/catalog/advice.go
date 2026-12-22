@@ -129,6 +129,8 @@ var aptName = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]{0,61}[a-z0-9]$`)
 func ExplainFailure(method, err string) (reason, action string) {
 	low := strings.ToLower(err)
 	switch {
+	case strings.HasPrefix(low, "not tried: "):
+		return err, "Test it when the conflicting tunnel is gone, or between other servers"
 	case strings.Contains(low, "is not installed"):
 		pkg := "the missing package"
 		// Index the original text: lowercasing can change byte lengths.

@@ -24,6 +24,9 @@ func (h *Hub) checkEdit(id string, s *PairSpec) (Pair, error) {
 	if !ok {
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
 	}
+	if activeTrial(*p) {
+		return Pair{}, errActiveTrial
+	}
 	if p.State == StateDeploying {
 		return Pair{}, errors.New("this tunnel is being deployed; wait until it finishes")
 	}
@@ -67,6 +70,15 @@ func (h *Hub) EditPair(ctx context.Context, id string, s PairSpec) (Pair, error)
 		unlock()
 		return old, nil
 	}
+	// Held until the new tunnel is up, and before the old one goes: no test may
+	// begin in between that the new one conflicts with.
+	release, err := h.claimWire(ctx, id, s)
+	if err != nil {
+		q, _ := h.updatePair(id, func(q *Pair) { q.LastError = "edit not applied: " + err.Error() })
+		unlock()
+		return q, err
+	}
+	defer release()
 	if old.IranTunnel != "" || old.KharejTunnel != "" {
 		_, _ = h.updatePair(id, func(q *Pair) { q.State, q.LastError = StateDeploying, "" })
 		tctx, cancel := context.WithTimeout(ctx, 2*time.Minute)

@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"math"
@@ -31,6 +32,9 @@ type trialRun struct {
 
 	portMu sync.Mutex
 	ports  map[int]bool // forwarded by a worker now, or refused by a server
+
+	sessMu   sync.Mutex
+	sessions map[string]*conn // the connection each server last told its abilities on
 }
 
 // runTrial runs an opened trial and reports each final result through emit.
@@ -43,15 +47,22 @@ func (h *Hub) runTrial(ctx context.Context, j *trialJob, emit func(TrialResult))
 	}
 	// Test tunnels left by older versions or interrupted tests are cleared up
 	// front: one left running could hold a test port or collide on the wire.
-	if err := h.clearOldTrials(j.plan.req.Iran, j.plan.req.Kharej); err != nil {
+	notes, err := h.clearOldTrials(ctx, j.plan.req.Iran, j.plan.req.Kharej)
+	if len(notes) > 0 {
+		h.tmu.Lock()
+		j.notes = append(slices.Clip(j.notes), notes...)
+		h.tmu.Unlock()
+	}
+	if err != nil {
 		return err
 	}
-	r := &trialRun{h: h, ctx: ctx, plan: j.plan, job: j, emit: emit, ports: map[int]bool{}}
+	r := &trialRun{h: h, ctx: ctx, plan: j.plan, job: j, emit: emit, ports: map[int]bool{},
+		sessions: map[string]*conn{j.plan.iran.id: j.plan.iran.conn, j.plan.kharej.id: j.plan.kharej.conn}}
 	confirm := j.plan.settings.Confirm
 	if confirm > 0 {
 		r.emit = func(TrialResult) {} // not final before the second pass
 	}
-	err := r.pass(1, j.plan.req.Methods, j.plan.concurrency)
+	err = r.pass(1, j.plan.req.Methods, j.plan.concurrency)
 	if confirm > 0 {
 		if err == nil {
 			err = r.confirm(confirm)
@@ -95,14 +106,13 @@ func (r *trialRun) pass(n int, methods []string, workers int) error {
 	pending := slices.Clone(methods)
 	running := map[int]string{} // slot -> method
 	done := make(chan trialOutcome)
-	sessions := map[string]*conn{r.plan.iran.id: r.plan.iran.conn, r.plan.kharej.id: r.plan.kharej.conn}
 	var stop error
 	cut := false
 	for {
 		for stop == nil && r.ctx.Err() == nil && len(running) < workers {
 			i := slices.IndexFunc(pending, func(m string) bool {
 				for _, other := range running {
-					if conflicts(m, other) {
+					if r.h.testsConflict(m, other, r.plan.req.Iran, r.plan.req.Kharej) {
 						return false
 					}
 				}
@@ -111,7 +121,7 @@ func (r *trialRun) pass(n int, methods []string, workers int) error {
 			if i < 0 {
 				break
 			}
-			if stop = r.checkSessions(sessions); stop != nil {
+			if stop = r.checkSessions(); stop != nil {
 				break
 			}
 			method, slot := pending[i], 0
@@ -142,22 +152,35 @@ func (r *trialRun) pass(n int, methods []string, workers int) error {
 }
 
 // checkSessions refuses to go on as planned when a server reconnected as an
-// older version that cannot do what the plan asks of it.
-func (r *trialRun) checkSessions(seen map[string]*conn) error {
+// older version that cannot do what the plan asks of it, or does not say what
+// it can do. It waits for a server that is away.
+func (r *trialRun) checkSessions() error {
+	r.sessMu.Lock()
+	defer r.sessMu.Unlock()
 	for _, side := range []trialSide{r.plan.iran, r.plan.kharej} {
-		c := r.h.liveConn(side.id)
-		if !side.trial2 || c == nil || c == seen[side.id] {
-			continue
+		for try := 0; side.trial2; try++ {
+			if err := r.h.waitTrialNodes(r.ctx, side.id); err != nil {
+				return err
+			}
+			c := r.h.liveConn(side.id)
+			if c == nil {
+				continue
+			}
+			if c == r.sessions[side.id] {
+				break
+			}
+			host, err := r.h.askHost(r.ctx, side.id)
+			switch {
+			case r.ctx.Err() != nil:
+				return r.ctx.Err()
+			case err == nil && !slices.Contains(host.Caps, control.CapTrial2):
+				return fmt.Errorf("stopped: %s reconnected with an older MeshGate that lacks trial2; run the test again", r.h.nodeName(side.id))
+			case err == nil && r.h.liveConn(side.id) == c:
+				r.sessions[side.id] = c
+			case try >= 2:
+				return fmt.Errorf("stopped: %s reconnected and does not tell what it supports (%v); run the test again", r.h.nodeName(side.id), err)
+			}
 		}
-		host, err := r.h.askHost(r.ctx, side.id)
-		if err != nil {
-			continue // it will fail, or answer, when it is used
-		}
-		if !slices.Contains(host.Caps, control.CapTrial2) {
-			n, _ := r.h.node(side.id)
-			return fmt.Errorf("stopped: %s reconnected with an older MeshGate that lacks trial2; run the test again", n.Name)
-		}
-		seen[side.id] = c
 	}
 	return nil
 }
@@ -245,10 +268,6 @@ func (w *trialWorker) report(res TrialResult) {
 func (w *trialWorker) attempt() (res TrialResult, stop error, again bool) {
 	h, req := w.h, w.plan.req
 	res = TrialResult{Method: w.method}
-	if why := h.trialBlockedBy(w.method, req.Iran, req.Kharej); why != "" {
-		res.Error = why
-		return res, nil, false
-	}
 	ports := req.Ports
 	if w.plan.basePort > 0 {
 		port, err := w.takePort()
@@ -282,14 +301,16 @@ func (w *trialWorker) attempt() (res TrialResult, stop error, again bool) {
 		res.Error = err.Error()
 		return res, nil, false
 	}
-	w.measure(p.ID, &res)
+	unfit := w.measure(p.ID, &res)
 	again = !res.OK && w.plan.basePort > 0 && portRefused.MatchString(res.Error)
 
 	// A server whose hub connection dropped reconnects within seconds; wait
 	// for it, so the removal reaches it and later methods are not failed as
 	// "offline".
 	w.enter(phaseWaiting)
-	stop = h.waitTrialNodes(w.ctx, req.Iran, req.Kharej)
+	if stop = h.waitTrialNodes(w.ctx, req.Iran, req.Kharej); stop == nil {
+		stop = unfit
+	}
 	release := h.gate.share()
 	w.enter(phaseCleanup)
 	rerr := h.removeTrialPair(p.ID)
@@ -308,14 +329,24 @@ func (w *trialWorker) attempt() (res TrialResult, stop error, again bool) {
 // portRefused matches how a server says that a forwarded port cannot be used.
 var portRefused = regexp.MustCompile(`already forwarded by tunnel|address already in use|is in use by its service|is the tunnel port`)
 
-// measure deploys the pair, waits for it to work and measures its speed.
-func (w *trialWorker) measure(id string, res *TrialResult) {
+// measure deploys the pair, waits for it to work and measures its speed. stop:
+// the servers no longer fit the plan, so nothing else may be tried.
+func (w *trialWorker) measure(id string, res *TrialResult) (stop error) {
 	h, ctx := w.h, w.ctx
 	w.enter(phaseWaiting)
 	release := h.gate.share()
 	unlock := lockFor(&h.pairMu, id)
 	var got Pair
 	err := ctx.Err()
+	if err == nil {
+		stop = w.checkSessions()
+		err = stop
+	}
+	if err == nil {
+		if why := h.serverRefuses(ctx, w.method, w.plan.req.Iran, w.plan.req.Kharej); why != "" {
+			err = errors.New(why)
+		}
+	}
 	if err == nil {
 		w.enter(phaseSetup)
 		if got, err = h.installPair(ctx, id, trialInstallBudget); err == nil {
@@ -324,7 +355,7 @@ func (w *trialWorker) measure(id string, res *TrialResult) {
 		}
 		w.enter(phaseWaiting)
 	}
-	session := [2]*conn{h.liveConn(got.Iran), h.liveConn(got.Kharej)}
+	session := w.connections()
 	unlock()
 	release()
 	switch {
@@ -343,21 +374,61 @@ func (w *trialWorker) measure(id string, res *TrialResult) {
 	}
 	if res.OK {
 		release := h.gate.own()
-		// The tunnel outlives a dropped hub connection, but what answers its
-		// speed test ended with the session: another probe starts it again.
-		if h.waitTrialNodes(ctx, got.Iran, got.Kharej) == nil && session != [2]*conn{h.liveConn(got.Iran), h.liveConn(got.Kharej)} {
-			unlock := lockFor(&h.pairMu, id)
-			_, _ = h.probeTrial(ctx, id, w.plan)
-			unlock()
-		}
-		if ctx.Err() == nil {
-			w.enter(phaseSpeed)
-			res.Speed = h.measureTrialSpeed(ctx, got, w.plan.speedPlan(), w.live)
-			w.enter(phaseWaiting)
-		}
+		stop = w.speed(id, got, session, res)
 		release()
 	}
-	w.cut = ctx.Err() != nil
+	if w.cut = ctx.Err() != nil; w.cut {
+		return nil // stopped by the owner, not by the servers
+	}
+	return stop
+}
+
+func (w *trialWorker) connections() [2]*conn {
+	return [2]*conn{w.h.liveConn(w.plan.req.Iran), w.h.liveConn(w.plan.req.Kharej)}
+}
+
+// speed measures a tunnel that worked on the given connections. The caller
+// owns the gate. While the tunnel waited for its turn a server may have
+// reconnected, even as an older version: the plan must still fit both. The
+// tunnel outlives a dropped hub connection, but what answers its speed test
+// ended with it: another probe starts that again.
+func (w *trialWorker) speed(id string, p Pair, session [2]*conn, res *TrialResult) (stop error) {
+	h, ctx := w.h, w.ctx
+	for try := 0; ; try++ {
+		if ctx.Err() != nil {
+			return nil
+		}
+		stop = h.waitTrialNodes(ctx, p.Iran, p.Kharej)
+		if stop == nil {
+			stop = w.checkSessions()
+		}
+		if stop != nil {
+			if ctx.Err() == nil {
+				res.Speed = &SpeedCheck{At: time.Now(), Error: "not measured: " + stop.Error()}
+			}
+			return stop
+		}
+		now := w.connections()
+		if now == session {
+			break
+		}
+		if try == 3 {
+			res.OK, res.Error = false, "a server kept reconnecting to the hub, so the tunnel could not be measured"
+			return nil
+		}
+		unlock := lockFor(&h.pairMu, id)
+		_, err := h.probeTrial(ctx, id, w.plan)
+		unlock()
+		// A probe cut off by another drop says nothing about the tunnel.
+		if session = now; err != nil && ctx.Err() == nil && w.connections() == now {
+			res.OK, res.Error = false, "the tunnel did not answer anymore after a server reconnected to the hub: "+err.Error()
+			return nil
+		}
+	}
+	w.enter(phaseSpeed)
+	res.Speed = h.measureTrialSpeed(ctx, p, w.plan.speedPlan(), w.live)
+	w.enter(phaseWaiting)
+	return nil
 }
 
 // live shows a running speed test's current rates.
@@ -408,30 +479,9 @@ func (h *Hub) forwardedPorts(nodes ...string) map[int]bool {
 	return used
 }
 
-// trialBlockedBy names the owner's tunnel that trying a method would break.
-// Only xfrm-ipsec reaches beyond its own tunnel: its policy captures all GRE
-// between the two servers, and removing it takes away the policy of another
-// xfrm-ipsec tunnel, which would then carry plain GRE.
-func (h *Hub) trialBlockedBy(method, iran, kharej string) string {
-	if method != "xfrm-ipsec" {
-		return ""
-	}
-	for _, p := range h.Pairs() {
-		same := p.Iran == iran && p.Kharej == kharej || p.Iran == kharej && p.Kharej == iran
-		if !same || p.Trial || p.IranTunnel == "" && p.KharejTunnel == "" {
-			continue
-		}
-		for _, m := range []string{p.Method, p.BackupMethod} {
-			if m != "" && slices.Contains(conflictKeys(m), "gre") {
-				return fmt.Sprintf("not tried: xfrm-ipsec takes over all GRE traffic between these two servers and would interrupt your tunnel %q (%s)", p.Name, m)
-			}
-		}
-	}
-	return ""
-}
-
-// mergeTrial combines two measurements of one method. A second one that
-// failed leaves the first as it was, with a note.
+// mergeTrial combines two measurements of one method. Only two complete ones
+// have a mean: a direction that was not measured in full is missing, not 0.
+// Otherwise the complete one counts, or the first, with a note.
 func mergeTrial(first, second TrialResult) (TrialResult, string) {
 	out := first
 	out.Seconds += second.Seconds
@@ -439,19 +489,22 @@ func mergeTrial(first, second TrialResult) (TrialResult, string) {
 		out.OK, out.Leftover, out.Error = false, true, second.Error
 	}
 	a, b := first.Speed, second.Speed
-	if !second.OK || a == nil || b == nil || !b.Measured {
+	if !second.OK || a == nil || b == nil || !b.Complete {
 		why := second.Error
 		if why == "" && b != nil {
 			why = b.Error
 		}
-		return out, fmt.Sprintf("%s: the second measurement failed (%s); the first one is kept.", first.Method, why)
+		return out, fmt.Sprintf("%s: the second measurement was not complete (%s); the first one is kept.", first.Method, why)
+	}
+	if !a.Complete {
+		out.Speed = b
+		return out, fmt.Sprintf("%s: the first measurement was not complete (%s); the second one is used.", first.Method, a.Error)
 	}
 	mean := func(x, y float64) float64 { return (x + y) / 2 }
 	moved := func(x, y float64) bool { return math.Abs(y-x) > 0.2*x }
 	s := *b
 	s.UpMbps, s.DownMbps = mean(a.UpMbps, b.UpMbps), mean(a.DownMbps, b.DownMbps)
 	s.UpPeakMbps, s.DownPeakMbps = max(a.UpPeakMbps, b.UpPeakMbps), max(a.DownPeakMbps, b.DownPeakMbps)
-	s.Complete = a.Complete && b.Complete
 	if a.HostLimited {
 		s.HostLimited, s.HostLimitReason = true, a.HostLimitReason
 	}
@@ -460,7 +513,7 @@ func mergeTrial(first, second TrialResult) (TrialResult, string) {
 	}
 	s.Slow = s.minMbps() < SlowMbps
 	out.Speed = &s
-	out.Confirmed = s.Complete
+	out.Confirmed = true
 	out.Unstable = moved(a.UpMbps, b.UpMbps) || moved(a.DownMbps, b.DownMbps)
 	out.RTTms, out.Loss = mean(first.RTTms, second.RTTms), mean(first.Loss, second.Loss)
 	switch {

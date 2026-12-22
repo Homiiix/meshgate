@@ -582,7 +582,11 @@ func (s *web) editPair(w http.ResponseWriter, r *http.Request) {
 	check := spec
 	p, err := s.h.checkEdit(id, &check)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		code := http.StatusBadRequest
+		if errors.Is(err, errActiveTrial) {
+			code = http.StatusConflict
+		}
+		writeErr(w, code, err)
 		return
 	}
 	if sameSpec(p.PairSpec, check) {
@@ -601,6 +605,10 @@ func (s *web) pairAction(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.h.Pair(id)
 	if !ok {
 		writeErr(w, http.StatusNotFound, fmt.Errorf("unknown pair %q", id))
+		return
+	}
+	if activeTrial(p) {
+		writeErr(w, http.StatusConflict, errActiveTrial)
 		return
 	}
 	var run func(ctx context.Context)
@@ -638,6 +646,10 @@ func (s *web) setBackup(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.h.Pair(id)
 	if !ok {
 		writeErr(w, http.StatusNotFound, fmt.Errorf("unknown pair %q", id))
+		return
+	}
+	if activeTrial(p) {
+		writeErr(w, http.StatusConflict, errActiveTrial)
 		return
 	}
 	spec := p.PairSpec

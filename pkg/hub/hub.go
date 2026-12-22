@@ -142,6 +142,8 @@ type state struct {
 	// Dashboard sign-ins survive hub restarts (an update restarts the hub).
 	Sessions   map[string]time.Time `json:"sessions,omitempty"`    // key: hex sha256(cookie) -> expiry
 	SessionKey []byte               `json:"session_key,omitempty"` // CSRF token MAC key
+	// Names given to test tunnels, by server (see removeLostTests).
+	TestNames map[string]time.Time `json:"test_names,omitempty"`
 }
 
 type conn struct {
@@ -151,10 +153,11 @@ type conn struct {
 	pmu     sync.Mutex
 	done    chan struct{} // closed when the connection is gone
 	once    sync.Once
+	since   time.Time
 }
 
 func newConn(ws *websocket.Conn) *conn {
-	return &conn{ws: ws, pending: map[string]chan control.Report{}, done: make(chan struct{})}
+	return &conn{ws: ws, pending: map[string]chan control.Report{}, done: make(chan struct{}), since: time.Now()}
 }
 
 // close tears the connection down and wakes every Call waiting on it.
@@ -175,7 +178,9 @@ type Hub struct {
 	opTurn         sync.Map // node id -> turn (one changing operation at a time per node, see Call)
 	gate           *trialGate
 	reserved       subnetReservations
-	hostMu         sync.Mutex // guards hosts
+	claims         map[*wireClaim]bool // deploys of the owner under way (guarded by mu)
+	clearing       map[string]bool     // pairs a cleanup is removing (guarded by mu)
+	hostMu         sync.Mutex          // guards hosts
 	hosts          map[string]hostInfo
 	askHost        func(ctx context.Context, id string) (control.HostMetrics, error) // fetchHost; tests replace it
 	upgrade        websocket.Upgrader
@@ -216,7 +221,7 @@ func New(opt Options) (*Hub, error) {
 		ReadBufferSize: 4096, WriteBufferSize: 4096,
 		// Nodes are not browsers: refuse any request carrying an Origin.
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
-	}, gate: newTrialGate(), hosts: map[string]hostInfo{}}
+	}, gate: newTrialGate(), hosts: map[string]hostInfo{}, claims: map[*wireClaim]bool{}, clearing: map[string]bool{}}
 	h.askHost = h.fetchHost
 	b, err := os.ReadFile(h.statePath())
 	switch {
@@ -268,7 +273,7 @@ func New(opt Options) (*Hub, error) {
 			if p.KharejTunnel == "" {
 				p.KharejTunnel = kharejTunnelName(p.Name)
 			}
-			h.retireLocked(p, "left over from an interrupted test; delete it")
+			h.retireLocked(p, whyInterrupted)
 		}
 	}
 	h.moved = loadMoved(opt.Dir)
@@ -519,6 +524,12 @@ func (h *Hub) addPair(s PairSpec, trial bool) (Pair, error) {
 		return Pair{}, err
 	}
 	p := &Pair{PairSpec: s, ID: control.NewID()[:12], Revision: 1, State: StatePending, Updated: time.Now(), Trial: trial}
+	if trial {
+		if why := h.testRefusedLocked(s.Method, s.Iran, s.Kharej); why != "" {
+			return Pair{}, errors.New(why)
+		}
+		h.noteTestLocked(p)
+	}
 	h.st.Pairs[p.ID] = p
 	return *p, h.saveLocked()
 }
@@ -697,6 +708,9 @@ func decodeResult[T any](r control.Report) (T, error) {
 // link to the Kharej server, then test from both sides. A failure rolls back
 // whatever this attempt created.
 func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
+	if err := h.refuseActive(id); err != nil {
+		return Pair{}, err
+	}
 	p, err := h.deployWithin(ctx, id, 0, defaultTestWindow)
 	if p.IranTunnel != "" {
 		h.reapplyGroupFor(ctx, id) // a fresh Iran tunnel has its own ports again
@@ -733,6 +747,18 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 	}
 	if kharejN.Address() == "" || iranN.Address() == "" {
 		return h.fail(id, errors.New("a server has no known public address; set it on the Servers page"))
+	}
+	if !activeTrial(p) {
+		// Before anything is changed: what runs now stays if this gives up.
+		release, err := h.claimWire(ctx, id, p.PairSpec)
+		if err != nil {
+			if p.IranTunnel == "" && p.KharejTunnel == "" {
+				return h.fail(id, err)
+			}
+			q, _ := h.updatePair(id, func(q *Pair) { q.LastError = "not redeployed: " + err.Error() })
+			return q, err
+		}
+		defer release()
 	}
 	// Subnet index allocation happens on the hub after querying both servers;
 	// serialize deploys that touch them.
@@ -968,6 +994,9 @@ const StateStopped = "stopped"
 // comes up, and records the verdict. It takes the pair lock, so it never races
 // a Deploy, Stop or Remove of the same pair.
 func (h *Hub) Test(ctx context.Context, id string) (Pair, error) {
+	if err := h.refuseActive(id); err != nil {
+		return Pair{}, err
+	}
 	done, start := h.trackTest(id), time.Now()
 	defer lockFor(&h.pairMu, id)()
 	p, err := h.testWithin(ctx, id, defaultTestWindow)
@@ -1144,7 +1173,7 @@ func (h *Hub) ForceRemovePair(ctx context.Context, id string) error {
 }
 
 func (h *Hub) removePair(ctx context.Context, id string, force bool) error {
-	if err := h.errInGroup(id); err != nil {
+	if err := errors.Join(h.refuseActive(id), h.errInGroup(id)); err != nil {
 		return err
 	}
 	defer lockFor(&h.pairMu, id)()
@@ -1165,6 +1194,9 @@ func (h *Hub) removePair(ctx context.Context, id string, force bool) error {
 
 // SetPairState lets callers that run their own operations (start/stop) record results.
 func (h *Hub) startStop(ctx context.Context, id string, start bool) (Pair, error) {
+	if err := h.refuseActive(id); err != nil {
+		return Pair{}, err
+	}
 	defer lockFor(&h.pairMu, id)()
 	p, ok := h.Pair(id)
 	if !ok {

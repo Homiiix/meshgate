@@ -41,6 +41,11 @@ func TestExplainFailure(t *testing.T) {
 	if r, a := ExplainFailure("gre", "weird"); r != "weird" || a != "" {
 		t.Fatalf("%q %q", r, a)
 	}
+	// Not a failure of the path, whatever the text quotes.
+	const skipped = `not tried: it could conflict with a tunnel on tehran, which did not list its tunnels: status on node timed out`
+	if r, a := ExplainFailure("vti", skipped); r != skipped || !strings.Contains(a, "conflict") {
+		t.Fatalf("%q %q", r, a)
+	}
 	// Whitespace before "is not installed" must not panic.
 	if r, _ := ExplainFailure("wireguard", "   is not installed"); !strings.Contains(r, "package is missing") {
 		t.Fatalf("%q", r)

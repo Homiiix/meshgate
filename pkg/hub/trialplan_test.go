@@ -233,7 +233,7 @@ func TestConflictCoverage(t *testing.T) {
 		want bool
 	}{
 		{"gre", "xgre", true}, {"xfrm-ipsec", "gretap", true}, {"xfrm-ipsec", "vti", true}, {"6to4", "6to4-gre", true},
-		{"ipip", "gue-ipip", true}, {"icmp", "pingtunnel", true}, {"faketcp", "paqet", true}, {"waterwall", "tcp", true},
+		{"ipip", "gue-ipip", true}, {"ipip", "vti", true}, {"icmp", "pingtunnel", true}, {"faketcp", "paqet", true}, {"waterwall", "tcp", true},
 		{"tcp", "udp2raw", true}, {"gre", "ipip", false}, {"tcp", "udp", false}, {"vxlan", "geneve", false}, {"tcp", "ws", false},
 	} {
 		if got := conflicts(c.a, c.b); got != c.want {

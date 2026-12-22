@@ -160,7 +160,7 @@ func TestAddonProbePassesOnlyThroughAWorkingForward(t *testing.T) {
 func TestAddonProbeFallsBackToUDP(t *testing.T) {
 	listen, target := freePort(t), freePort(t)
 	_, i := pair(listen, target)
-	if err := startUDPEcho(net.JoinHostPort("127.0.0.1", strconv.Itoa(target)), probeKey(i), time.Minute); err != nil {
+	if err := startUDPEcho(context.Background(), net.JoinHostPort("127.0.0.1", strconv.Itoa(target)), probeKey(i), time.Minute); err != nil {
 		t.Fatal(err)
 	}
 	udpForwarder(t, listen, target)
@@ -172,7 +172,7 @@ func TestAddonProbeFallsBackToUDP(t *testing.T) {
 func TestProbeResponderEndsAcceptedConnectionsAtItsDeadline(t *testing.T) {
 	p := freePort(t)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(p))
-	if err := startTCPEcho(addr, []byte("k"), 300*time.Millisecond); err != nil {
+	if err := startTCPEcho(context.Background(), addr, []byte("k"), 300*time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	c, err := net.Dial("tcp", addr)

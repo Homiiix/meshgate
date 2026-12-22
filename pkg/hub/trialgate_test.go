@@ -79,6 +79,24 @@ func TestRankTrialAboveOneGbps(t *testing.T) {
 	}
 }
 
+// A direction that was not measured is missing, not zero: it must not pull
+// down the mean.
+func TestMergeTrialDoesNotAverageAMissingDirection(t *testing.T) {
+	full := TrialResult{Method: "gre", OK: true, RTTms: 10, Speed: &SpeedCheck{UpMbps: 1000, DownMbps: 800, UpStreams: 8, DownStreams: 8, Complete: true, Measured: true}}
+	half := TrialResult{Method: "gre", OK: true, RTTms: 20, Speed: &SpeedCheck{UpMbps: 1100, UpStreams: 8, Measured: true, Slow: true, Error: "download: could not open every speed test stream"}}
+	out, note := mergeTrial(full, half)
+	if s := out.Speed; s.UpMbps != 1000 || s.DownMbps != 800 || s.Slow || !s.Complete || out.Confirmed || out.Unstable {
+		t.Errorf("an incomplete repeat changed the first result: %+v %+v", out, out.Speed)
+	}
+	if !strings.Contains(note, "gre") || !strings.Contains(note, "download: could not open") {
+		t.Errorf("note: %q", note)
+	}
+	out, note = mergeTrial(half, full)
+	if s := out.Speed; s.UpMbps != 1000 || s.DownMbps != 800 || s.Slow || out.Confirmed || out.Unstable || note == "" {
+		t.Errorf("a complete repeat of an incomplete measurement: %+v %+v %q", out, out.Speed, note)
+	}
+}
+
 func TestMergeTrialKeepsWorstNews(t *testing.T) {
 	s := func(up float64, host bool) *SpeedCheck {
 		c := &SpeedCheck{UpMbps: up, DownMbps: 900, Measured: true, Complete: true}

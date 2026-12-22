@@ -103,7 +103,7 @@ func (e *TunnelExecutor) TrialTest(ctx context.Context, p control.TestPayload) (
 		return control.TestResult{}, err
 	}
 	if tc.Role == "kharej" && !isAddon(tc) {
-		startSpeedResponder(tc)
+		startSpeedResponder(ctx, tc)
 	}
 	for try := 0; ; try++ {
 		res := trialProbe(ctx, tc, s.ProbeCount, p.Mode == "deep", try)
@@ -172,7 +172,7 @@ func trialAddon(ctx context.Context, tc catalog.TunnelConfig, service string, co
 	}
 	if tc.Role == "kharej" {
 		var err error
-		if res.Detail, res.OK, err = startKharejEcho(tc, trialEchoLifetime); err != nil {
+		if res.Detail, res.OK, err = startKharejEcho(ctx, tc, trialEchoLifetime); err != nil {
 			res.Detail = err.Error()
 		}
 		return res
@@ -198,7 +198,7 @@ func trialAddon(ctx context.Context, tc catalog.TunnelConfig, service string, co
 // startSpeedResponder answers speed tests on this tunnel's own address right
 // away. The agent does the same, but notices a new tunnel only at its next
 // refresh, up to 5 s later, while the trial would be waiting.
-func startSpeedResponder(tc catalog.TunnelConfig) {
+func startSpeedResponder(ctx context.Context, tc catalog.TunnelConfig) {
 	eff := tunnel.Effective(tc)
 	if eff.InterfaceLess() || !tunnel.IsConcreteIP(eff.TunLocal4) {
 		return
@@ -207,7 +207,7 @@ func startSpeedResponder(tc catalog.TunnelConfig) {
 	id, key := "speed "+addr, probeKey(tc)
 	echoMu.Lock()
 	defer echoMu.Unlock()
-	if claim(id, key, true) {
+	if ctx.Err() != nil || claim(id, key, true) { // canceled: nobody would stop it
 		return
 	}
 	ln, err := tunlisten.Listen(context.Background(), addr)

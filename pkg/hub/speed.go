@@ -116,8 +116,9 @@ func (h *Hub) measureTrialSpeed(ctx context.Context, p Pair, plan *control.Speed
 	return sc
 }
 
-// watchSpeed polls one server's speed-live until ctx ends. A failed poll is
-// skipped: it must not affect the measurement.
+// watchSpeed polls one server's speed-live until ctx ends. A failed poll does
+// not affect the measurement, but it is a gap: reported as an empty sample, so
+// the load before and after it does not count as consecutive.
 func (h *Hub) watchSpeed(ctx context.Context, node, pairID, tunnel string, each func(control.SpeedLiveResult)) {
 	tick := time.NewTicker(speedLiveEvery)
 	defer tick.Stop()
@@ -125,11 +126,13 @@ func (h *Hub) watchSpeed(ctx context.Context, node, pairID, tunnel string, each 
 		cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		r, err := h.Call(cctx, node, pairID, control.ActSpeedLive, control.NamePayload{Name: tunnel})
 		cancel()
+		var v control.SpeedLiveResult
 		if err == nil {
-			if v, err := decodeResult[control.SpeedLiveResult](r); err == nil {
-				each(v)
+			if v, err = decodeResult[control.SpeedLiveResult](r); err != nil {
+				v = control.SpeedLiveResult{}
 			}
 		}
+		each(v)
 		select {
 		case <-ctx.Done():
 			return

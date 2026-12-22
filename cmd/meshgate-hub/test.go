@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -220,10 +221,21 @@ func trialLineOf(cells ...any) string {
 
 func trialHeader(t *hub.TrialView) string {
 	rate := "SUSTAINED UP/DOWN"
-	if t.Mode == "" {
-		rate = "UP/DOWN" // measured by a fixed amount of data
+	if fixedSize(t) {
+		rate = "UP/DOWN"
 	}
 	return gray(trialLineOf("METHOD", "RESULT", "RTT", "JITTER", "LOSS", "TIME", rate, "PEAK UP/DOWN", "DETAIL"))
+}
+
+// fixedSize: speed is measured by a fixed amount of data, not over a time
+// window: by an older hub, or because the Iran server is older. Only windows
+// report their streams; before the first result the hub's note tells.
+func fixedSize(t *hub.TrialView) bool {
+	return t.Mode == "" ||
+		slices.ContainsFunc(t.Notes, func(n string) bool { return strings.Contains(n, "legacy speed test") }) ||
+		slices.ContainsFunc(t.Results, func(r hub.ResultView) bool {
+			return r.Speed != nil && r.Speed.Measured && r.Speed.UpStreams == 0 && r.Speed.DownStreams == 0
+		})
 }
 
 func trialResultRow(r hub.ResultView) string {

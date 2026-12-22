@@ -298,7 +298,7 @@ var trialConflicts = func() map[string][]string {
 		"gre":        "gre ecmp-lanes xgre eoip gretap erspan",
 		"gre ipip":   "xgre-ip",
 		"gre esp":    "xfrm-ipsec", // its policy covers all GRE between the servers
-		"esp":        "vti",
+		"esp ipip":   "vti",        // receives all IPIP between the servers
 		"gre u5555":  "fou-gre",
 		"ipip":       "ipip",
 		"ipip u5556": "gue-ipip",

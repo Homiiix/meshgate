@@ -75,6 +75,12 @@ func (h *Hub) validateGroup(s *GroupSpec, existingID string) error {
 			return fmt.Errorf("tunnel %q is listed twice", p.Name)
 		}
 		seen[m.Pair] = true
+		if activeTrial(*p) {
+			return fmt.Errorf("tunnel %q: %w", p.Name, errActiveTrial)
+		}
+		if h.clearing[m.Pair] {
+			return fmt.Errorf("tunnel %q is a leftover of a test and is being removed", p.Name)
+		}
 		if p.Iran != s.Iran {
 			return fmt.Errorf("tunnel %q starts on another Iran server; every member must start on the group's server", p.Name)
 		}
@@ -142,6 +148,13 @@ func (h *Hub) PutGroup(id string, s GroupSpec) (Group, error) {
 		g.Local = old.Local
 	}
 	h.st.Groups[id] = g
+	for _, m := range s.Members {
+		// A leftover test tunnel in a group is the owner's from now on, also
+		// after it leaves the group.
+		if p := h.st.Pairs[m.Pair]; p.Trial || isOldLeftover(*p) {
+			p.Trial, p.LastError = false, ""
+		}
+	}
 	return *g, h.saveLocked()
 }
 
