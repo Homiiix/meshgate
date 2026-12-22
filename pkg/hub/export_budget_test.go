@@ -21,6 +21,11 @@ func SetRollbackBudget(d time.Duration) (restore func()) {
 	return func() { rollbackBudget = old }
 }
 
+// HasTunnelForTest exposes the check made before a create or import.
+func (h *Hub) HasTunnelForTest(ctx context.Context, node, name string) bool {
+	return h.hasTunnel(ctx, node, name)
+}
+
 // SetTestWindow shortens how long a fresh tunnel may take to answer.
 func SetTestWindow(d time.Duration) (restore func()) {
 	old := defaultTestWindow

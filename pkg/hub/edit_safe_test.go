@@ -495,3 +495,23 @@ func TestLostAnswerNeverRemovesATunnelTheHubDidNotCreate(t *testing.T) {
 		t.Fatalf("the owner's own tunnel is gone: iran runs %v", got)
 	}
 }
+
+// Only a clear "no such tunnel" lets the hub remove a tunnel by name later.
+func TestHasTunnelCountsAnUnansweredQuestionAsYes(t *testing.T) {
+	r := newRig(t)
+	ex := newPortExec("iran")
+	ex.seed("web", "443")
+	id, stop := r.joinStoppable("tehran", "10.0.0.1", ex)
+	for name, want := range map[string]bool{"web": true, "other": false} {
+		if got := r.hub.HasTunnelForTest(r.ctx, id, name); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+	stop()
+	if !r.hub.HasTunnelForTest(r.ctx, id, "other") {
+		t.Error("a server that does not answer may have the tunnel")
+	}
+	if r.hub.HasTunnelForTest(r.ctx, id, "tr-0a6f0") {
+		t.Error("test tunnel names are always the hub's own")
+	}
+}

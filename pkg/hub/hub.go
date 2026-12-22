@@ -685,7 +685,6 @@ func (h *Hub) deployLocked(ctx context.Context, id string, install, window time.
 		if errs := h.teardown(ictx, p); len(errs) > 0 {
 			return h.fail(id, fmt.Errorf("could not remove the previous tunnel, so nothing was redeployed: %w", errors.Join(errs...)))
 		}
-		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel = "", "" })
 	}
 
 	iranUsed, okIran, err := h.nodeSubnets(ictx, p.Iran)
@@ -836,14 +835,19 @@ func outcomeUnknown(r control.Report, err error) bool {
 	return err != nil && r.OpID == "" && !errors.Is(err, ErrOffline)
 }
 
-// hasTunnel reports whether a server has a tunnel of this name already. Such a
-// tunnel is not the hub's to remove when the answer to a create is lost.
+// hasTunnel reports whether a server may have a tunnel of this name already.
+// Such a tunnel is not the hub's to remove when the answer to a create is lost,
+// so a server that does not answer counts as having one. Test names are the
+// hub's own.
 func (h *Hub) hasTunnel(ctx context.Context, node, name string) bool {
+	if isTrialPairName(name) {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	r, err := h.Call(ctx, node, "", control.ActStatus, control.NamePayload{Name: name})
 	if err != nil {
-		return false
+		return r.OpID == "" // answered with an error: no such tunnel
 	}
 	ts, err := decodeResult[[]control.TunnelStatus](r)
 	return err == nil && len(ts) > 0
