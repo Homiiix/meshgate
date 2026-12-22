@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -490,7 +491,7 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 // ---- methods --------------------------------------------------------------
 
 func cmdMethods(o *opts, args []string) error {
-	const usage = "methods [-v] [-family F] [-goal ports|ip|ethernet|gaming|addons] [-search TEXT] [-encrypted]"
+	const usage = "methods [-v] [-family F] [-goal ports|ip|ethernet|gaming|addons] [-search TEXT] [-encrypted] | -presets"
 	fs := flags(o, "methods", usage)
 	verbose := fs.Bool("v", false, "show descriptions")
 	var f methodFilter
@@ -498,8 +499,15 @@ func cmdMethods(o *opts, args []string) error {
 	fs.StringVar(&f.goal, "goal", "", "filter by purpose: "+strings.Join(goalKeys(), ", "))
 	fs.StringVar(&f.search, "search", "", "search names, families and descriptions")
 	fs.BoolVar(&f.encrypted, "encrypted", false, "only encrypted methods")
+	presets := fs.Bool("presets", false, "list the groups of methods that test -preset takes")
 	if _, err := parse(fs, args, 0, 0); err != nil {
 		return err
+	}
+	if *presets {
+		if *verbose || f != (methodFilter{}) {
+			return usageErr(usage)
+		}
+		return printPresets(o)
 	}
 	f.goal = strings.ToLower(f.goal)
 	if f.goal != "" && !contains(goalKeys(), f.goal) {
@@ -535,5 +543,61 @@ func cmdMethods(o *opts, args []string) error {
 	}
 	t.print(os.Stdout)
 	fmt.Printf("\n%d methods. * = tested by default (meshgate-hub test); -all tests every method.\n", len(ms))
+	return nil
+}
+
+// presetInfo is the order and a short description of the hub's test presets;
+// their members come from the hub.
+var presetInfo = []struct{ name, desc string }{
+	{"shortlist", "the methods that most often work (default)"},
+	{"all", "every method a test can try"},
+	{"kernel", "kernel tunnels, nothing to download"},
+	{"encrypted", "built-in methods that encrypt"},
+	{"udp", "methods that travel over UDP"},
+	{"ports", "built-in port forwarding"},
+	{"addons", "third-party tools (frp, xray, …)"},
+}
+
+func presetDesc(name string) string {
+	for _, p := range presetInfo {
+		if p.name == name {
+			return p.desc
+		}
+	}
+	return ""
+}
+
+// presetNames lists the hub's presets in display order.
+func presetNames(s *apiState) []string {
+	var names, more []string
+	for _, p := range presetInfo {
+		if s.Presets[p.name] != nil {
+			names = append(names, p.name)
+		}
+	}
+	for name := range s.Presets {
+		if !contains(names, name) {
+			more = append(more, name)
+		}
+	}
+	sort.Strings(more)
+	return append(names, more...)
+}
+
+func printPresets(o *opts) error {
+	s, err := newClient(o.dir).state()
+	if err != nil {
+		return err
+	}
+	if len(s.Presets) == 0 {
+		return errOldHub
+	}
+	if o.json {
+		return printJSON(s.Presets)
+	}
+	for _, name := range presetNames(s) {
+		fmt.Printf("%s (%d)  %s\n  %s\n\n", bold(name), len(s.Presets[name]), gray(presetDesc(name)), strings.Join(s.Presets[name], ", "))
+	}
+	fmt.Println("Test one: meshgate-hub test -iran SERVER -kharej SERVER -preset NAME")
 	return nil
 }

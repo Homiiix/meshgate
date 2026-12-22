@@ -51,6 +51,8 @@ func newClient(dir string) *client {
 var errHubDown = errors.New("the hub is not running on this server. Start it with: systemctl start meshgate-hub\n" +
 	"(the command line works on the server that hosts the dashboard, as root)")
 
+var errOldHub = errors.New("the running hub is older than this command; restart it (systemctl restart meshgate-hub)")
+
 // do sends a JSON request and decodes the JSON answer into out (if not nil).
 // timeout 0 means no limit (waited operations end on the hub's own budget).
 func (c *client) do(method, path string, in, out any, timeout time.Duration) error {
@@ -91,7 +93,7 @@ func (c *client) do(method, path string, in, out any, timeout time.Duration) err
 		return err
 	}
 	if resp.StatusCode == http.StatusNotFound && strings.HasPrefix(string(raw), "404 page not found") {
-		return errors.New("the running hub is older than this command; restart it (systemctl restart meshgate-hub)")
+		return errOldHub
 	}
 	if resp.StatusCode >= 300 {
 		var e struct {
@@ -116,6 +118,8 @@ type apiState struct {
 	Trial      *hub.TrialView            `json:"trial"`
 	LastTrials map[string]*hub.TrialView `json:"last_trials"`
 	Shortlist  []string                  `json:"trial_shortlist"`
+	Presets    map[string][]string       `json:"trial_presets"`
+	Testable   []string                  `json:"trial_methods"`
 	Groups     []hub.Group               `json:"groups"`
 	Cert       hub.CertStatus            `json:"cert"`
 	User       string                    `json:"user"`

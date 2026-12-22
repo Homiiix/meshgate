@@ -45,9 +45,11 @@ Tunnels
   tunnel remove TUNNEL [-force]
   methods [-v] [-family F] [-goal ports|ip|ethernet|gaming|addons] [-search TEXT] [-encrypted]
                                 filter methods (* = in the default test shortlist)
+  methods -presets               the groups of methods that test -preset takes
 
 Finding the best method
-  test -iran SERVER -kharej SERVER [-methods a,b | -all] [-ports 40080] [-per 15] [-detach]
+  test -iran SERVER -kharej SERVER [-methods a,b | -preset NAME | -all]
+                 [-mode quick|deep] [-concurrency auto|1|2|3|4] [-ports 40080] [-per 15] [-detach]
   test status | watch | stop
   test results [-iran SERVER -kharej SERVER]
 
@@ -276,8 +278,8 @@ func trialLine(s *apiState) string {
 		return "none running"
 	}
 	cur := ""
-	if t.Current != "" {
-		cur = ", now " + t.Current
+	if names := activeNames(t); names != "" {
+		cur = ", now " + names
 	}
 	return fmt.Sprintf("running: %d of %d methods between %s and %s%s", len(t.Results), t.Total,
 		s.nodeName(t.Iran), s.nodeName(t.Kharej), cur)

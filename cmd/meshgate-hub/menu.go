@@ -622,7 +622,7 @@ func (m *menu) test() {
 		fmt.Println("A test is running: " + trialLine(m.s))
 		fmt.Println()
 		opt("w", "Watch progress", "follow the current test and ranking")
-		opt("s", "Stop the test", "stop and remove the temporary tunnel")
+		opt("s", "Stop the test", "stop and remove the temporary tunnels")
 		opt("0", "Back", "")
 		fmt.Println()
 		switch strings.ToLower(ask("Choice (letter)", "w")) {
@@ -636,7 +636,7 @@ func (m *menu) test() {
 		pause()
 		return
 	}
-	opt("1", "Start a test", "try the shortlist, every method, or methods you name")
+	opt("1", "Start a test", "try the shortlist, a group of methods, or methods you name")
 	opt("2", "Earlier results", "last ranking and recommendation per server pair")
 	opt("0", "Back", "")
 	fmt.Println()
@@ -663,30 +663,118 @@ func (m *menu) test() {
 	if !ok {
 		return
 	}
-	args := []string{"-iran", in.ID, "-kharej", kh.ID}
-	fmt.Println(bold("\nWhich methods should be tested?"))
-	opt("1", "Shortlist", fmt.Sprintf("%d common methods — usually a few minutes", len(m.s.Shortlist)))
-	opt("2", "Every method", fmt.Sprintf("%d methods — about 15 minutes", len(m.s.Methods)))
-	opt("3", "Methods I name", "comma-separated names, e.g. gre,wireguard,tcp")
-	opt("0", "Back", "")
-	fmt.Println(gray("You can keep using existing tunnels while the test runs in the background."))
-	switch strings.ToLower(ask("Which methods (1-3)", "1")) {
-	case "0", "q":
+	args, ok := m.askTest(in.ID, kh.ID)
+	if !ok {
 		return
-	case "2":
-		args = append(args, "-all")
-	case "3":
-		names := ask("Methods, comma-separated", "")
-		if names == "" {
-			return
-		}
-		args = append(args, "-methods", names)
 	}
 	fmt.Println(gray("Each test tunnel uses a temporary local port for its connectivity check. 40080 is safe on most servers; the port is only used during the test."))
 	args = append(args, "-ports", ask("Test forward port", "40080"))
 	clearScreen()
 	m.run("test", args...)
 	pause()
+}
+
+// askTest asks what to test and how, with the hub's own estimate for every
+// choice, and returns the flags for the test command.
+func (m *menu) askTest(iran, kharej string) ([]string, bool) {
+	presets := presetNames(m.s)
+	if len(presets) == 0 {
+		fmt.Println(yellow(errOldHub.Error()))
+		pause()
+		return nil, false
+	}
+	req := hub.TrialRequest{Iran: iran, Kharej: kharej, Ports: []string{"40080"}}
+	estimate := func(req hub.TrialRequest) string {
+		est, err := m.c.estimate(req)
+		if err != nil {
+			return "no estimate: " + err.Error()
+		}
+		return fmt.Sprintf("%d methods · %s · %d at a time", est.Count, about(est.Seconds), est.Concurrency)
+	}
+
+	fmt.Println(bold("\nWhich methods should be tested?"))
+	for i, name := range presets {
+		r := req
+		r.Preset = name
+		opt(strconv.Itoa(i+1), name, estimate(r)+" — "+presetDesc(name))
+	}
+	named := strconv.Itoa(len(presets) + 1)
+	opt(named, "Methods I name", "comma-separated names, e.g. gre,wireguard,tcp")
+	opt("0", "Back", "")
+	fmt.Println(gray("You can keep using existing tunnels while the test runs in the background."))
+	v, ok := choose(fmt.Sprintf("Which methods (1-%s or name)", named), "1", append(presets, "custom"))
+	if !ok {
+		return nil, false
+	}
+	args := []string{"-iran", iran, "-kharej", kharej}
+	if v != "custom" {
+		req.Preset = v
+		args = append(args, "-preset", v)
+	} else {
+		for {
+			names := ask("Methods, comma-separated", "")
+			if req.Methods = splitList(names); len(req.Methods) == 0 {
+				return nil, false
+			}
+			if _, err := m.c.estimate(req); err != nil {
+				fmt.Println(yellow(err.Error()))
+				continue
+			}
+			args = append(args, "-methods", names)
+			break
+		}
+	}
+
+	fmt.Println(bold("\nHow thorough?"))
+	for i, mode := range []struct{ name, desc string }{
+		{"quick", "short measurements"}, {"deep", "long measurements; the best methods are measured twice"},
+	} {
+		r := req
+		r.Mode = mode.name
+		opt(strconv.Itoa(i+1), mode.name, estimate(r)+" — "+mode.desc)
+	}
+	opt("0", "Back", "")
+	if req.Mode, ok = choose("Mode (1-2 or name)", "quick", []string{"quick", "deep"}); !ok {
+		return nil, false
+	}
+
+	fmt.Println(bold("\nHow many methods at once?"))
+	fmt.Println(gray("They are only set up and checked together; speed is always measured one at a time."))
+	for _, key := range []string{"auto", "1", "2", "3", "4"} {
+		r := req
+		r.Concurrency, _ = parseConcurrency(key)
+		opt(key, estimate(r), map[string]string{"auto": "chosen by the size of both servers"}[key])
+	}
+	opt("0", "Back", "")
+	for {
+		v := strings.ToLower(ask("Methods at once (auto or 1-4)", "auto"))
+		if v == "0" || v == "q" {
+			return nil, false
+		}
+		if _, err := parseConcurrency(v); err != nil {
+			fmt.Println(yellow(err.Error()))
+			continue
+		}
+		return append(args, "-mode", req.Mode, "-concurrency", v), true
+	}
+}
+
+// choose asks for one of names, by number or name, until it gets one; false
+// means back.
+func choose(prompt, def string, names []string) (string, bool) {
+	for {
+		v := strings.ToLower(ask(prompt, def))
+		if v == "0" || v == "q" {
+			return "", false
+		}
+		if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= len(names) {
+			return names[n-1], true
+		}
+		if contains(names, v) {
+			return v, true
+		}
+		fmt.Printf("%s Choose a number from 1 to %d, a name, or 0 to go back.\n", yellow("?"), len(names))
+	}
 }
 
 func (m *menu) groups() {

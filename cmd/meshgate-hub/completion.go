@@ -36,14 +36,14 @@ var subcommands = map[string][]string{
 var flagsOf = map[string][]string{
 	"tunnel create": {"-iran", "-kharej", "-method", "-ports", "-profile", "-backup", "-no-wait"},
 	"tunnel edit":   {"-name", "-iran", "-kharej", "-method", "-ports", "-profile", "-backup", "-no-wait"},
-	"test":          {"-iran", "-kharej", "-methods", "-all", "-ports", "-per", "-detach"},
+	"test":          {"-iran", "-kharej", "-methods", "-preset", "-all", "-mode", "-concurrency", "-ports", "-per", "-detach"},
 	"test results":  {"-iran", "-kharej"},
 	"group create":  {"-iran", "-port", "-members", "-policy", "-no-wait"},
 	"group edit":    {"-name", "-iran", "-port", "-members", "-policy", "-no-wait"},
 	"server update": {"-all", "-no-wait"},
 	"update":        {"-status", "-no-wait"},
 	"live":          {"-watch", "-range", "-every"},
-	"methods":       {"-v", "-family", "-goal", "-search", "-encrypted"},
+	"methods":       {"-v", "-family", "-goal", "-search", "-encrypted", "-presets"},
 	"move":          {"-to", "-force", "-status", "-cancel", "-undo"},
 }
 
@@ -82,6 +82,12 @@ func cmdComplete(o *opts, args []string) error {
 	if cmd == "methods" && prev == "-goal" {
 		return out(goalKeys())
 	}
+	switch prev {
+	case "-mode":
+		return out([]string{"quick", "deep"})
+	case "-concurrency":
+		return out([]string{"auto", "1", "2", "3", "4"})
+	}
 	// The value of a flag.
 	s, err := newClient(o.dir).state()
 	if err != nil {
@@ -118,7 +124,12 @@ func cmdComplete(o *opts, args []string) error {
 	case "-range":
 		return out([]string{"15m", "1h", "6h", "24h"})
 	case "-methods":
+		if len(s.Testable) > 0 {
+			return out(s.Testable)
+		}
 		return out(methods)
+	case "-preset":
+		return out(presetNames(s))
 	}
 	flags := flagsOf[key]
 	switch {
