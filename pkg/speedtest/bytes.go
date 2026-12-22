@@ -69,7 +69,7 @@ func MeasureBytes(parent context.Context, dial Dial, dir byte, total int64, stre
 			if tc, ok := c.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
 			}
-			payload, windowed, err := speedHandshake(c, dir)
+			payload, windowed, err := speedHandshake(c, dir, 0, time.Now().Add(8*time.Second))
 			ready <- err
 			if err != nil {
 				return
@@ -93,7 +93,7 @@ func MeasureBytes(parent context.Context, dial Dial, dir byte, total int64, stre
 					}
 				}
 			default:
-				sendWithACKs(ctx, c, payload, initialFlight, account)
+				sendWithACKs(ctx, c, payload, initialFlight, ctUploadMax, account)
 			}
 		}()
 	}

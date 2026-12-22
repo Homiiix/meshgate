@@ -2,12 +2,14 @@ package tunnel
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"io"
 	"math"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -29,6 +31,7 @@ type PingResult struct {
 	JitterMs float64 `json:"jitter_ms"`
 	LossPct  float64 `json:"loss_pct"`
 	Probe    string  `json:"probe,omitempty"` // "tunnel-echo", "icmp", "l4-stream", "l4-tcp"
+	Samples  int     `json:"-"`               // answered probes (TrialPing only)
 }
 
 // ProbeAlive actively sends test data through tc and verifies whether data
@@ -252,6 +255,82 @@ var (
 	pingLossRE = regexp.MustCompile(`([0-9.]+)% packet loss`)
 	pingRttRE  = regexp.MustCompile(`=\s*([0-9.]+)/([0-9.]+)/([0-9.]+)/([0-9.]+)\s*ms`)
 )
+
+// runPing runs ping until it ends or ctx does (a variable for tests).
+var runPing = func(ctx context.Context, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "ping", args...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C") // the answers are parsed
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+var pingTimeRE = regexp.MustCompile(`(?m)^\d+ bytes from .* time=([0-9.]+) ms\s*$`)
+
+// TrialPing checks that the verified peer answers through tc itself and
+// measures count round trips there. OK means the peer answered; Samples can
+// still be 0 when a passive layer-4 end knows its peer without a round trip.
+func TrialPing(ctx context.Context, tc catalog.TunnelConfig, count int) PingResult {
+	eff := Effective(tc)
+	res := PingResult{LossPct: 100}
+	var samples []float64
+	if eff.InterfaceLess() {
+		res.Probe = "l4-stream"
+		answered := 0
+		for i := 0; i < count && ctx.Err() == nil; i++ {
+			verified, rtt := trialL4Probe(ctx, eff.Name)
+			if verified {
+				answered++
+			}
+			if rtt > 0 {
+				samples = append(samples, rtt)
+			}
+		}
+		res.OK = answered > 0
+		res.LossPct = 100 * float64(count-answered) / float64(count)
+	} else {
+		if !IsConcreteIP(eff.TunRemote4) {
+			return res
+		}
+		res.Probe = "icmp"
+		// Bound to the tunnel, so a route over another one cannot answer.
+		wait := 1 + (count+3)/5 // the 0.2 s steps plus one second for the last answer
+		out, _ := runPing(ctx, "-4", "-n", "-I", PingFrom(eff), "-c", strconv.Itoa(count), "-i", "0.2", "-w", strconv.Itoa(wait), eff.TunRemote4)
+		for _, m := range pingTimeRE.FindAllStringSubmatch(out, count) {
+			if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+				samples = append(samples, v)
+			}
+		}
+		res.OK = len(samples) > 0
+		res.LossPct = 100 * float64(count-len(samples)) / float64(count)
+	}
+	res.Samples = len(samples)
+	res.RTTMs, res.JitterMs = statsFloat(samples)
+	return res
+}
+
+// trialL4Probe asks the tunnel engine for one round trip to its peer. rtt is 0
+// when it has none.
+func trialL4Probe(ctx context.Context, name string) (verified bool, rtt float64) {
+	c, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", filepath.Join(L4Dir, Dev(name), "probe.sock"))
+	if err != nil {
+		return false, 0
+	}
+	defer c.Close()
+	defer context.AfterFunc(ctx, func() { _ = c.Close() })()
+	_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+	var v struct {
+		OK       bool    `json:"ok"`
+		RTTMs    float64 `json:"rtt_ms"`
+		Verified bool    `json:"peer_verified"`
+	}
+	if json.NewDecoder(c).Decode(&v) != nil || !v.Verified {
+		return false, 0
+	}
+	if !v.OK {
+		return true, 0
+	}
+	return true, v.RTTMs
+}
 
 func pingIP(ip string, v6 bool, count int, wait time.Duration) PingResult {
 	args := []string{"-c", strconv.Itoa(max(count, 1)), "-i", "0.2", "-W", strconv.Itoa(max(int(wait.Seconds()), 1)), "-q", ip}

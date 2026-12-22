@@ -63,6 +63,21 @@ type SpeedTester interface {
 	Speed(ctx context.Context, p control.SpeedPayload) (control.SpeedResult, error)
 }
 
+// TrialTester is implemented by nodes with trial probes (control.CapTrial2).
+type TrialTester interface {
+	TrialTest(ctx context.Context, p control.TestPayload) (control.TestResult, error)
+}
+
+// LiveSpeeder is implemented by nodes that report a running speed test.
+type LiveSpeeder interface {
+	SpeedLive(ctx context.Context, p control.NamePayload) (control.SpeedLiveResult, error)
+}
+
+// SessionEnder is told when the hub connection that gave it work is gone.
+type SessionEnder interface {
+	EndSession()
+}
+
 // errNoSpeed is what an older node answers to a speed test.
 var errNoSpeed = errors.New("this server's MeshGate cannot measure tunnel speed yet; update it")
 
@@ -231,6 +246,7 @@ func Run(ctx context.Context, dir string, ex Executor) error {
 		return fmt.Errorf("not joined to a hub (run: meshgate node join <token>): %w", err)
 	}
 	guard := control.NewGuard()
+	var changes lane
 	backoff := time.Second
 	for {
 		// A move saves a new hub address: always dial the saved one.
@@ -238,7 +254,7 @@ func Run(ctx context.Context, dir string, ex Executor) error {
 			id = cur
 		}
 		start := time.Now()
-		err := session(ctx, dir, id, ex, guard)
+		err := session(ctx, dir, id, ex, guard, &changes)
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -262,7 +278,33 @@ func Run(ctx context.Context, dir string, ex Executor) error {
 	}
 }
 
-func session(ctx context.Context, dir string, id Identity, ex Executor, guard *control.Guard) error {
+// lane runs the operations that change this server one at a time, in the order
+// they arrived. It outlives a session, so a change left running by a dropped
+// connection still ends before the next one starts.
+type lane struct {
+	mu   sync.Mutex
+	last chan struct{} // closed when the newest operation is over
+}
+
+// run queues op and returns at once. An op whose ctx ends first is dropped.
+func (l *lane) run(ctx context.Context, op func()) {
+	done := make(chan struct{})
+	l.mu.Lock()
+	prev := l.last
+	l.last = done
+	l.mu.Unlock()
+	go func() {
+		defer close(done)
+		if prev != nil {
+			<-prev
+		}
+		if ctx.Err() == nil {
+			op()
+		}
+	}()
+}
+
+func session(ctx context.Context, dir string, id Identity, ex Executor, guard *control.Guard, changes *lane) error {
 	c, _, err := pinnedDialer(id.CertSHA256).DialContext(ctx, id.Hub, http.Header{"User-Agent": {"meshgate-node/" + version.Version}})
 	if err != nil {
 		return err
@@ -324,7 +366,9 @@ func session(ctx context.Context, dir string, id Identity, ex Executor, guard *c
 	}()
 	c.SetPongHandler(func(string) error { return c.SetReadDeadline(time.Now().Add(90 * time.Second)) })
 
-	var exMu sync.Mutex // one tunnel operation at a time on this server
+	if sx, ok := ex.(SessionEnder); ok {
+		defer sx.EndSession()
+	}
 	var moved atomic.Bool
 	for {
 		f, err := readFrame(c, 90*time.Second)
@@ -367,17 +411,21 @@ func session(ctx context.Context, dir string, id Identity, ex Executor, guard *c
 			}()
 			continue
 		}
-		go func() {
-			// Metrics are read-only and polled every few seconds: they must
-			// not queue behind a deploy, so they take their own lock.
-			mu := &exMu
-			if op.Action == control.ActMetrics {
-				mu = &metricsMu
-			}
-			mu.Lock()
-			defer mu.Unlock()
-			_ = send(execute(sctx, ex, op))
-		}()
+		switch op.Action {
+		case control.ActTest, control.ActSpeed, control.ActStatus, control.ActSpeedLive:
+			// These change nothing on the server: they must not wait for a
+			// deploy of another tunnel.
+			go func() { _ = send(execute(sctx, ex, op)) }()
+		case control.ActMetrics:
+			// Polled every few seconds: one at a time under its own lock.
+			go func() {
+				metricsMu.Lock()
+				defer metricsMu.Unlock()
+				_ = send(execute(sctx, ex, op))
+			}()
+		default:
+			changes.run(sctx, func() { _ = send(execute(sctx, ex, op)) })
+		}
 	}
 }
 
@@ -406,7 +454,7 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 			return fail(err)
 		}
 		result = res
-	case control.ActStart, control.ActStop, control.ActRemove, control.ActStatus, control.ActTest:
+	case control.ActStart, control.ActStop, control.ActRemove, control.ActStatus:
 		var p control.NamePayload
 		if len(op.Payload) > 0 {
 			if err := json.Unmarshal(op.Payload, &p); err != nil {
@@ -423,14 +471,55 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 			err = ex.Remove(p.Name)
 		case control.ActStatus:
 			result, err = ex.Status(p.Name)
-		case control.ActTest:
-			tctx, cancel := context.WithTimeout(ctx, 60*time.Second)
-			result, err = ex.Test(tctx, p.Name)
-			cancel()
 		}
 		if err != nil {
 			return fail(err)
 		}
+	case control.ActTest:
+		var p control.TestPayload // an older hub sends only the name
+		if len(op.Payload) > 0 {
+			if err := json.Unmarshal(op.Payload, &p); err != nil {
+				return fail(err)
+			}
+		}
+		limit := 60 * time.Second
+		if p.TimeoutMS < 0 || p.TimeoutMS > 60000 {
+			return fail(errors.New("test timeout out of range"))
+		} else if p.TimeoutMS > 0 {
+			limit = time.Duration(p.TimeoutMS) * time.Millisecond
+		}
+		if p.Mode != "" {
+			if _, err := control.TrialMode(p.Mode); err != nil {
+				return fail(err)
+			}
+		}
+		tctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		var res control.TestResult
+		var err error
+		if tx, ok := ex.(TrialTester); ok && p.Mode != "" {
+			res, err = tx.TrialTest(tctx, p)
+		} else {
+			res, err = ex.Test(tctx, p.Name)
+		}
+		if err != nil {
+			return fail(err)
+		}
+		result = res
+	case control.ActSpeedLive:
+		lx, ok := ex.(LiveSpeeder)
+		if !ok {
+			return fail(fmt.Errorf("unsupported action %q", op.Action))
+		}
+		var p control.NamePayload
+		if err := json.Unmarshal(op.Payload, &p); err != nil {
+			return fail(err)
+		}
+		res, err := lx.SpeedLive(ctx, p)
+		if err != nil {
+			return fail(err)
+		}
+		result = res
 	case control.ActMetrics:
 		mx, ok := ex.(MetricsExecutor)
 		if !ok {

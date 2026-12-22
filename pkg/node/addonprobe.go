@@ -34,9 +34,18 @@ const (
 	// The hub runs a speed test right after the test, through the same
 	// responder: it lives long enough for both directions.
 	echoLifetime = 3 * time.Minute
-	echoMaxConns = 16 // concurrent TCP probe connections per responder
-	probeMsgLen  = 32
-	probeCount   = 5
+	// A trial's speed test can wait behind those of other tunnels. Removing
+	// the tunnel ends its responder; this only bounds a lost removal.
+	trialEchoLifetime = 10 * time.Minute
+	echoMaxConns      = 64 // concurrent TCP probe connections per responder
+	probeMsgLen       = 32
+	probeCount        = 5
+)
+
+// Warm-up rounds before the counted ones, for a plain test.
+var (
+	tcpWarmup = []time.Duration{5 * time.Second}
+	udpWarmup = []time.Duration{5 * time.Second, 3 * time.Second, 3 * time.Second, 3 * time.Second}
 )
 
 // prefixedConn replays bytes already read from Conn before the rest.
@@ -47,29 +56,49 @@ type prefixedConn struct {
 
 func (c prefixedConn) Read(b []byte) (int, error) { return c.r.Read(b) }
 
-// echoes holds the running responders: "tcp|udp host:port" -> *responder.
-var echoes sync.Map
+// echoes holds the running responders: "tcp|udp|speed host:port" ->
+// *responder. echoMu makes checking for one and starting it a single step.
+var (
+	echoes sync.Map
+	echoMu sync.Mutex
+)
 
 type responder struct {
-	key  []byte
-	stop func()
+	key   []byte
+	trial bool // long-lived, ends with the hub session
+	stop  func()
 }
 
-// claim reports whether a responder for this key already runs on id. One
-// started for another tunnel (another key) is stopped so this tunnel's
-// responder can take the port; its probe would fail against our key anyway.
-func claim(id string, key []byte) (running bool) {
+// claim reports whether a responder for this key already runs on id and lives
+// long enough. One started for another tunnel (another key) is stopped so this
+// tunnel's responder can take the port; its probe would fail against our key
+// anyway. The caller holds echoMu.
+func claim(id string, key []byte, trial bool) (running bool) {
 	v, ok := echoes.Load(id)
 	if !ok {
 		return false
 	}
 	r := v.(*responder)
-	if hmac.Equal(r.key, key) {
+	if hmac.Equal(r.key, key) && (r.trial || !trial) {
 		return true
 	}
 	r.stop()
 	echoes.CompareAndDelete(id, v)
 	return false
+}
+
+// stopResponders ends every responder that match accepts, with its accepted
+// connections.
+func stopResponders(match func(*responder) bool) {
+	echoMu.Lock()
+	defer echoMu.Unlock()
+	echoes.Range(func(id, v any) bool {
+		if r := v.(*responder); match(r) {
+			r.stop()
+			echoes.CompareAndDelete(id, v)
+		}
+		return true
+	})
 }
 
 func isAddon(tc catalog.TunnelConfig) bool {
@@ -115,6 +144,10 @@ func answer(key, challenge []byte) []byte {
 // kharejEcho makes sure the first forward's target answers. ok=false when the
 // responder could not be started and the port is not simply in use.
 func kharejEcho(tc catalog.TunnelConfig) (string, bool, error) {
+	return startKharejEcho(tc, echoLifetime)
+}
+
+func startKharejEcho(tc catalog.TunnelConfig, life time.Duration) (string, bool, error) {
 	fs, err := forwardsOf(tc)
 	if err != nil {
 		return "", false, err
@@ -125,7 +158,7 @@ func kharejEcho(tc catalog.TunnelConfig) (string, bool, error) {
 	}
 	addr := net.JoinHostPort(host, strconv.Itoa(fs[0].Target))
 	key := probeKey(tc)
-	tcpErr, udpErr := startTCPEcho(addr, key, echoLifetime), startUDPEcho(addr, key, echoLifetime)
+	tcpErr, udpErr := startTCPEcho(addr, key, life), startUDPEcho(addr, key, life)
 	switch {
 	case tcpErr == nil && udpErr == nil:
 		return "probe responder on " + addr, true, nil
@@ -142,8 +175,10 @@ func kharejEcho(tc catalog.TunnelConfig) (string, bool, error) {
 func isAddrInUse(err error) bool { return errors.Is(err, syscall.EADDRINUSE) }
 
 func startTCPEcho(addr string, key []byte, life time.Duration) error {
-	id := "tcp " + addr
-	if claim(id, key) {
+	id, trial := "tcp "+addr, life > echoLifetime
+	echoMu.Lock()
+	defer echoMu.Unlock()
+	if claim(id, key, trial) {
 		return nil
 	}
 	ln, err := net.Listen("tcp", addr)
@@ -162,7 +197,7 @@ func startTCPEcho(addr string, key []byte, life time.Duration) error {
 	}
 	deadline := time.Now().Add(life)
 	timer := time.AfterFunc(life, stop)
-	me := &responder{key: key, stop: stop}
+	me := &responder{key: key, trial: trial, stop: stop}
 	echoes.Store(id, me)
 	go func() {
 		defer echoes.CompareAndDelete(id, me)
@@ -206,15 +241,17 @@ func startTCPEcho(addr string, key []byte, life time.Duration) error {
 }
 
 func startUDPEcho(addr string, key []byte, life time.Duration) error {
-	id := "udp " + addr
-	if claim(id, key) {
+	id, trial := "udp "+addr, life > echoLifetime
+	echoMu.Lock()
+	defer echoMu.Unlock()
+	if claim(id, key, trial) {
 		return nil
 	}
 	pc, err := net.ListenPacket("udp", addr)
 	if err != nil {
 		return err
 	}
-	me := &responder{key: key, stop: func() { _ = pc.Close() }}
+	me := &responder{key: key, trial: trial, stop: func() { _ = pc.Close() }}
 	echoes.Store(id, me)
 	go func() {
 		defer echoes.CompareAndDelete(id, me)
@@ -237,24 +274,34 @@ func startUDPEcho(addr string, key []byte, life time.Duration) error {
 // iranProbe sends challenges through the first forwarded port and reports the
 // median round trip and the share of rounds without a valid answer.
 func iranProbe(ctx context.Context, tc catalog.TunnelConfig) (rtt float64, loss float64, detail string, ok bool) {
+	rtts, loss, detail := iranRounds(ctx, tc, probeCount, nil)
+	if len(rtts) == 0 {
+		return 0, loss, detail, false
+	}
+	return median(rtts), loss, detail, true
+}
+
+// iranRounds runs count rounds over TCP, or over UDP if that fails. warmup
+// nil is the plain test's patience.
+func iranRounds(ctx context.Context, tc catalog.TunnelConfig, count int, warmup []time.Duration) (rtts []float64, loss float64, detail string) {
 	fs, err := forwardsOf(tc)
 	if err != nil {
-		return 0, 0, err.Error(), false
+		return nil, 0, err.Error()
 	}
 	key := probeKey(tc)
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(fs[0].Listen))
-	if rtts, lost := probeRounds(ctx, addr, "tcp", key); len(rtts) > 0 {
-		return median(rtts), lost, "tcp probe through port " + strconv.Itoa(fs[0].Listen), true
-	}
-	if ctx.Err() == nil {
-		if rtts, lost := probeRounds(ctx, addr, "udp", key); len(rtts) > 0 {
-			return median(rtts), lost, "udp probe through port " + strconv.Itoa(fs[0].Listen), true
+	for _, network := range []string{"tcp", "udp"} {
+		if ctx.Err() != nil {
+			break
+		}
+		if rtts, lost := probeRounds(ctx, addr, network, key, count, warmup); len(rtts) > 0 {
+			return rtts, lost, network + " probe through port " + strconv.Itoa(fs[0].Listen)
 		}
 	}
-	return 0, 100, fmt.Sprintf("no answer from the far end through port %d yet (tcp and udp)", fs[0].Listen), false
+	return nil, 100, fmt.Sprintf("no answer from the far end through port %d yet (tcp and udp)", fs[0].Listen)
 }
 
-func probeRounds(ctx context.Context, addr, network string, key []byte) ([]float64, float64) {
+func probeRounds(ctx context.Context, addr, network string, key []byte, count int, warmup []time.Duration) ([]float64, float64) {
 	c, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, 100
@@ -268,14 +315,21 @@ func probeRounds(ctx context.Context, addr, network string, key []byte) ([]float
 	// up its inner connection (Xray reverse, udp2raw handshake), so timing it
 	// would report setup time as loss. A dead TCP path fails here. UDP gets a
 	// few tries: datagrams sent before a tool's handshake finishes are dropped.
-	warm := probeRound(c, network, key, msg, buf, 5*time.Second)
-	for try := 0; !warm && network == "udp" && try < 3 && ctx.Err() == nil; try++ {
-		warm = probeRound(c, network, key, msg, buf, 3*time.Second)
+	// A plain UDP test counts its rounds even after silent tries.
+	giveUp := network == "tcp" || warmup != nil
+	if warmup == nil {
+		if warmup = tcpWarmup; network == "udp" {
+			warmup = udpWarmup
+		}
 	}
-	if !warm && network == "tcp" {
+	warm := false
+	for i := 0; i < len(warmup) && !warm && ctx.Err() == nil; i++ {
+		warm = probeRound(c, network, key, msg, buf, warmup[i])
+	}
+	if !warm && giveUp {
 		return nil, 100
 	}
-	for i := 0; i < probeCount && ctx.Err() == nil; i++ {
+	for i := 0; i < count && ctx.Err() == nil; i++ {
 		start := time.Now()
 		if probeRound(c, network, key, msg, buf, 2*time.Second) {
 			rtts = append(rtts, float64(time.Since(start).Microseconds())/1000)
@@ -283,7 +337,7 @@ func probeRounds(ctx context.Context, addr, network string, key []byte) ([]float
 			break // a TCP stream that lost sync is useless for further rounds
 		}
 	}
-	return rtts, 100 * float64(probeCount-len(rtts)) / probeCount
+	return rtts, 100 * float64(count-len(rtts)) / float64(count)
 }
 
 // probeRound sends a random challenge and checks the keyed answer.

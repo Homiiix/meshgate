@@ -108,11 +108,13 @@ type SubnetsResult struct {
 }
 
 // SpeedPayload asks the Iran end of tunnel Name to move Bytes each way,
-// taking at most Seconds per direction.
+// taking at most Seconds per direction. With a Plan the node measures time
+// windows instead; Bytes and Seconds stay filled in for older nodes.
 type SpeedPayload struct {
-	Name    string `json:"name"`
-	Bytes   int64  `json:"bytes"`
-	Seconds int    `json:"seconds"`
+	Name    string     `json:"name"`
+	Bytes   int64      `json:"bytes"`
+	Seconds int        `json:"seconds"`
+	Plan    *SpeedPlan `json:"plan,omitempty"`
 }
 
 // SpeedResult is a tunnel's measured throughput. Up is Iran → Kharej, Down is
@@ -128,6 +130,31 @@ type SpeedResult struct {
 	// nothing moved). False when the test could not run at all.
 	Measured bool   `json:"measured"`
 	Detail   string `json:"detail,omitempty"` // why a direction could not be measured
+
+	// Planned tests only: UpMbps and DownMbps are then the sustained rate.
+	UpPeakMbps      float64 `json:"up_peak_mbps,omitempty"`
+	DownPeakMbps    float64 `json:"down_peak_mbps,omitempty"`
+	UpStreams       int     `json:"up_streams,omitempty"`
+	DownStreams     int     `json:"down_streams,omitempty"`
+	HostLimited     bool    `json:"host_limited,omitempty"`
+	HostLimitReason string  `json:"host_limit_reason,omitempty"`
+}
+
+// SpeedLiveResult answers ActSpeedLive. The rates are only known on the
+// server that runs the test (the Iran end); Load is this server's own.
+type SpeedLiveResult struct {
+	Running  bool     `json:"running"`
+	UpMbps   float64  `json:"up_mbps"`
+	DownMbps float64  `json:"down_mbps"`
+	Load     HostLoad `json:"load"`
+}
+
+// TestPayload is NamePayload for ActTest plus a trial mode. With a Mode the
+// node retries until the tunnel answers or TimeoutMS (1 to 60000) passes.
+type TestPayload struct {
+	Name      string `json:"name"`
+	Mode      string `json:"mode,omitempty"`
+	TimeoutMS int    `json:"timeout_ms,omitempty"`
 }
 
 // TestResult is an end-to-end probe across a tunnel from one side.
@@ -137,6 +164,9 @@ type TestResult struct {
 	RTTms  float64 `json:"rtt_ms"`
 	Loss   float64 `json:"loss_pct"`
 	Detail string  `json:"detail,omitempty"`
+	// Trial probes only.
+	JitterMs *float64 `json:"jitter_ms,omitempty"` // nil = unavailable
+	MTU      int      `json:"mtu,omitempty"`       // path MTU inside the tunnel, bytes
 }
 
 // MustJSON marshals v; it panics only on programmer error (unmarshalable types).

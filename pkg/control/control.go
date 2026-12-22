@@ -74,6 +74,10 @@ const (
 	// downloads as much back. Payload SpeedPayload; result SpeedResult.
 	ActSpeed = "speed"
 
+	// ActSpeedLive reads the running speed test's latest rates and this
+	// server's load. Payload NamePayload; result SpeedLiveResult. Read-only.
+	ActSpeedLive = "speed-live"
+
 	// ActRepoint moves the node to the hub's new address (RepointPayload).
 	// The node checks that address on its own (pinned certificate, a proof
 	// of the hub key and its own enrollment) before saving it, answers, and

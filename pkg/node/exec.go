@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"crypto/hmac"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -21,10 +22,25 @@ import (
 // systemd units, exactly as the local panel would.
 type TunnelExecutor struct {
 	StoreDir string
-	mu       sync.Mutex
+	mu       sync.Mutex // one change at a time
+	init     sync.Once
+
+	// Probes and speed tests by tunnel (see track and fence).
+	workMu   sync.Mutex
+	works    map[string]map[*work]bool
+	removing map[string]bool
+
+	liveMu sync.Mutex
+	live   map[string]*liveSpeed
 }
 
-func (e *TunnelExecutor) store() (*catalog.Store, error) { return catalog.LoadStore(e.StoreDir) }
+// store reads the store file. The first read may create it, so it finishes
+// before any other; after that reads may run next to a change, because the
+// file is replaced atomically.
+func (e *TunnelExecutor) store() (*catalog.Store, error) {
+	e.init.Do(func() { _, _ = catalog.LoadStore(e.StoreDir) })
+	return catalog.LoadStore(e.StoreDir)
+}
 
 // defaultLocalIP mirrors the panel's choice: kernel tunnels bind the interface
 // address; L4/reverse/carrier tunnels advertise the public IPv4 behind 1:1 NAT.
@@ -139,16 +155,21 @@ func (e *TunnelExecutor) Stop(name string) error {
 }
 
 // Remove deletes a tunnel; a tunnel that is already gone counts as removed.
+// Probes and speed tests on it end first, and its probe responder with them.
 func (e *TunnelExecutor) Remove(name string) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	st, _, err := e.find(name)
+	defer e.fence(name)()
+	e.dropLive(name)
+	st, tc, err := e.find(name)
 	if err != nil {
 		if st != nil {
 			return nil
 		}
 		return err
 	}
+	key := probeKey(tc)
+	stopResponders(func(r *responder) bool { return hmac.Equal(r.key, key) })
 	if err := tunnel.Remove(st, name); err != nil {
 		return err
 	}
@@ -209,6 +230,11 @@ func (e *TunnelExecutor) Status(name string) ([]control.TunnelStatus, error) {
 }
 
 func (e *TunnelExecutor) Test(ctx context.Context, name string) (control.TestResult, error) {
+	ctx, end, err := e.track(ctx, name)
+	if err != nil {
+		return control.TestResult{}, err
+	}
+	defer end()
 	_, tc, err := e.find(name)
 	if err != nil {
 		return control.TestResult{}, err

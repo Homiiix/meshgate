@@ -33,7 +33,7 @@ func (e *TunnelExecutor) Metrics(ctx context.Context, req control.MetricsRequest
 	snap := hostSampler.Sample()
 	out.Host = control.HostMetrics{CPUPct: snap.CPUPct, Cores: snap.Cores, MemUsed: snap.MemUsed, MemTotal: snap.MemTotal,
 		DiskUsed: snap.DiskUsed, DiskTotal: snap.DiskTotal, Load1: snap.Load[0], UptimeSec: snap.UptimeSec,
-		NetRx: snap.RxTotal, NetTx: snap.TxTotal}
+		NetRx: snap.RxTotal, NetTx: snap.TxTotal, Caps: []string{control.CapTrial2}, MemAvailable: snap.MemAvailable}
 
 	st, err := e.store()
 	if err != nil {
@@ -89,5 +89,5 @@ func (e *TunnelExecutor) Metrics(ctx context.Context, req control.MetricsRequest
 	return out, nil
 }
 
-// metricsMu keeps one metrics call at a time; metrics never wait for exMu.
+// metricsMu keeps one metrics call at a time; metrics never wait for a deploy.
 var metricsMu sync.Mutex

@@ -41,7 +41,14 @@ type HostMetrics struct {
 	UptimeSec int64   `json:"uptime_sec"`
 	NetRx     uint64  `json:"net_rx"`
 	NetTx     uint64  `json:"net_tx"`
+	// Caps lists what this node supports (CapTrial2); older nodes send none.
+	Caps         []string `json:"caps,omitempty"`
+	MemAvailable uint64   `json:"mem_available,omitempty"` // bytes
 }
+
+// CapTrial2: planned speed tests, trial probes, ActSpeedLive, and probes that
+// do not queue behind a deploy.
+const CapTrial2 = "trial2"
 
 // NodeMetrics is the answer to ActMetrics.
 type NodeMetrics struct {

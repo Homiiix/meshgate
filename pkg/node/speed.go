@@ -24,11 +24,35 @@ const maxSpeedBytes = 1 << 30
 // speedMeasure is speedtest.MeasureBytes; tests replace it.
 var speedMeasure = speedtest.MeasureBytes
 
-// Speed measures the tunnel from its Iran end: an upload of p.Bytes to the
-// Kharej server through the tunnel, then a download of as much. A direction
-// that cannot be measured is explained in Detail; the error is only for a
-// request this node cannot run at all.
+// speedWindow is speedtest.MeasureWindow; tests replace it.
+var speedWindow = speedtest.MeasureWindow
+
+// speedSlot lets one speed test run at a time on this server: two would
+// measure each other.
+var speedSlot = make(chan struct{}, 1)
+
+// plannedSpeedLimit bounds a whole planned test inside the hub's 2 minutes.
+const plannedSpeedLimit = 115 * time.Second
+
+// Speed measures the tunnel from its Iran end: an upload to the Kharej server
+// through the tunnel, then a download. With p.Plan each direction is a time
+// window, else a transfer of p.Bytes. A direction that cannot be measured is
+// explained in Detail; the error is only for a request this node cannot run
+// at all.
 func (e *TunnelExecutor) Speed(ctx context.Context, p control.SpeedPayload) (control.SpeedResult, error) {
+	if p.Plan != nil {
+		if err := control.ValidateSpeedPlan(*p.Plan); err != nil {
+			return control.SpeedResult{}, err
+		}
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, plannedSpeedLimit)
+		defer cancel()
+	}
+	ctx, end, err := e.track(ctx, p.Name)
+	if err != nil {
+		return control.SpeedResult{}, err
+	}
+	defer end()
 	_, tc, err := e.find(p.Name)
 	if err != nil {
 		return control.SpeedResult{}, err
@@ -39,6 +63,24 @@ func (e *TunnelExecutor) Speed(ctx context.Context, p control.SpeedPayload) (con
 	if p.Bytes <= 0 || p.Bytes > maxSpeedBytes {
 		return control.SpeedResult{}, errors.New("speed test size out of range")
 	}
+	if p.Plan != nil {
+		select {
+		case speedSlot <- struct{}{}:
+		default:
+			return control.SpeedResult{}, errors.New("another speed test is running on this server")
+		}
+		if m, ok := catalog.LookupMethod(tc.Method); ok && m.UDPOnly {
+			<-speedSlot
+			return control.SpeedResult{Detail: "this add-on carries only UDP, so its speed cannot be measured over TCP"}, nil
+		}
+	} else {
+		select { // older hubs expect a second test to queue
+		case speedSlot <- struct{}{}:
+		case <-ctx.Done():
+			return control.SpeedResult{}, ctx.Err()
+		}
+	}
+	defer func() { <-speedSlot }()
 	limit := min(max(time.Duration(p.Seconds)*time.Second, 5*time.Second), 28*time.Second)
 	var dial speedtest.Dial
 	if isAddon(tc) {
@@ -54,7 +96,37 @@ func (e *TunnelExecutor) Speed(ctx context.Context, p control.SpeedPayload) (con
 	if err := waitDialable(ctx, dial, speedReadyWait); err != nil {
 		return control.SpeedResult{Detail: "speed test responder not reachable through the tunnel: " + err.Error()}, nil
 	}
+	if p.Plan != nil {
+		return e.plannedSpeed(ctx, tc, dial, *p.Plan), nil
+	}
 	return measureSpeed(ctx, dial, p.Bytes, limit), nil
+}
+
+// plannedSpeed measures upload, then download, by time windows, and tells
+// whether this server's own load may have been the limit.
+func (e *TunnelExecutor) plannedSpeed(ctx context.Context, tc catalog.TunnelConfig, dial speedtest.Dial, plan control.SpeedPlan) control.SpeedResult {
+	live, stop := e.startLive(tc)
+	var problems []string
+	measured := false
+	run := func(dir byte, name string) speedtest.WindowResult {
+		w, err := speedWindow(ctx, dial, dir, plan.For(dir, isAddon(tc)), func(mbps float64) { live.set(dir, mbps) })
+		if err != nil {
+			problems = append(problems, name+": "+speedProblem(err))
+		}
+		// Open streams that moved nothing measure 0; streams that never
+		// opened, or all ended early, measure nothing.
+		measured = measured || err == nil || errors.Is(err, speedtest.ErrNoData) || w.Bytes > 0
+		return w
+	}
+	up := run('U', "upload")
+	down := run('D', "download")
+	res := control.SpeedResult{
+		UpMbps: up.Mbps, UpPeakMbps: up.PeakMbps, UpBytes: up.Bytes, UpStreams: up.Streams,
+		DownMbps: down.Mbps, DownPeakMbps: down.PeakMbps, DownBytes: down.Bytes, DownStreams: down.Streams,
+		Complete: up.Complete && down.Complete, Measured: measured, Detail: strings.Join(problems, "; "),
+	}
+	res.HostLimited, res.HostLimitReason = control.HostLimit(stop(), nil)
+	return res
 }
 
 // speedReadyWait covers two of the agent's 5 s listener refreshes.

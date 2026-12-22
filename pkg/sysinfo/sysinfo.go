@@ -31,6 +31,9 @@ type Snapshot struct {
 	TxTotal   uint64     `json:"tx_total"`
 	IPv4      string     `json:"ipv4"`
 	IPv6      string     `json:"ipv6"`
+
+	// MemAvailable is what new work can use; the panel does not show it.
+	MemAvailable uint64 `json:"-"`
 }
 
 // Sampler keeps the previous CPU and network counters so rates can be computed
@@ -62,6 +65,7 @@ func (s *Sampler) Sample() Snapshot {
 	mem := meminfo()
 	snap.MemTotal = mem["MemTotal"]
 	snap.MemUsed = mem["MemTotal"] - mem["MemAvailable"]
+	snap.MemAvailable = mem["MemAvailable"]
 	snap.SwapTotal = mem["SwapTotal"]
 	snap.SwapUsed = mem["SwapTotal"] - mem["SwapFree"]
 	snap.DiskUsed, snap.DiskTotal = diskUsage()

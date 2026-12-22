@@ -35,6 +35,8 @@ const (
 	ctSpeedDataStart = 3 * time.Second
 	ctUploadInitial  = 4 * ctSpeedBlock
 	ctUploadMax      = 32 << 20
+	ctTrialMarker    = "TR2"    // after the window tag, then one byte: streams in this transfer
+	ctTrialFlight    = 64 << 20 // in flight across all streams of a planned transfer
 )
 
 // ctSpeedStages defines staged stream counts for dual-stage saturation tests.
@@ -159,7 +161,11 @@ func serveSpeedOrEcho(c net.Conn) {
 	}
 	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
 	if windowed {
-		sendWithACKs(context.Background(), c, payload, ctUploadInitial, nil)
+		maxFlight := uint64(ctUploadMax)
+		if n, ok := trialStreams(payload); ok {
+			maxFlight = flightShare(n)
+		}
+		sendWithACKs(context.Background(), c, payload, ctUploadInitial, maxFlight, nil)
 		return
 	}
 	if direction[0] == 'D' {
@@ -354,7 +360,7 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 			if tc, ok := c.(*net.TCPConn); ok {
 				_ = tc.SetNoDelay(true)
 			}
-			payload, windowed, err := speedHandshake(c, dir)
+			payload, windowed, err := speedHandshake(c, dir, 0, time.Now().Add(8*time.Second))
 			ready <- err
 			if err != nil {
 				return
@@ -384,7 +390,7 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 					}
 				}
 			} else {
-				sendWithACKs(ctx, c, payload, initialFlight, account)
+				sendWithACKs(ctx, c, payload, initialFlight, ctUploadMax, account)
 			}
 		}()
 	}
@@ -461,14 +467,19 @@ func runDirectionN(parent context.Context, targetAddr string, dir byte, numStrea
 
 // speedHandshake asks the responder on c for a dir ('U' or 'D') stream. It
 // returns the block to send and whether the responder paces its download by
-// this end's acknowledgements (windowed).
-func speedHandshake(c net.Conn, dir byte) (payload []byte, windowed bool, err error) {
+// this end's acknowledgements (windowed). streams > 0 marks a planned test: the
+// responder then shares its flight limit across that many streams.
+func speedHandshake(c net.Conn, dir byte, streams int, deadline time.Time) (payload []byte, windowed bool, err error) {
 	payload = make([]byte, ctSpeedBlock)
 	_, _ = rand.Read(payload)
 	if dir == 'D' {
-		copy(payload, ctSpeedWindowTag)
+		n := copy(payload, ctSpeedWindowTag)
+		if streams > 0 {
+			n += copy(payload[n:], ctTrialMarker)
+			payload[n] = byte(streams)
+		}
 	}
-	_ = c.SetDeadline(time.Now().Add(8 * time.Second))
+	_ = c.SetDeadline(deadline)
 	_, err = c.Write(append([]byte(ctSpeedMagic+string(dir)), payload...))
 	ack := make([]byte, len(ctSpeedAck))
 	if err == nil {
@@ -481,10 +492,25 @@ func speedHandshake(c net.Conn, dir byte) (payload []byte, windowed bool, err er
 	return payload, windowed, err
 }
 
+// trialStreams reads the marker a planned test puts after the window tag.
+func trialStreams(payload []byte) (int, bool) {
+	rest, ok := bytes.CutPrefix(payload[len(ctSpeedWindowTag):], []byte(ctTrialMarker))
+	if !ok || rest[0] < 1 || rest[0] > 32 {
+		return 0, false
+	}
+	return int(rest[0]), true
+}
+
+// flightShare is one stream's part of the bytes a planned transfer may have
+// in flight, in whole blocks.
+func flightShare(streams int) uint64 {
+	return min(uint64(ctTrialFlight/streams/ctSpeedBlock*ctSpeedBlock), ctUploadMax)
+}
+
 // Keep a bounded flight of bytes awaiting the destination's ACK. Starting
 // with a small flight leaves room for feedback on busy tunneled connections.
 // The flight grows with confirmed traffic so it can fill a high-BDP link.
-func sendWithACKs(parent context.Context, c net.Conn, payload []byte, initialFlight uint64, account func(uint64)) {
+func sendWithACKs(parent context.Context, c net.Conn, payload []byte, initialFlight, maxFlight uint64, account func(uint64)) {
 	ctx, cancel := context.WithCancel(parent)
 	progress := make(chan struct{}, 1)
 	var confirmed, offered atomic.Uint64
@@ -495,7 +521,7 @@ func sendWithACKs(parent context.Context, c net.Conn, payload []byte, initialFli
 		block := uint64(len(payload))
 		for ctx.Err() == nil {
 			ack := confirmed.Load()
-			window := initialFlight + min(ack, ctUploadMax-initialFlight)
+			window := initialFlight + min(ack, maxFlight-initialFlight)
 			if sent-ack+block > window {
 				select {
 				case <-ctx.Done():
