@@ -525,3 +525,20 @@ func TestHasTunnel(t *testing.T) {
 		t.Error("a server that does not answer must be an error")
 	}
 }
+
+// listsAll answers every status question with all of its tunnels.
+type listsAll struct{ *portExec }
+
+func (l listsAll) Status(string) ([]control.TunnelStatus, error) { return l.portExec.Status("") }
+
+func TestHasTunnelLooksAtTheName(t *testing.T) {
+	r := newRig(t)
+	ex := newPortExec("iran")
+	ex.seed("web", "443")
+	id := r.join("tehran", "10.0.0.1", listsAll{ex})
+	for name, want := range map[string]bool{"web": true, "other": false} {
+		if got, err := r.hub.HasTunnelForTest(r.ctx, id, name); err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", name, got, err, want)
+		}
+	}
+}

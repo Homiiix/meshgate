@@ -99,43 +99,117 @@ func TestMoveScriptRetryHintKeepsTunnelsOnOwnServer(t *testing.T) {
 	}
 }
 
-// The check token unlocks the hub's settings and the move code names the
-// move: neither may appear on a command line, which every user on the new
-// server can read while the script waits.
-func TestMoveScriptKeepsSecretsOffCommandLines(t *testing.T) {
-	s := testMoveScript()
-	bin := t.TempDir()
-	fake := "#!/bin/bash\nprintf '%s\\n' \"$@\" > \"$ARGV_OUT\"\n" +
-		"while [ $# -gt 0 ]; do if [ \"$1\" = -K ]; then cp \"$2\" \"$RC_OUT\"; fi; shift; done\n"
-	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(fake), 0o755); err != nil {
+// fakeCurl puts a curl on PATH that records its command line and the config it
+// reads from stdin.
+func fakeCurl(t *testing.T) (env []string, argv, config func() string) {
+	t.Helper()
+	dir := t.TempDir()
+	fake := "#!/bin/bash\nprintf '%s\\n' \"$@\" >> \"$FAKE_CURL/argv\"\ncat >> \"$FAKE_CURL/config\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(fake), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	priv := t.TempDir()
+	read := func(name string) func() string {
+		return func() string {
+			b, _ := os.ReadFile(filepath.Join(dir, name))
+			return string(b)
+		}
+	}
+	return []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "FAKE_CURL=" + dir}, read("argv"), read("config")
+}
+
+// The check token unlocks the hub's settings, the session can move its servers
+// and the move code names the move: none may appear on a command line, which
+// every user on the new server can read while the script waits.
+func TestMoveScriptKeepsSecretsOffCommandLines(t *testing.T) {
+	s := testMoveScript()
+	env, argv, config := fakeCurl(t)
 	parts := shellLine(t, s, "HUB=") + shellLine(t, s, "PIN=") + shellLine(t, s, "CODE=") + shellFunc(t, s, "call")
-	env := []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "ARGV_OUT=" + filepath.Join(bin, "argv"), "RC_OUT=" + filepath.Join(bin, "rc")}
-	if out, rc := runShell(t, env, "T="+priv+"\n"+parts+"call /state \"X-Move-Check: 5ec2e7\" -X POST --max-time 1\n"); rc != 0 {
+	if out, rc := runShell(t, env, parts+"call /state \"X-Move-Check: 5ec2e7\" -X POST --max-time 1\n"); rc != 0 {
 		t.Fatal(rc, out)
 	}
-	argv, _ := os.ReadFile(filepath.Join(bin, "argv"))
-	cfg, _ := os.ReadFile(filepath.Join(bin, "rc"))
-	if strings.Contains(string(argv), "5ec2e7") || strings.Contains(string(argv), "c0de") {
-		t.Fatalf("a secret is on curl's command line:\n%s", argv)
+	if strings.Contains(argv(), "5ec2e7") || strings.Contains(argv(), "c0de") {
+		t.Fatalf("a secret is on curl's command line:\n%s", argv())
 	}
-	if !strings.Contains(string(cfg), `url = "https://198.51.100.1:8443/move/c0de/state"`) ||
-		!strings.Contains(string(cfg), `header = "X-Move-Check: 5ec2e7"`) {
-		t.Fatalf("the request must come from the private config file:\n%s", cfg)
+	if !strings.Contains(config(), `url = "https://198.51.100.1:8443/move/c0de/state"`) ||
+		!strings.Contains(config(), `header = "X-Move-Check: 5ec2e7"`) {
+		t.Fatalf("the request must come from the config on stdin:\n%s", config())
 	}
-	// The token reaches move-listen and /check through a file, /state
-	// through the config above, and nothing else.
+	// The token reaches move-listen and /check through a file, /state and
+	// /abort through call, and nothing else.
 	for _, l := range strings.Split(s, "\n") {
 		l = strings.TrimSpace(l)
-		if strings.Contains(l, "$R") && !strings.HasPrefix(l, `R="$(`) && l != `printf '%s' "$R" > "$T/r"` &&
-			!strings.HasPrefix(l, `code="$(call /state "X-Move-Check: $R" `) {
+		if strings.Contains(l, "$R\"") && !strings.HasPrefix(l, `R="$(`) && l != `printf '%s' "$R" > "$T/r"` &&
+			l != `ABORT="X-Move-Check: $R"` && !strings.HasPrefix(l, `code="$(call /state "X-Move-Check: $R" `) {
 			t.Errorf("the check token is used outside a private file: %s", l)
 		}
 	}
 	if !strings.Contains(s, `move-listen ":$PORT" < "$T/r" &`) || !strings.Contains(s, `--data-binary "@$T/r"`) {
 		t.Fatal("move-listen and /check must read the token from the private file")
+	}
+}
+
+// The EXIT trap removes the private directory before it asks the old hub to
+// resume. That request used to put the move code and the session on curl's
+// command line: with both, any user of the new server could make the old hub
+// move its servers to the hub that had just failed here.
+func TestMoveScriptAbortKeepsSecretsOffCommandLines(t *testing.T) {
+	s := testMoveScript()
+	for _, stage := range []string{"frozen", "started"} {
+		env, argv, config := fakeCurl(t)
+		priv := filepath.Join(t.TempDir(), "T")
+		if err := os.Mkdir(priv, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		parts := shellLine(t, s, `T="" B=""`) + shellLine(t, s, "HUB=") + shellLine(t, s, "PIN=") + shellLine(t, s, "CODE=") +
+			shellFunc(t, s, "call") + "stop_here() { :; }\n" + shellFunc(t, s, "finish")
+		out, rc := runShell(t, env, parts+"T="+priv+"\nSTAGE="+stage+"\nSESSION=S3SS10N\nABORT='X-Move-Session: S3SS10N'\ntrap finish EXIT\nexit 7\n")
+		if rc != 7 {
+			t.Fatalf("%s: the script must keep its exit status, got %d: %s", stage, rc, out)
+		}
+		if strings.Contains(argv(), "c0de") || strings.Contains(argv(), "S3SS10N") {
+			t.Fatalf("%s: a secret is on curl's command line:\n%s", stage, argv())
+		}
+		if !strings.Contains(config(), "/move/c0de/abort\"") || !strings.Contains(config(), `header = "X-Move-Session: S3SS10N"`) {
+			t.Fatalf("%s: no abort was sent:\n%s", stage, config())
+		}
+		if _, err := os.Stat(priv); !os.IsNotExist(err) {
+			t.Fatalf("%s: the private directory is still there: %v", stage, err)
+		}
+	}
+}
+
+// The old hub paused, but its answer never arrived, so the script has no
+// session. The check token resumes the hub at once instead of in 20 minutes.
+func TestMoveAbortWithoutASession(t *testing.T) {
+	e := newMoveEnv(t)
+	code := e.start(false)
+	e.check(code)
+	abort := func(tok string) int {
+		st, _, _ := e.call("POST", "/move/"+code+"/abort", "", map[string]string{"X-Move-Check": tok})
+		return st
+	}
+	// Not paused yet: the command stays valid, so it can simply run again.
+	if st := abort(checkTok); st != http.StatusForbidden {
+		t.Fatalf("abort before the pause = %d", st)
+	}
+	e.freeze(code) // the answer with the session is lost
+	if err := e.a.hub.TryWork(); err == nil {
+		t.Fatal("the old hub must be paused now")
+	}
+	if st := abort(strings.Repeat("0", 32)); st != http.StatusForbidden {
+		t.Fatalf("abort with a wrong token = %d", st)
+	}
+	if st := abort(checkTok); st != http.StatusOK {
+		t.Fatalf("abort with the check token = %d", st)
+	}
+	if err := e.a.hub.TryWork(); err != nil {
+		t.Fatal("the old hub must accept changes again:", err)
+	}
+	// The script uses it from the moment it asks for the settings.
+	s := testMoveScript()
+	ask, stage := strings.Index(s, "code=\"$(call /state"), strings.Index(s, "ABORT=\"X-Move-Check: $R\"")
+	if stage < 0 || ask < 0 || stage > ask || !strings.Contains(s[stage:ask], "STAGE=frozen") {
+		t.Fatal("the script must be ready to abort before it asks for the settings")
 	}
 }
 

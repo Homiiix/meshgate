@@ -126,6 +126,13 @@ func (h *Hub) beginEdit() error {
 	return nil
 }
 
+// shuttingDown reports whether Close has begun.
+func (h *Hub) shuttingDown() bool {
+	h.tmu.Lock()
+	defer h.tmu.Unlock()
+	return h.trialShut
+}
+
 // waitTrial waits up to d for running edits and for a trial's cleanup.
 func (h *Hub) waitTrial(d time.Duration) {
 	done := make(chan struct{})

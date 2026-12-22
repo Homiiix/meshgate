@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1111,7 +1112,7 @@ func (h *Hub) hasTunnel(ctx context.Context, node, name string) (bool, error) {
 		return !strings.Contains(err.Error(), "not found on this server"), nil
 	}
 	ts, err := decodeResult[[]control.TunnelStatus](r)
-	return err != nil || len(ts) > 0, nil
+	return err != nil || slices.ContainsFunc(ts, func(t control.TunnelStatus) bool { return t.Name == name }), nil
 }
 
 // StateStopped is a pair the owner stopped; tests do not overwrite it.

@@ -135,6 +135,10 @@ func (h *Hub) editPair(ctx context.Context, id string, s PairSpec) (p Pair, rebu
 	// Held to the end: nothing may change the pair between the failed attempt
 	// and the restore.
 	defer lockFor(&h.pairMu, id)()
+	if h.shuttingDown() { // while this edit waited for its turn
+		p, _ := h.Pair(id)
+		return p, false, errHubClosing
+	}
 	old, err := h.checkEdit(id, &s)
 	if err != nil || sameSpec(old.PairSpec, s) {
 		return old, false, err

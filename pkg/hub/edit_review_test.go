@@ -227,3 +227,30 @@ func TestNothingIsCreatedWhileAServerDoesNotAnswer(t *testing.T) {
 		})
 	}
 }
+
+// An edit that is still waiting for another one when the hub shuts down starts
+// nothing: it could outlast the time the shutdown waits.
+func TestQueuedEditIsRefusedAtShutdown(t *testing.T) {
+	e := newEditRig(t)
+	first, second := e.web.PairSpec, e.web.PairSpec
+	first.Ports, second.Ports = []string{"444"}, []string{"445"}
+	queued, closed := make(chan error, 1), make(chan struct{})
+	e.iranEx.pmu.Lock()
+	e.iranEx.afterNew = func(string) {
+		go func() { _, err := e.hub.EditPair(e.ctx, e.web.ID, second); queued <- err }()
+		time.Sleep(150 * time.Millisecond) // it waits for the first edit now
+		go func() { e.hub.Close(); close(closed) }()
+		time.Sleep(150 * time.Millisecond)
+	}
+	e.iranEx.pmu.Unlock()
+	if p, err := e.hub.EditPair(e.ctx, e.web.ID, first); err != nil || p.State != hub.StateHealthy {
+		t.Fatalf("the running edit must finish: %v %+v", err, p)
+	}
+	if err := <-queued; err == nil || !strings.Contains(err.Error(), "shutting down") {
+		t.Fatalf("queued edit: %v", err)
+	}
+	<-closed
+	if p, _ := e.hub.Pair(e.web.ID); p.State != hub.StateHealthy || !slices.Equal(p.Ports, []string{"444"}) || p.IranTunnel == "" || p.KharejTunnel == "" {
+		t.Fatalf("pair = %+v", p)
+	}
+}
