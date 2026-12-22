@@ -29,8 +29,16 @@ async function check(browser) {
   page.setDefaultTimeout(5000);
   const errors = [], writes = [], requests = [];
   page.on('pageerror', e => errors.push(e.message));
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
-  const state = { nodes, pairs, methods, last_trials: { '0|1': trial } };
+  page.on('console', m => {
+    if (m.type() !== 'error') return;
+    if (m.location().url.endsWith('/api/trial/estimate') && /status of 400/.test(m.text())) return;
+    errors.push(m.text());
+  });
+  const trial_methods = ['gre', 'ipip', 'tcp', 'wireguard'];
+  const state = { nodes, pairs, methods, last_trials: { '0|1': trial }, trial_methods,
+    trial_presets: { all: trial_methods, shortlist: ['gre', 'tcp'], kernel: ['gre', 'ipip', 'wireguard'] } };
+  const estimates = [];
+  let refuse = false, holdEstimate;
   let moveReply = null, moved = null;
   await page.route('**/*', route => {
     const req = route.request(), path = new URL(req.url()).pathname;
@@ -38,6 +46,15 @@ async function check(browser) {
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
     if (path === '/api/state' && moved) return route.fulfill({ status: 410, json: moved });
     if (path === '/api/state') return route.fulfill({ json: state });
+    if (path === '/api/trial/estimate') {
+      const body = req.postDataJSON();
+      estimates.push([req.method(), body]);
+      if (refuse) return route.fulfill({ status: 400, json: { error: 'unknown method "<gone>"; valid methods: gre' } });
+      if (holdEstimate) return holdEstimate(route);
+      const count = (body.methods || state.trial_presets[body.preset]).length;
+      return route.fulfill({ json: { count, seconds: body.mode === 'deep' ? 123 : 21,
+        concurrency: body.concurrency || 1, notes: ['Older server <West>'] } });
+    }
     if (path === '/api/move' && req.method() === 'POST') {
       writes.push([req.method(), path, req.postDataJSON()]);
       return route.fulfill(moveReply);
@@ -228,6 +245,96 @@ async function check(browser) {
 
   await tab('testing');
   assert.equal(await $('#tRows tr').count(), trial.results.length);
+  assert.deepEqual(await page.evaluate(() => ['tr-123ab','tr-abcdef0','tr-123456'].map(name => isTrialPair({name}))), [true,true,false]);
+  const base = { ...route, ports: ['40080'], mode: 'quick', concurrency: 0 };
+  async function start(body, count) {
+    await $('#tEstimate').filter({ hasText: `${count} methods` }).waitFor();
+    assert.deepEqual(estimates.at(-1), ['POST', body]);
+    const sent = page.waitForRequest('**/api/trial');
+    await $('#tStart').click();
+    await (await sent).response();
+    assert.deepEqual(writes.shift(), ['POST', '/api/trial', body]);
+  }
+  await start({ ...base, preset: 'shortlist' }, 2);
+  assert.match(await $('#tEstimate').innerText(), /21 s.*concurrency 1.*Older server <West>/s);
+  await $('#tPreset').selectOption('kernel');
+  await start({ ...base, preset: 'kernel' }, 3);
+  await $('#tScope').selectOption('all');
+  await start({ ...base, preset: 'all' }, 4);
+  await $('#tScope').selectOption('custom');
+  assert.ok(await $('#tStart').isDisabled());
+  assert.equal(await $('#tChoices input').count(), 4);
+  await $('#tSearch').fill('L3-direct');
+  await $('#tSelect').click();
+  await $('#tSearch').fill('wire');
+  await $('#tClear').click();
+  await $('#tSearch').fill('ipip');
+  const ipip = $('#tChoices input[value=ipip]');
+  await ipip.focus();
+  await ipip.press('Space');
+  await page.evaluate(() => load());
+  assert.ok(await ipip.evaluate(el => el.checked && el === document.activeElement));
+  assert.equal(await $('#tCount').innerText(), '2 selected');
+  await $('#tSearch').fill('');
+  await $('#tConcurrency').selectOption('3');
+  await $('#tDeep').check();
+  await start({ ...base, methods: ['gre','ipip'], mode: 'deep', concurrency: 3 }, 2);
+  assert.match(await $('#tEstimate').innerText(), /2 min 3 s.*concurrency 3/);
+  const held = new Promise(resolve => { holdEstimate = resolve; });
+  await $('#tConcurrency').selectOption('2');
+  const late = await Promise.race([held, page.waitForTimeout(3000)]);
+  assert.ok(late);
+  holdEstimate = null;
+  refuse = true;
+  await $('#tConcurrency').selectOption('4');
+  await $('#tEstimate').filter({ hasText: 'unknown method "<gone>"; valid methods: gre' }).waitFor();
+  await late.fulfill({ json: { count: 2, seconds: 21, concurrency: 2, notes: [] } });
+  await page.evaluate(() => load());
+  assert.ok(await $('#tStart').isDisabled());
+  assert.match(await $('#tEstimate').innerText(), /unknown method/);
+  refuse = false;
+  await $('#tConcurrency').selectOption('3');
+  assert.match(await $('#tRows').innerText(), /1\.2 Gbps/);
+  assert.doesNotMatch(await $('#tRows').innerText(), /peak|sustained|undefined/i);
+  const active = [{ method: 'gre', phase: 'speed', up_mbps: 1850.5, down_mbps: 1302.6 },
+    ...['ipip','tcp','wireguard'].map(method => ({ method, phase: 'waiting', up_mbps: 0, down_mbps: 0 }))];
+  state.trial = { ...route, running: true, mode: 'quick', selection: 'custom', concurrency: 4, partial: true,
+    estimate_seconds: 21, total: 4, current: 'gre', results: [], notes: [], active };
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const n of [4,3,2,1]) {
+    state.trial.active = active.slice(0,n);
+    await page.evaluate(() => load());
+    assert.equal(await $('#tActive > div').count(), n);
+    assert.match(await $('#tActive').innerText(), /gre.*speed.*1\.85 Gbps.*1\.3 Gbps/s);
+    if (n > 1) assert.match(await $('#tActive').innerText(), /ipip.*waiting/s);
+    assert.ok(await $('#tStart').isDisabled());
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  }
+  delete state.trial.active;
+  await page.evaluate(() => load());
+  assert.match(await $('#tProg').innerText(), /gre/);
+  state.trial = { ...trial, partial: true, notes: ['Older server <West>'], finished: '2026-01-02T03:04:12Z',
+    best: 'gre', recommend: { primary: 'gre' }, results: [{ method: 'gre', family: 'L3-Direct', ok: true,
+      rtt_ms: 2.1, jitter_ms: 0.3, loss_pct: 0, speed: { measured: true, complete: true, slow: false,
+        up_mbps: 1810, down_mbps: 999, up_peak_mbps: 1960, down_peak_mbps: 1000, up_streams: 8, down_streams: 8,
+        host_limited: true, host_limit_reason: 'Kharej: CPU saturated' } }] };
+  await page.evaluate(() => load());
+  assert.match(await $('#resHead').innerText(), /partial test/);
+  assert.match(await $('#recCard').innerText(), /partial test/);
+  assert.match(await $('#resCard').innerText(), /Older server <West>/);
+  assert.match(await $('#tRows').innerText(), /2\.1 ms.*0\.3 ms.*0%.*Sustained.*1\.81 Gbps.*999 Mbps.*Peak.*1\.96 Gbps.*1 Gbps.*limited by test host.*Kharej: CPU saturated/s);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  if (process.env.HUB_SHOTS) {
+    await $('#tEstimate').filter({ hasText: '2 methods' }).waitFor();
+    await page.evaluate(() => { window.scrollTo(0,0); document.getElementById('toasts').replaceChildren(); });
+    for (const width of [320,1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.screenshot({ fullPage: true, path: `${process.env.HUB_SHOTS}/testing-${width}.png` });
+    }
+  }
+  await page.setViewportSize({ width: 375, height: 812 });
+  delete state.trial;
+  await page.evaluate(() => load());
   await $('#filter').fill('vpn');
   assert.match(await $('#tRows').innerText(), /No matching/);
   await $('#filter').fill('wire');
