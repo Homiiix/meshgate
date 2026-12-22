@@ -9,12 +9,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"meshgate/pkg/catalog"
+	"meshgate/pkg/lazyre"
 )
 
 const (
@@ -249,8 +249,8 @@ func measureL4Probe(name string, count int, timeout time.Duration) (rttMs, jitte
 }
 
 var (
-	pingLossRE = regexp.MustCompile(`([0-9.]+)% packet loss`)
-	pingRttRE  = regexp.MustCompile(`=\s*([0-9.]+)/([0-9.]+)/([0-9.]+)/([0-9.]+)\s*ms`)
+	pingLossRE = lazyre.New(`([0-9.]+)% packet loss`)
+	pingRttRE  = lazyre.New(`=\s*([0-9.]+)/([0-9.]+)/([0-9.]+)/([0-9.]+)\s*ms`)
 )
 
 func pingIP(ip string, v6 bool, count int, wait time.Duration) PingResult {

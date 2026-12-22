@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -28,6 +27,7 @@ import (
 	"meshgate/pkg/atomicfile"
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/tunnel"
 )
 
@@ -433,7 +433,7 @@ func (h *Hub) RemoveNode(id string) error {
 }
 
 // Pair names become tunnel names on the servers, which allow 10 characters.
-var pairName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,9}$`)
+var pairName = lazyre.New(`^[a-z0-9][a-z0-9-]{0,9}$`)
 
 func (h *Hub) validate(s *PairSpec, existingID string) error {
 	s.Name = strings.ToLower(strings.TrimSpace(s.Name))

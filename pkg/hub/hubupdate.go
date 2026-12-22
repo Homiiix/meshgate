@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
 
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/version"
 )
 
@@ -25,7 +25,7 @@ const (
 // hubUpdateLog is where the installer's output goes; a variable for tests.
 var hubUpdateLog = "/var/log/meshgate-hub-update.log"
 
-var repoSlugRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var repoSlugRe = lazyre.New(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // hubUpdateScript downloads the installer of slug and runs it with --hub,
 // writing everything to hubUpdateLog and ending with a line that says how it

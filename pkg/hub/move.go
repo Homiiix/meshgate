@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ import (
 
 	"meshgate/pkg/atomicfile"
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
 // One-line hub move. The owner names the new server's address and runs, on
@@ -114,7 +114,7 @@ func loadMoved(dir string) *Moved {
 	return &m
 }
 
-var moveHost = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
+var moveHost = lazyre.New(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
 
 // NormalizeMoveTarget turns what the owner typed (IP, name, either with a
 // port, or a dashboard URL) into HOST:PORT. The port defaults to 8443.
@@ -463,7 +463,7 @@ func (h *Hub) serveMoveScript(w http.ResponseWriter, m *moveRec, code string) {
 	fmt.Fprint(w, moveScript(h.hubBaseURL(), h.opt.SPKIPin, code, m.to, hex.EncodeToString(sum.Sum(nil)), archs))
 }
 
-var checkToken = regexp.MustCompile(`^[0-9a-f]{32,128}$`)
+var checkToken = lazyre.New(`^[0-9a-f]{32,128}$`)
 
 // checkAnswer is what the throwaway listener serves for a check token. It
 // serves only this hash, so reading it there does not give out the token

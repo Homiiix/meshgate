@@ -12,12 +12,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"syscall"
 	"time"
 
 	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/lazyre"
 )
 
 // PanelConfig contains no certificate contents or private key material.
@@ -44,8 +44,8 @@ func (c PanelConfig) sessionDuration() time.Duration {
 	return 7 * 24 * time.Hour
 }
 
-var panelPathRE = regexp.MustCompile(`^/[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
-var domainLabelRE = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+var panelPathRE = lazyre.New(`^/[A-Za-z0-9][A-Za-z0-9_-]{5,63}$`)
+var domainLabelRE = lazyre.New(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 
 func randomID() (string, error) {
 	var b [16]byte

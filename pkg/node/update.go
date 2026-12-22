@@ -13,12 +13,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
 // maxUpdateBundle bounds the compressed bundle a node will download/extract.
@@ -139,7 +139,7 @@ func waitUpdateResult(ctx context.Context, result, logPath, unit string) error {
 	}
 }
 
-var ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*[A-Za-z]`)
+var ansiRe = lazyre.New(`\x1b\[[0-9;]*[A-Za-z]`)
 
 // installerTail returns the installer's last few output lines, without colors.
 func installerTail(path string) string {

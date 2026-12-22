@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -14,9 +13,10 @@ import (
 	"meshgate/pkg/addon"
 	"meshgate/pkg/atomicfile"
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
-var shaRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+var shaRe = lazyre.New(`^[0-9a-f]{64}$`)
 
 // mirrorLocks holds one mutex per asset hash: N nodes asking for the same
 // asset cost one upstream fetch, and a slow download never blocks others.

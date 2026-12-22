@@ -9,13 +9,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
+
+	"meshgate/pkg/lazyre"
 )
 
 // Topology says which server dials the other.
@@ -137,9 +138,9 @@ func ParseForwards(v string) ([]Forward, error) {
 }
 
 var (
-	nameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
-	hostRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\.)*[A-Za-z0-9-]{1,63}$`)
-	hexRe  = regexp.MustCompile(`^[0-9a-fA-F]{32,128}$`)
+	nameRe = lazyre.New(`^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`)
+	hostRe = lazyre.New(`^[A-Za-z0-9]([A-Za-z0-9-]{0,62}\.)*[A-Za-z0-9-]{1,63}$`)
+	hexRe  = lazyre.New(`^[0-9a-fA-F]{32,128}$`)
 )
 
 // SideFromEnv builds a Side from a tunnel env file's values.

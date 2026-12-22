@@ -1,8 +1,9 @@
 package catalog
 
 import (
-	"regexp"
 	"strings"
+
+	"meshgate/pkg/lazyre"
 )
 
 // Advice is plain-language guidance for picking a method: what it is good at,
@@ -122,7 +123,7 @@ func BackupCompatible(primary, backup string) bool {
 // aptName is a plausible Debian package name that apt treats as "install":
 // it must end in a letter or digit (a trailing '-' means remove, '+' install,
 // both apt operand syntax). Anything else is not echoed into a command.
-var aptName = regexp.MustCompile(`^[a-z0-9][a-z0-9.+-]{0,61}[a-z0-9]$`)
+var aptName = lazyre.New(`^[a-z0-9][a-z0-9.+-]{0,61}[a-z0-9]$`)
 
 // ExplainFailure turns a raw deploy/test error into a plain reason and a next
 // step. Unknown errors are returned as they are.

@@ -6,12 +6,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
 // TrialResult is one method's outcome in a trial run.
@@ -266,7 +266,7 @@ func (h *Hub) removeTrialOrphans(nodes ...string) error {
 // suffixes (xgre-ip's "-x.N") its interfaces still fit Linux's 15 characters.
 // The legacy fixed name "trial" and the older 7-digit names are still
 // recognised and cleaned up, but never created.
-var trialNameRe = regexp.MustCompile(`^tr-([0-9a-f]{5}|[0-9a-f]{7})$`)
+var trialNameRe = lazyre.New(`^tr-([0-9a-f]{5}|[0-9a-f]{7})$`)
 
 func newTrialPairName() string {
 	var b [3]byte

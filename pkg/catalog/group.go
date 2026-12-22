@@ -3,13 +3,14 @@ package catalog
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
+
+	"meshgate/pkg/lazyre"
 )
 
 // groupNameRe and maxGroupNameLen mirror the tunnel name rules, so a group and a
 // tunnel are named the same way in the CLI and the panel.
-var groupNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+var groupNameRe = lazyre.New(`^[a-z0-9][a-z0-9-]*$`)
 
 const maxGroupNameLen = 10
 

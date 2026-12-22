@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"meshgate/pkg/hub"
+	"meshgate/pkg/lazyre"
 )
 
 // cmdMove creates, shows or cancels a one-line move of this hub to a new
@@ -103,7 +103,7 @@ func cmdMove(o *opts, args []string) error {
 	return nil
 }
 
-var moveListenToken = regexp.MustCompile(`^[0-9a-f]{16,128}$`)
+var moveListenToken = lazyre.New(`^[0-9a-f]{16,128}$`)
 
 // moveListenFor bounds the throwaway listener (shorter in tests).
 var moveListenFor = 2 * time.Minute

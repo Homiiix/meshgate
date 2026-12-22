@@ -8,13 +8,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"meshgate/pkg/hostip"
+	"meshgate/pkg/lazyre"
 )
 
 // PanelHostFunc discovers this server's reachable IPv4 when panel.json has no
@@ -199,9 +199,9 @@ func DefaultConfig() Config {
 }
 
 var (
-	tokenRE     = regexp.MustCompile(`^[0-9]{5,15}:[A-Za-z0-9_-]{30,60}$`)
-	chatRE      = regexp.MustCompile(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$`)
-	emojiPackRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{1,63}$`)
+	tokenRE     = lazyre.New(`^[0-9]{5,15}:[A-Za-z0-9_-]{30,60}$`)
+	chatRE      = lazyre.New(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{4,31})$`)
+	emojiPackRE = lazyre.New(`^[A-Za-z][A-Za-z0-9_]{1,63}$`)
 )
 
 // Validate checks the token, chat/admins, Mini App URL, auto-backup interval, language, and report time.

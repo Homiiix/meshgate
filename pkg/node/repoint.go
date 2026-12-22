@@ -12,15 +12,15 @@ import (
 	"net"
 	"net/http"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
-var hubHost = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
+var hubHost = lazyre.New(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
 
 // Repoint changes only the endpoint, not the enrollment or either trust pin.
 // A real hello would disconnect an existing control session during the check.

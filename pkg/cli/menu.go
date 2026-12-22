@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +16,7 @@ import (
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/conntest"
 	"meshgate/pkg/hostip"
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/localproxy"
 	"meshgate/pkg/schedule"
 	"meshgate/pkg/speedtest"
@@ -1568,4 +1568,4 @@ func SplitMethods(s string) []string {
 }
 
 // repoSlugRe is a GitHub owner/name, the only repository form an update runs.
-var repoSlugRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var repoSlugRe = lazyre.New(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
