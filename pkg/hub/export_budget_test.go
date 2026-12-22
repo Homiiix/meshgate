@@ -22,7 +22,7 @@ func SetRollbackBudget(d time.Duration) (restore func()) {
 }
 
 // HasTunnelForTest exposes the check made before a create or import.
-func (h *Hub) HasTunnelForTest(ctx context.Context, node, name string) bool {
+func (h *Hub) HasTunnelForTest(ctx context.Context, node, name string) (bool, error) {
 	return h.hasTunnel(ctx, node, name)
 }
 

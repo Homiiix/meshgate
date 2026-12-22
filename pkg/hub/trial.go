@@ -84,7 +84,19 @@ func (h *Hub) endTrial() {
 	h.endWork()
 }
 
-// waitTrial waits up to d for a running trial to finish its cleanup.
+// beginEdit registers a running edit, so that Close waits until the tunnel is
+// up again, with the new settings or the old ones. Pair with trialWG.Done.
+func (h *Hub) beginEdit() error {
+	h.tmu.Lock()
+	defer h.tmu.Unlock()
+	if h.trialShut {
+		return errHubClosing
+	}
+	h.trialWG.Add(1)
+	return nil
+}
+
+// waitTrial waits up to d for running edits and for a trial's cleanup.
 func (h *Hub) waitTrial(d time.Duration) {
 	done := make(chan struct{})
 	go func() { h.trialWG.Wait(); close(done) }()
@@ -266,8 +278,10 @@ func (h *Hub) firstOffline(ids []string) string {
 	return ""
 }
 
-// removeTrialOrphans removes test tunnels (trial names) that a server still
-// has but no hub pair records. Tunnels of hub pairs are never touched.
+// removeTrialOrphans removes test tunnels that a server still has but no hub
+// pair records. It goes by name alone, so it takes only names the hub
+// generates: a tunnel called "trial", the fixed test name of old versions, may
+// be one the owner made on the server.
 func (h *Hub) removeTrialOrphans(nodes ...string) error {
 	tracked := map[string]bool{}
 	for _, p := range h.Pairs() {
@@ -285,7 +299,7 @@ func (h *Hub) removeTrialOrphans(nodes ...string) error {
 			continue // best effort: a later failure sweeps again
 		}
 		for _, t := range all {
-			if !isTrialPairName(t.Name) || tracked[t.Name] {
+			if !trialNameRe.MatchString(t.Name) || tracked[t.Name] {
 				continue
 			}
 			if errs := h.removeTestNames(node, "", t.Name); len(errs) > 0 {
@@ -302,8 +316,8 @@ func (h *Hub) removeTrialOrphans(nodes ...string) error {
 
 // New trial tunnels get a unique 8-character name: with lane and carrier
 // suffixes (xgre-ip's "-x.N") its interfaces still fit Linux's 15 characters.
-// The legacy fixed name "trial" and the older 7-digit names are still
-// recognised and cleaned up, but never created.
+// The older 7-digit names are still recognised and cleaned up, but never
+// created; so is the legacy fixed name "trial" where a hub pair records it.
 var trialNameRe = lazyre.New(`^tr-([0-9a-f]{5}|[0-9a-f]{7})$`)
 
 func newTrialPairName() string {
@@ -351,8 +365,8 @@ func (h *Hub) removeTrialPair(id string) error {
 		} else {
 			// A timed-out deploy's rollback already removed both sides when
 			// the pair recorded no tunnel names. Forget the pair; a late
-			// orphan would have a fresh unique name and cannot block later
-			// trials, and the legacy fixed name is cleared by clearOldTrials.
+			// orphan would have a fresh unique name, which the next trial's
+			// removeTrialOrphans clears.
 			err = h.ForceRemovePair(context.Background(), id)
 		}
 		if err == nil {

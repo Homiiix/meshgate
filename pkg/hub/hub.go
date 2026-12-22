@@ -793,7 +793,10 @@ func (h *Hub) deployLocked(ctx context.Context, id string, install, window time.
 // have the tunnel: the rollback removes it, or keeps it recorded on the pair
 // so the next redeploy or delete does.
 func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, kharejN NodeRec, tc catalog.TunnelConfig) (created, imported control.TunnelResult, conflict bool, err error) {
-	had := h.hasTunnel(ctx, p.Iran, tc.Name)
+	had, err := h.hasTunnel(ctx, p.Iran, tc.Name)
+	if err != nil {
+		return created, imported, false, fmt.Errorf("%s (iran): %w", iranN.Name, err)
+	}
 	r, err := h.Call(ctx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if err != nil {
 		if outcomeUnknown(r, err) && !had {
@@ -809,7 +812,10 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
 
-	had = h.hasTunnel(ctx, p.Kharej, kharejTunnelName(created.Name))
+	if had, err = h.hasTunnel(ctx, p.Kharej, kharejTunnelName(created.Name)); err != nil {
+		h.rollback(id, p.Iran, created.Name, "", "")
+		return created, imported, false, fmt.Errorf("%s (kharej): %w", kharejN.Name, err)
+	}
 	r, err = h.Call(ctx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
 	if err != nil {
 		kharejName := ""
@@ -835,22 +841,23 @@ func outcomeUnknown(r control.Report, err error) bool {
 	return err != nil && r.OpID == "" && !errors.Is(err, ErrOffline)
 }
 
-// hasTunnel reports whether a server may have a tunnel of this name already.
-// Such a tunnel is not the hub's to remove when the answer to a create is lost,
-// so a server that does not answer counts as having one. Test names are the
-// hub's own.
-func (h *Hub) hasTunnel(ctx context.Context, node, name string) bool {
-	if isTrialPairName(name) {
-		return false
+// hasTunnel reports whether a server already has a tunnel of this name. Such a
+// tunnel is not the hub's to remove when the answer to a create is lost. A
+// server that does not answer is an error: creating a tunnel then could leave
+// one that nobody can attribute. Generated test names are always the hub's own.
+func (h *Hub) hasTunnel(ctx context.Context, node, name string) (bool, error) {
+	if trialNameRe.MatchString(name) {
+		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
 	r, err := h.Call(ctx, node, "", control.ActStatus, control.NamePayload{Name: name})
 	if err != nil {
-		return r.OpID == "" // answered with an error: no such tunnel
+		if r.OpID == "" {
+			return false, err
+		}
+		return !strings.Contains(err.Error(), "not found on this server"), nil
 	}
 	ts, err := decodeResult[[]control.TunnelStatus](r)
-	return err == nil && len(ts) > 0
+	return err != nil || len(ts) > 0, nil
 }
 
 // StateStopped is a pair the owner stopped; tests do not overwrite it.
@@ -1095,8 +1102,9 @@ func (h *Hub) StopPair(ctx context.Context, id string) (Pair, error) {
 // for their handlers to finish saving state. Call it on shutdown: hijacked
 // WebSockets are not closed by http.Server.Shutdown.
 func (h *Hub) Close() {
-	// Close the trial gate first, then cancel every trial (dashboard, CLI,
-	// admin socket) and give it time to remove its test tunnel while the node
+	// Close the gate for trials and edits first, then cancel every trial
+	// (dashboard, CLI, admin socket). Give it time to remove its test tunnel,
+	// and a running edit time to end with a working tunnel, while the node
 	// connections are still open.
 	h.tmu.Lock()
 	h.trialShut = true

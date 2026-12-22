@@ -113,6 +113,11 @@ const restoreLimit = 5 * time.Minute
 // fails, a tunnel that worked before is set up again with its old settings and
 // the error says why the edit was not applied.
 func (h *Hub) EditPair(ctx context.Context, id string, s PairSpec) (Pair, error) {
+	if err := h.beginEdit(); err != nil {
+		p, _ := h.Pair(id)
+		return p, err
+	}
+	defer h.trialWG.Done()
 	p, rebuilt, err := h.editPair(ctx, id, s)
 	if rebuilt && p.IranTunnel != "" {
 		// A fresh Iran tunnel has its own ports again.
@@ -181,7 +186,6 @@ func worthRestoring(old, now Pair, err error) bool {
 func (h *Hub) restorePair(ctx context.Context, old Pair, cause error) (Pair, error) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreLimit)
 	defer cancel()
-	defer context.AfterFunc(h.trialStop, cancel)() // the hub is shutting down
 	giveUp := func(why error) (Pair, error) {
 		return h.fail(old.ID, fmt.Errorf(editNotApplied+"%w; the previous tunnel could not be restored: %v; press Redeploy to try again", cause, why))
 	}

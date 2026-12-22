@@ -3,6 +3,7 @@ package hub_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -496,22 +497,33 @@ func TestLostAnswerNeverRemovesATunnelTheHubDidNotCreate(t *testing.T) {
 	}
 }
 
-// Only a clear "no such tunnel" lets the hub remove a tunnel by name later.
-func TestHasTunnelCountsAnUnansweredQuestionAsYes(t *testing.T) {
+// noSuchTunnel answers like a real server, which reports an unknown name as an
+// error instead of an empty list.
+type noSuchTunnel struct{ *portExec }
+
+func (n noSuchTunnel) Status(name string) ([]control.TunnelStatus, error) {
+	ts, err := n.portExec.Status(name)
+	if err == nil && name != "" && len(ts) == 0 {
+		return nil, fmt.Errorf("tunnel %q not found on this server", name)
+	}
+	return ts, err
+}
+
+func TestHasTunnel(t *testing.T) {
 	r := newRig(t)
 	ex := newPortExec("iran")
 	ex.seed("web", "443")
-	id, stop := r.joinStoppable("tehran", "10.0.0.1", ex)
+	id, stop := r.joinStoppable("tehran", "10.0.0.1", noSuchTunnel{ex})
 	for name, want := range map[string]bool{"web": true, "other": false} {
-		if got := r.hub.HasTunnelForTest(r.ctx, id, name); got != want {
-			t.Errorf("%s: %v, want %v", name, got, want)
+		if got, err := r.hub.HasTunnelForTest(r.ctx, id, name); err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", name, got, err, want)
 		}
 	}
 	stop()
-	if !r.hub.HasTunnelForTest(r.ctx, id, "other") {
-		t.Error("a server that does not answer may have the tunnel")
+	if _, err := r.hub.HasTunnelForTest(r.ctx, id, "other"); err == nil {
+		t.Error("a server that does not answer must be an error")
 	}
-	if r.hub.HasTunnelForTest(r.ctx, id, "tr-0a6f0") {
-		t.Error("test tunnel names are always the hub's own")
+	if got, err := r.hub.HasTunnelForTest(r.ctx, id, "tr-0a6f0"); got || err != nil {
+		t.Error("generated test names are always the hub's own")
 	}
 }

@@ -53,13 +53,14 @@ func (s *strictExec) Remove(name string) error {
 }
 
 // A test tunnel left behind (for example by an interrupted trial or a restart)
-// used to make every later trial fail with "a tunnel named trial already
-// exists". A trial must clear that leftover and finish every method.
+// used to make every later trial fail. A trial must clear that leftover and finish every method.
 func TestTrialClearsLeftoverTestTunnelAndRunsEveryMethod(t *testing.T) {
 	r := newRig(t)
 	iranEx := newStrict("iran")
-	iranEx.exists["trial"] = true
-	iranEx.running["trial"] = true
+	for _, name := range []string{"tr-0a6f0", "tr-0a6f05d"} { // today's and an older version's names
+		iranEx.exists[name] = true
+		iranEx.running[name] = true
+	}
 	kharejEx := newStrict("kharej")
 	r.join("tehran", "10.0.0.1", iranEx)
 	r.join("frankfurt", "10.0.0.2", kharejEx)
