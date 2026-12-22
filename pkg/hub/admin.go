@@ -3,7 +3,6 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"time"
 )
@@ -47,34 +46,31 @@ func (h *Hub) AdminHandler() http.Handler {
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		// Take the single-trial slot before answering, so a busy hub says 409.
-		if err := h.beginTrial(); err != nil {
-			code := http.StatusConflict
-			if errors.Is(err, errHubClosing) {
-				code = http.StatusServiceUnavailable
-			}
-			writeErr(w, code, err)
+		// Check the request and take the single-trial slot before answering.
+		j, err := h.openTrial(r.Context(), req)
+		if err != nil {
+			writeErr(w, trialStatusCode(err), err)
 			return
 		}
 		defer h.endTrial()
 		w.Header().Set("Content-Type", "application/x-ndjson")
 		enc := json.NewEncoder(w)
 		fl, _ := w.(http.Flusher)
-		j := &trialJob{req: req, started: time.Now()}
-		err := h.runTrial(r.Context(), req, func(t TrialResult) {
-			j.results = append(j.results, t)
+		err = h.runTrial(r.Context(), j, func(t TrialResult) {
 			_ = enc.Encode(t)
 			if fl != nil {
 				fl.Flush()
 			}
 		})
 		// Keep the result for the dashboard's Testing page, like a dashboard run.
-		if iran, e1 := h.resolveNode(req.Iran); e1 == nil {
-			if kharej, e2 := h.resolveNode(req.Kharej); e2 == nil {
-				j.req.Iran, j.req.Kharej, j.finished = iran, kharej, time.Now()
-				h.saveLastTrial(viewOf(j))
-			}
+		h.tmu.Lock()
+		j.finished = time.Now()
+		if err != nil {
+			j.err = err.Error()
 		}
+		v := viewOf(j)
+		h.tmu.Unlock()
+		h.saveLastTrial(v)
 		if err != nil {
 			_ = enc.Encode(map[string]string{"error": err.Error()})
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"testing"
 	"time"
 )
 
@@ -36,6 +37,17 @@ func SetTrialReconnectWait(d time.Duration) (restore func()) {
 	trialReconnectWait = d
 	return func() { trialReconnectWait = old }
 }
+
+// SetTrialTimers shortens the live polling and leftover removal intervals.
+// Call it before creating the hub, so they are restored after it closed.
+func SetTrialTimers(t *testing.T, live, sweep, retry time.Duration) {
+	a, b, c := speedLiveEvery, trialSweepDelay, trialRetryEvery
+	speedLiveEvery, trialSweepDelay, trialRetryEvery = live, sweep, retry
+	t.Cleanup(func() { speedLiveEvery, trialSweepDelay, trialRetryEvery = a, b, c })
+}
+
+// Conflicts exposes the conflict table.
+func Conflicts(a, b string) bool { return conflicts(a, b) }
 
 // DropNodeForTest closes the hub's connection to a node, as a network drop
 // would; the node reconnects on its own.

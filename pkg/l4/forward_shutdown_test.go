@@ -150,6 +150,47 @@ func TestStoppedPoolClosesReturningPingBatch(t *testing.T) {
 	}
 }
 
+// Closing a pooled udp connection must also end a reader that is already
+// waiting on it: the engine cannot stop before its pool workers return.
+func TestKCPCloseWakesBlockedReader(t *testing.T) {
+	sink, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sink.Close()
+	carrier, err := dialKCP(&Config{Transport: "udp", Token: testToken}, sink.LocalAddr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer abortCarrier(carrier)
+	framed := carrier.(*managedKCPConn).Conn.(*kcpConn)
+	read := make(chan error, 1)
+	go func() {
+		_, err := carrier.Read(make([]byte, 1))
+		read <- err
+	}()
+	for deadline := time.Now().Add(3 * time.Second); framed.rmu.TryLock(); time.Sleep(time.Millisecond) {
+		framed.rmu.Unlock()
+		if time.Now().After(deadline) {
+			t.Fatal("reader did not enter the framed connection")
+		}
+	}
+	time.Sleep(20 * time.Millisecond)
+	start := time.Now()
+	carrier.Close()
+	select {
+	case err := <-read:
+		if err == nil {
+			t.Fatal("read succeeded on a closed connection")
+		}
+		if took := time.Since(start); took < 200*time.Millisecond {
+			t.Fatalf("reader ended after %v: the engine could exit before the peer has the FIN", took)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("reader still blocked 3 s after Close")
+	}
+}
+
 func TestKCPAbortReleasesBlockedWriter(t *testing.T) {
 	sink, err := net.ListenPacket("udp4", "127.0.0.1:0")
 	if err != nil {

@@ -10,9 +10,9 @@ import (
 
 func TestLastTrialIsSavedPerPairAndExplained(t *testing.T) {
 	r := newRig(t)
-	r.join("tehran", "10.0.0.1", newExec("iran"))
+	r.join("tehran", "10.0.0.1", &failMethodExec{fakeExec: newExec("iran"), method: "frp"})
 	r.join("frankfurt", "10.0.0.2", newExec("kharej"))
-	if err := r.hub.StartTrial(hub.TrialRequest{Iran: "tehran", Kharej: "frankfurt", Methods: []string{"xray", "bogus"}, Ports: []string{"443"}}); err != nil {
+	if err := r.hub.StartTrial(hub.TrialRequest{Iran: "tehran", Kharej: "frankfurt", Methods: []string{"xray", "frp"}, Ports: []string{"443"}}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(30 * time.Second)

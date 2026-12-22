@@ -85,6 +85,7 @@ func (h *Hub) EditPair(ctx context.Context, id string, s PairSpec) (Pair, error)
 		q.IranTunnel, q.KharejTunnel = "", ""
 		q.IranTest, q.KharejTest = nil, nil
 		q.State, q.LastError = StatePending, ""
+		q.Trial = false
 	})
 	unlock()
 	if err != nil {

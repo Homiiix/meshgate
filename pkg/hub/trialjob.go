@@ -36,14 +36,27 @@ func allTrialMethods() []string {
 	return out
 }
 
+// trialJob is a trial and what it found so far. h.tmu guards everything but
+// plan; slices and pointers in it are replaced, never changed in place.
 type trialJob struct {
-	req      TrialRequest
+	plan     *trialPlan
 	results  []TrialResult
+	notes    []string
+	active   [maxTrialWorkers]*TrialActive // by worker
 	running  bool
 	started  time.Time
 	finished time.Time
 	err      string
 	cancel   context.CancelFunc
+}
+
+// TrialActive is a method being worked on. The rates are live during its
+// speed test and 0 otherwise.
+type TrialActive struct {
+	Method   string  `json:"method"`
+	Phase    string  `json:"phase"` // setup, probe, waiting, speed or cleanup
+	UpMbps   float64 `json:"up_mbps"`
+	DownMbps float64 `json:"down_mbps"`
 }
 
 // ResultView is one trial result plus what the dashboard explains about it.
@@ -71,56 +84,44 @@ type TrialView struct {
 	Iran      string          `json:"iran"`
 	Kharej    string          `json:"kharej"`
 	Total     int             `json:"total"`
-	Current   string          `json:"current,omitempty"`
+	Current   string          `json:"current,omitempty"` // the first of Active
 	Results   []ResultView    `json:"results"`
 	Best      string          `json:"best,omitempty"`
 	Recommend *Recommendation `json:"recommend,omitempty"`
 	Error     string          `json:"error,omitempty"`
 	Started   time.Time       `json:"started"`
 	Finished  time.Time       `json:"finished,omitempty"`
+
+	// Trials saved by older versions lack these.
+	Selection       string        `json:"selection"` // preset name or "custom"
+	Mode            string        `json:"mode"`
+	Concurrency     int           `json:"concurrency"`
+	Partial         bool          `json:"partial"` // only selected methods were compared
+	EstimateSeconds int           `json:"estimate_seconds"`
+	Notes           []string      `json:"notes"`
+	Active          []TrialActive `json:"active"` // by worker
 }
 
 var errTrialRunning = errors.New("a trial is already running; stop it first")
 
 // StartTrial runs a trial in the background (one at a time per hub); the
-// dashboard follows it through TrialStatus. Scope "all" tries every method a
-// plain IPv4 pair can use; the default is the shortlist.
+// dashboard follows it through TrialStatus.
 func (h *Hub) StartTrial(req TrialRequest) error {
-	if len(req.Methods) == 0 {
-		req.Methods = DefaultTrialMethods
-		if req.Scope == "all" {
-			req.Methods = allTrialMethods()
-		}
-	}
-	iran, err := h.resolveNode(req.Iran)
-	if err != nil {
-		return err
-	}
-	kharej, err := h.resolveNode(req.Kharej)
-	if err != nil {
-		return err
-	}
-	if iran == kharej {
-		return errors.New("pick two different servers")
-	}
-	req.Iran, req.Kharej = iran, kharej
-	if err := h.beginTrial(); err != nil { // shared with the CLI and admin socket
-		return err
-	}
 	// Each phase is bounded (install, probe window, removal), so no overall deadline.
 	ctx, cancel := context.WithCancel(context.Background())
-	j := &trialJob{req: req, running: true, started: time.Now(), cancel: cancel}
+	j, err := h.openTrial(ctx, req) // one slot, shared with the CLI and admin socket
+	if err != nil {
+		cancel()
+		return err
+	}
+	j.running, j.cancel = true, cancel
 	h.tmu.Lock()
 	h.job = j
 	h.tmu.Unlock()
 	go func() {
 		defer h.endTrial() // released only after the result is saved
 		defer cancel()
-		err := h.runTrial(ctx, req, func(r TrialResult) {
-			h.tmu.Lock()
-			j.results = append(j.results, r)
-			h.tmu.Unlock()
-		})
+		err := h.runTrial(ctx, j, func(TrialResult) {}) // followed through j
 		h.tmu.Lock()
 		j.finished = time.Now()
 		if err != nil {
@@ -190,8 +191,11 @@ func (h *Hub) saveLastTrial(v *TrialView) {
 
 // viewOf builds the dashboard view; the caller holds h.tmu.
 func viewOf(j *trialJob) *TrialView {
-	v := &TrialView{Running: j.running, Iran: j.req.Iran, Kharej: j.req.Kharej, Total: len(j.req.Methods),
-		Error: j.err, Started: j.started, Finished: j.finished}
+	p := j.plan
+	v := &TrialView{Running: j.running, Iran: p.req.Iran, Kharej: p.req.Kharej, Total: len(p.req.Methods),
+		Error: j.err, Started: j.started, Finished: j.finished,
+		Selection: p.selection, Mode: p.req.Mode, Concurrency: p.concurrency, Partial: p.partial(), EstimateSeconds: p.seconds,
+		Notes: j.notes, Active: []TrialActive{}, Results: []ResultView{}}
 	for _, r := range j.results {
 		rv := ResultView{TrialResult: r, Advice: catalog.AdviceFor(r.Method)}
 		if m, ok := catalog.LookupMethod(r.Method); ok {
@@ -202,13 +206,21 @@ func viewOf(j *trialJob) *TrialView {
 		}
 		v.Results = append(v.Results, rv)
 	}
-	if j.running && len(j.results) < len(j.req.Methods) {
-		v.Current = j.req.Methods[len(j.results)]
+	for _, a := range j.active {
+		if a != nil {
+			v.Active = append(v.Active, *a)
+		}
+	}
+	if len(v.Active) > 0 {
+		v.Current = v.Active[0].Method
 	}
 	ranked := RankTrial(j.results)
 	if len(ranked) > 0 {
 		v.Best = ranked[0].Method
 		v.Recommend = recommend(ranked)
+		if v.Partial {
+			v.Recommend.Why = append(v.Recommend.Why, "partial test: only selected methods were compared")
+		}
 	}
 	return v
 }
@@ -251,6 +263,14 @@ func RankTrial(rs []TrialResult) []TrialResult {
 	return ok
 }
 
+// showRate formats a rate for people.
+func showRate(mbps float64) string {
+	if mbps >= 1000 {
+		return fmt.Sprintf("%.2f Gbps", mbps/1000)
+	}
+	return fmt.Sprintf("%.0f Mbps", mbps)
+}
+
 // recommend picks the best method and a backup from a different family (so
 // one filter rarely takes out both), preferring an encrypted backup when the
 // primary is not encrypted.
@@ -261,12 +281,18 @@ func recommend(ranked []TrialResult) *Recommendation {
 	rec := &Recommendation{Primary: p.Method}
 	switch s := p.Speed; {
 	case s != nil && s.Measured && !s.Slow:
-		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first: at least %d Mbps both ways (↑ %.0f / ↓ %.0f Mbps), then lowest loss and latency (%.0f%% loss, %.1f ms).", p.Method, SlowMbps, s.UpMbps, s.DownMbps, p.Loss, p.RTTms))
+		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first: at least %d Mbps both ways (↑ %s / ↓ %s), then lowest loss and latency (%.0f%% loss, %.1f ms).", p.Method, SlowMbps, showRate(s.UpMbps), showRate(s.DownMbps), p.Loss, p.RTTms))
 	case s != nil && s.Slow:
-		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first, but every working method is below %d Mbps on this path (%s: ↑ %.0f / ↓ %.0f Mbps). Expect slow transfers.", p.Method, SlowMbps, p.Method, s.UpMbps, s.DownMbps))
+		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first, but every working method is below %d Mbps on this path (%s: ↑ %s / ↓ %s). Expect slow transfers.", p.Method, SlowMbps, p.Method, showRate(s.UpMbps), showRate(s.DownMbps)))
 	default:
 		rec.Why = append(rec.Why, fmt.Sprintf("%s ranked first: lowest loss, then lowest latency (%.0f%% loss, %.1f ms).", p.Method, p.Loss, p.RTTms))
 	}
+	limited := func(r TrialResult) {
+		if s := r.Speed; s != nil && s.HostLimited {
+			rec.Why = append(rec.Why, fmt.Sprintf("%s may be faster than measured: limited by test host: %s", r.Method, s.HostLimitReason))
+		}
+	}
+	limited(p)
 	var pick *TrialResult
 	for i := range ranked[1:] {
 		r := &ranked[i+1]
@@ -289,6 +315,7 @@ func recommend(ranked []TrialResult) *Recommendation {
 		rec.Why = append(rec.Why, "No working method from a different family, so there is no independent backup on this path.")
 		return rec
 	}
+	limited(*pick)
 	rec.Backup = pick.Method
 	rec.BackupBuiltIn = catalog.BackupCompatible(p.Method, pick.Method)
 	bm, _ := catalog.LookupMethod(pick.Method)

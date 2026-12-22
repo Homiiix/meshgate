@@ -121,6 +121,9 @@ type Pair struct {
 	TestedAt     time.Time           `json:"tested_at,omitempty"`
 	Speed        *SpeedCheck         `json:"speed,omitempty"` // last throughput check (Test button)
 	Updated      time.Time           `json:"updated"`
+	// Trial: created by a test, so the hub removes it on its own. The recorded
+	// tunnel names are the sides that still have to be removed.
+	Trial bool `json:"trial,omitempty"`
 }
 
 type joinRec struct {
@@ -168,7 +171,13 @@ type Hub struct {
 	cmu            sync.Mutex
 	conns          map[string]*conn
 	pairMu         sync.Map // pair id -> *sync.Mutex (one deploy/remove at a time per pair)
-	nodeMu         sync.Map // node id -> *sync.Mutex (one deploy at a time per node: index allocation)
+	nodeMu         sync.Map // node id -> turn (one install at a time per node: index allocation)
+	opTurn         sync.Map // node id -> turn (one changing operation at a time per node, see Call)
+	gate           *trialGate
+	reserved       subnetReservations
+	hostMu         sync.Mutex // guards hosts
+	hosts          map[string]hostInfo
+	askHost        func(ctx context.Context, id string) (control.HostMetrics, error) // fetchHost; tests replace it
 	upgrade        websocket.Upgrader
 	handlers       sync.WaitGroup // live node connection handlers
 	closing        bool           // set by Close (guarded by cmu)
@@ -207,7 +216,8 @@ func New(opt Options) (*Hub, error) {
 		ReadBufferSize: 4096, WriteBufferSize: 4096,
 		// Nodes are not browsers: refuse any request carrying an Origin.
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == "" },
-	}}
+	}, gate: newTrialGate(), hosts: map[string]hostInfo{}}
+	h.askHost = h.fetchHost
 	b, err := os.ReadFile(h.statePath())
 	switch {
 	case err == nil:
@@ -248,11 +258,17 @@ func New(opt Options) (*Hub, error) {
 	}
 	// A "trial" pair is a test tunnel whose trial died with the hub. Rename it
 	// so new trials can run, and keep it visible: it may still run on the
-	// servers until the owner deletes it.
+	// servers. reconcileTrials removes it once they connect.
 	for _, p := range h.st.Pairs {
 		if isTrialPairName(p.Name) {
-			p.Name = h.freeNameLocked("trial-old")
-			p.State, p.LastError = StateDegraded, "left over from an interrupted test; delete it"
+			// A create or import may have been under way.
+			if p.IranTunnel == "" {
+				p.IranTunnel = p.Name
+			}
+			if p.KharejTunnel == "" {
+				p.KharejTunnel = kharejTunnelName(p.Name)
+			}
+			h.retireLocked(p, "left over from an interrupted test; delete it")
 		}
 	}
 	h.moved = loadMoved(opt.Dir)
@@ -494,13 +510,15 @@ func (h *Hub) PutPair(s PairSpec) (Pair, error) {
 	return h.putPair(s)
 }
 
-func (h *Hub) putPair(s PairSpec) (Pair, error) {
+func (h *Hub) putPair(s PairSpec) (Pair, error) { return h.addPair(s, false) }
+
+func (h *Hub) addPair(s PairSpec, trial bool) (Pair, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if err := h.validate(&s, ""); err != nil {
 		return Pair{}, err
 	}
-	p := &Pair{PairSpec: s, ID: control.NewID()[:12], Revision: 1, State: StatePending, Updated: time.Now()}
+	p := &Pair{PairSpec: s, ID: control.NewID()[:12], Revision: 1, State: StatePending, Updated: time.Now(), Trial: trial}
 	h.st.Pairs[p.ID] = p
 	return *p, h.saveLocked()
 }
@@ -545,25 +563,81 @@ func lockFor(m *sync.Map, key string) func() {
 	return mu.Unlock
 }
 
+// takeTurn waits for the turn of key, or until ctx ends. Turns are given in
+// the order they were asked for.
+func takeTurn(ctx context.Context, m *sync.Map, key string) (release func(), err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	v, _ := m.LoadOrStore(key, make(chan struct{}, 1))
+	turn := v.(chan struct{})
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// takesTurn reports whether a node carries action out one at a time, in the
+// order received. The others answer next to a running change.
+func takesTurn(action string) bool {
+	switch action {
+	case control.ActTest, control.ActSpeed, control.ActSpeedLive, control.ActStatus, control.ActMetrics,
+		control.ActReach, control.ActRepoint:
+		return false
+	}
+	return true
+}
+
+func (h *Hub) connOf(nodeID string) (*conn, error) {
+	if c := h.liveConn(nodeID); c != nil {
+		return c, nil
+	}
+	name := nodeID
+	if n, ok := h.node(nodeID); ok {
+		name = n.Name
+	}
+	return nil, fmt.Errorf("%s: %w", name, ErrOffline)
+}
+
 // Call sends one signed operation to a node and waits for its report.
 func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload any) (control.Report, error) {
-	h.cmu.Lock()
-	c := h.conns[nodeID]
-	h.cmu.Unlock()
-	if c == nil {
-		name := nodeID
-		if n, ok := h.node(nodeID); ok {
-			name = n.Name
-		}
-		return control.Report{}, fmt.Errorf("%s: %w", name, ErrOffline)
+	limit := h.opt.OpTimeout
+	if action == control.ActUpdate && limit < updateCallLimit {
+		limit = updateCallLimit // download, check and installer run before the node answers
+	}
+	if action == control.ActSpeed && limit < speedCallLimit {
+		limit = speedCallLimit // an upload and a download, each up to speedTestSeconds
+	}
+	return h.callWithin(ctx, limit, nodeID, pairID, action, payload)
+}
+
+// callWithin is Call with its own limit for the operation itself. Waiting for
+// the node's earlier changes is bounded by ctx only: the operation is signed
+// and its time starts when it is its turn.
+func (h *Hub) callWithin(ctx context.Context, limit time.Duration, nodeID, pairID, action string, payload any) (control.Report, error) {
+	c, err := h.connOf(nodeID)
+	if err != nil {
+		return control.Report{}, err
 	}
 	// Never send an operation the caller can no longer wait for: the node
 	// would carry it out (a create, say) while the hub reports a timeout.
 	if err := ctx.Err(); err != nil {
 		return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, err)
 	}
+	release := func() {}
+	if takesTurn(action) {
+		if release, err = takeTurn(ctx, &h.opTurn, nodeID); err != nil {
+			return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, err)
+		}
+		if c, err = h.connOf(nodeID); err != nil { // it may have reconnected meanwhile
+			release()
+			return control.Report{}, err
+		}
+	}
 	env := control.Envelope{V: control.Version, Node: nodeID, OpID: control.NewID(), PairID: pairID, Action: action,
-		Expires: time.Now().Add(min(h.opt.OpTimeout, control.MaxTTL)).UnixMilli()}
+		Expires: time.Now().Add(min(max(h.opt.OpTimeout, limit), control.MaxTTL)).UnixMilli()}
 	if payload != nil {
 		env.Payload = control.MustJSON(payload)
 	}
@@ -572,20 +646,28 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 	c.pmu.Lock()
 	c.pending[env.OpID] = ch
 	c.pmu.Unlock()
-	defer func() { c.pmu.Lock(); delete(c.pending, env.OpID); c.pmu.Unlock() }()
+	over := func() { c.pmu.Lock(); delete(c.pending, env.OpID); c.pmu.Unlock(); release() }
+	abandoned := false
+	defer func() {
+		if !abandoned {
+			over()
+			return
+		}
+		// The node may still be at it: its turn ends with its answer.
+		go func() {
+			defer over()
+			select {
+			case <-ch:
+			case <-c.done:
+			}
+		}()
+	}()
 	c.wmu.Lock()
 	_ = c.ws.SetWriteDeadline(time.Now().Add(15 * time.Second))
-	err := c.ws.WriteJSON(control.Frame{Type: control.FrameOp, Op: &env})
+	err = c.ws.WriteJSON(control.Frame{Type: control.FrameOp, Op: &env})
 	c.wmu.Unlock()
 	if err != nil {
 		return control.Report{}, fmt.Errorf("send to node: %w", err)
-	}
-	limit := h.opt.OpTimeout
-	if action == control.ActUpdate && limit < updateCallLimit {
-		limit = updateCallLimit // download, check and installer run before the node answers
-	}
-	if action == control.ActSpeed && limit < speedCallLimit {
-		limit = speedCallLimit // an upload and a download, each up to speedTestSeconds
 	}
 	tctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -598,6 +680,7 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 	case <-c.done:
 		return control.Report{}, fmt.Errorf("%s: %w", action, errConnLost)
 	case <-tctx.Done():
+		abandoned = takesTurn(action)
 		return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, tctx.Err())
 	}
 }
@@ -627,15 +710,18 @@ const defaultTestWindow = 45 * time.Second
 // deployWithin is Deploy with its own probe window: ctx bounds the whole
 // install (downloads included), window only the wait for the tunnel to answer.
 func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
-	// install bounds teardown, create and import only; the probe gets its own
-	// window afterwards, so a slow install cannot eat the probe's time.
-	ictx := ctx
-	if install > 0 {
-		var cancel context.CancelFunc
-		ictx, cancel = context.WithTimeout(ctx, install)
-		defer cancel()
-	}
 	defer lockFor(&h.pairMu, id)()
+	if p, err := h.installPair(ctx, id, install); err != nil {
+		return p, err
+	}
+	return h.testWithin(ctx, id, window)
+}
+
+// installPair creates and starts a pair's tunnels on both servers. The caller
+// holds the pair lock. The two servers are locked only in here: others may
+// deploy between them while this pair is probed. install bounds teardown,
+// create and import, not the wait for the servers.
+func (h *Hub) installPair(ctx context.Context, id string, install time.Duration) (Pair, error) {
 	p, ok := h.Pair(id)
 	if !ok {
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
@@ -654,10 +740,38 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 	if second < first {
 		first, second = second, first
 	}
-	defer lockFor(&h.nodeMu, first)()
-	defer lockFor(&h.nodeMu, second)()
+	var turns []func()
+	unlockNodes := func() {
+		for _, release := range turns {
+			release()
+		}
+		turns = nil
+	}
+	defer unlockNodes()
+	for _, node := range []string{first, second} {
+		release, err := takeTurn(ctx, &h.nodeMu, node)
+		if err != nil {
+			return h.fail(id, fmt.Errorf("waiting for another deployment: %w", err))
+		}
+		turns = append(turns, release)
+	}
+	trial := isTrialPairName(p.Name)
+	ictx := ctx
+	if trial && install > 0 {
+		// Test tunnels are set up several at a time (see below), so each create
+		// and import has the budget to itself; this only ends a stuck wait.
+		install *= maxTrialWorkers
+	}
+	if install > 0 {
+		var cancel context.CancelFunc
+		ictx, cancel = context.WithTimeout(ctx, install)
+		defer cancel()
+	}
 
-	if _, err := h.updatePair(id, func(q *Pair) { q.State, q.LastError, q.Revision = StateDeploying, "", q.Revision+1 }); err != nil {
+	if _, err := h.updatePair(id, func(q *Pair) {
+		q.State, q.LastError, q.Revision = StateDeploying, "", q.Revision+1
+		q.Trial = q.Trial && isTrialPairName(q.Name) // a leftover deployed on purpose is the owner's now
+	}); err != nil {
 		return Pair{}, err
 	}
 	// Redeploy: tear down the previous incarnation first. This is also the
@@ -671,22 +785,37 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel = "", "" })
 	}
 
-	iranUsed, okIran, err := h.nodeSubnets(ictx, p.Iran)
-	if err != nil {
-		return h.fail(id, fmt.Errorf("read used subnets from %s: %w", iranN.Name, err))
+	// Read before asking: a test tunnel that a server completes meanwhile is
+	// in this list, if not yet in the server's answer.
+	iranHeld, kharejHeld := h.reserved.of(p.Iran), h.reserved.of(p.Kharej)
+	var iranUsed, kharejUsed map[int]bool
+	var okIran, okKharej bool
+	var iranErr, kharejErr error
+	var asked sync.WaitGroup
+	asked.Go(func() { iranUsed, okIran, iranErr = h.nodeSubnets(ictx, p.Iran) })
+	asked.Go(func() { kharejUsed, okKharej, kharejErr = h.nodeSubnets(ictx, p.Kharej) })
+	asked.Wait()
+	if iranErr != nil {
+		return h.fail(id, fmt.Errorf("read used subnets from %s: %w", iranN.Name, iranErr))
 	}
-	kharejUsed, okKharej, err := h.nodeSubnets(ictx, p.Kharej)
-	if err != nil {
-		return h.fail(id, fmt.Errorf("read used subnets from %s: %w", kharejN.Name, err))
+	if kharejErr != nil {
+		return h.fail(id, fmt.Errorf("read used subnets from %s: %w", kharejN.Name, kharejErr))
 	}
 	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
 		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod}
 	var created, imported control.TunnelResult
+	var err error
 	if okIran && okKharej {
 		// Both servers reported their used subnets: pick one free on both.
-		tc.Index = freeSubnet(iranUsed, kharejUsed)
+		tc.Index = freeSubnet(iranUsed, kharejUsed, iranHeld, kharejHeld)
 		if tc.Index == 0 {
 			return h.fail(id, errors.New("no free 10.77 subnet is left on both servers (all 1-250 indexes are used)"))
+		}
+		if trial {
+			// With its subnet reserved, the next test tunnel need not wait: Iran
+			// creates it while Kharej still imports this one.
+			defer h.reserved.hold(tc.Index, p.Iran, p.Kharej)()
+			unlockNodes()
 		}
 		created, imported, _, err = h.attemptDeploy(ictx, id, p, iranN, kharejN, tc)
 		if err != nil {
@@ -768,41 +897,64 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 		msg := strings.TrimSpace(created.StartError + " " + imported.StartError)
 		return h.fail(id, fmt.Errorf("saved on both servers but not started: %s", msg))
 	}
-	return h.testWithin(ctx, id, window)
+	p, _ = h.Pair(id)
+	return p, nil
 }
 
 // attemptDeploy creates the tunnel with tc.Index on Iran and imports it on
 // Kharej. On a subnet conflict it rolls back both sides and reports conflict;
 // other errors are final.
 func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, kharejN NodeRec, tc catalog.TunnelConfig) (created, imported control.TunnelResult, conflict bool, err error) {
-	r, err := h.Call(ctx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
+	limit := h.opt.OpTimeout
+	trial := isTrialPairName(p.Name)
+	if trial {
+		limit = trialInstallBudget // a first-time add-on download fits
+	}
+	// A cut-off operation may still complete on the server. A test tunnel's
+	// budget ends the single operation, not ctx.
+	cutOff := func(err error) bool {
+		return ctx.Err() != nil || trial && errors.Is(err, context.DeadlineExceeded)
+	}
+	if trial {
+		// Recorded before it exists: if the answer is lost, or the hub dies,
+		// the name still says what to remove.
+		if _, err := h.updatePair(id, func(q *Pair) { q.IranTunnel = tc.Name }); err != nil {
+			return created, imported, false, err
+		}
+	}
+	r, err := h.callWithin(ctx, limit, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if err != nil {
-		if ctx.Err() != nil { // cut off: the node may still finish the create
-			h.rollback(id, p.Iran, tc.Name, "", "")
+		if cutOff(err) { // the node may still finish the create
+			_ = h.rollback(id, p.Iran, tc.Name, "", "")
 		}
 		return created, imported, ctx.Err() == nil && isSubnetConflict(err.Error()), fmt.Errorf("%s (iran): %w", iranN.Name, err)
 	}
 	created, err = decodeResult[control.TunnelResult](r)
 	if err != nil || created.Link == "" {
 		// The node answered success, so the tunnel may exist there: remove it.
-		h.rollback(id, p.Iran, tc.Name, "", "")
+		_ = h.rollback(id, p.Iran, tc.Name, "", "")
 		return created, imported, false, fmt.Errorf("%s (iran) returned no setup link", iranN.Name)
 	}
-	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
+	_, _ = h.updatePair(id, func(q *Pair) {
+		q.IranTunnel = created.Name
+		if trial {
+			q.KharejTunnel = kharejTunnelName(created.Name)
+		}
+	})
 
-	r, err = h.Call(ctx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
+	r, err = h.callWithin(ctx, limit, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
 	if err != nil {
 		kharejName := ""
-		if ctx.Err() != nil { // cut off: the import may still complete there
+		if cutOff(err) { // the import may still complete there
 			kharejName = kharejTunnelName(created.Name)
 		}
-		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejName)
+		_ = h.rollback(id, p.Iran, created.Name, p.Kharej, kharejName)
 		return created, imported, ctx.Err() == nil && isSubnetConflict(err.Error()), fmt.Errorf("%s (kharej): %w", kharejN.Name, err)
 	}
 	imported, err = decodeResult[control.TunnelResult](r)
 	if err != nil {
 		// Kharej answered success, so its tunnel (named from the link) may exist.
-		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejTunnelName(created.Name))
+		_ = h.rollback(id, p.Iran, created.Name, p.Kharej, kharejTunnelName(created.Name))
 		return created, imported, false, fmt.Errorf("%s (kharej): %w", kharejN.Name, err)
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
@@ -880,6 +1032,11 @@ func (h *Hub) testWithin(ctx context.Context, id string, window time.Duration) (
 			break
 		}
 	}
+	return h.recordTest(id, it, kt, iErr, kErr)
+}
+
+// recordTest stores what both servers answered to a probe of a pair.
+func (h *Hub) recordTest(id string, it, kt control.TestResult, iErr, kErr error) (Pair, error) {
 	lastErr := kErr
 	if iErr != nil {
 		lastErr = iErr
@@ -927,31 +1084,38 @@ func kharejTunnelName(iranName string) string {
 // vanished server cannot use up the other's time. The deploy's context has
 // often just expired, which is exactly when something may be left behind.
 // A removal that fails stays recorded on the pair, so a later remove retries.
-func (h *Hub) rollback(pairID, iranNode, iranTunnel, kharejNode, kharejTunnel string) {
-	remove := func(node, name string) bool {
+func (h *Hub) rollback(pairID, iranNode, iranTunnel, kharejNode, kharejTunnel string) error {
+	remove := func(node, name string) error {
 		if name == "" {
-			return true
+			return nil
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), rollbackBudget)
+		ctx, cancel := context.WithTimeout(context.Background(), removeTurnWait+rollbackBudget)
 		defer cancel()
-		_, err := h.Call(ctx, node, pairID, control.ActRemove, control.NamePayload{Name: name})
-		return err == nil
+		_, err := h.callWithin(ctx, rollbackBudget, node, pairID, control.ActRemove, control.NamePayload{Name: name})
+		if n, ok := h.node(node); err != nil && ok && !errors.Is(err, ErrOffline) { // that one names the server
+			err = fmt.Errorf("%s: %w", n.Name, err)
+		}
+		return err
 	}
 	var wg sync.WaitGroup
-	var iranOK, kharejOK bool
-	wg.Add(2)
-	go func() { defer wg.Done(); iranOK = remove(iranNode, iranTunnel) }()
-	go func() { defer wg.Done(); kharejOK = remove(kharejNode, kharejTunnel) }()
+	var iranErr, kharejErr error
+	wg.Go(func() { iranErr = remove(iranNode, iranTunnel) })
+	wg.Go(func() { kharejErr = remove(kharejNode, kharejTunnel) })
 	wg.Wait()
 	_, _ = h.updatePair(pairID, func(q *Pair) {
 		if iranTunnel != "" {
-			q.IranTunnel = map[bool]string{true: "", false: iranTunnel}[iranOK]
+			q.IranTunnel = map[bool]string{true: "", false: iranTunnel}[iranErr == nil]
 		}
 		if kharejTunnel != "" {
-			q.KharejTunnel = map[bool]string{true: "", false: kharejTunnel}[kharejOK]
+			q.KharejTunnel = map[bool]string{true: "", false: kharejTunnel}[kharejErr == nil]
 		}
 	})
+	return errors.Join(iranErr, kharejErr)
 }
+
+// removeTurnWait is how long a removal may wait for a change that is still
+// running on the server: longer than any single create.
+const removeTurnWait = 4 * time.Minute
 
 func (h *Hub) teardown(ctx context.Context, p Pair) []error {
 	var errs []error
@@ -1168,6 +1332,7 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 		}
 		h.conns[f.Node] = c
 		h.cmu.Unlock()
+		h.handlers.Go(func() { h.reconcileTrials(f.Node, c) })
 		h.readLoop(f.Node, n.PubKey, c)
 	default:
 		refuse("expected hello or enroll")

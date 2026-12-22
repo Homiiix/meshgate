@@ -96,6 +96,7 @@ func (s *web) apiRoutes(mux *http.ServeMux, signedIn func(http.HandlerFunc) http
 	mux.HandleFunc("PUT /api/pairs/{id}/backup", auth(s.setBackup))
 	mux.HandleFunc("PUT /api/pairs/{id}", auth(s.editPair))
 	mux.HandleFunc("POST /api/trial", auth(s.startTrial))
+	mux.HandleFunc("POST /api/trial/estimate", auth(s.estimateTrial))
 	mux.HandleFunc("POST /api/trial/stop", auth(s.stopTrial))
 	mux.HandleFunc("GET /api/live", auth(s.live))
 	mux.HandleFunc("POST /api/groups", auth(s.putGroup))
@@ -363,13 +364,16 @@ func methodViews() []methodView {
 
 func (s *web) state(w http.ResponseWriter, r *http.Request) {
 	sess, _ := s.session(r)
+	presets := trialPresets()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"nodes":           s.h.Nodes(),
 		"pairs":           s.h.pairViews(s.h.Pairs()),
 		"methods":         methodViews(),
 		"trial":           s.h.TrialStatus(),
 		"last_trials":     s.h.LastTrials(),
-		"trial_shortlist": DefaultTrialMethods,
+		"trial_shortlist": presets["shortlist"],
+		"trial_presets":   presets,
+		"trial_methods":   presets["all"],
 		"groups":          s.h.Groups(),
 		"cert":            s.h.CertStatus(),
 		"user":            s.h.User(),
@@ -511,14 +515,36 @@ func (s *web) startTrial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.h.StartTrial(req); err != nil {
-		code := http.StatusBadRequest
-		if errors.Is(err, errTrialRunning) {
-			code = http.StatusConflict
-		}
-		writeErr(w, code, err)
+		writeErr(w, trialStatusCode(err), err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+}
+
+// trialStatusCode: a trial that cannot start now is not a bad request.
+func trialStatusCode(err error) int {
+	switch {
+	case errors.Is(err, errTrialRunning), errors.Is(err, errMoving):
+		return http.StatusConflict
+	case errors.Is(err, errHubClosing):
+		return http.StatusServiceUnavailable
+	}
+	return http.StatusBadRequest
+}
+
+// estimateTrial predicts a trial without starting it.
+func (s *web) estimateTrial(w http.ResponseWriter, r *http.Request) {
+	var req TrialRequest
+	if err := decode(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	e, err := s.h.EstimateTrial(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, e)
 }
 
 func (s *web) stopTrial(w http.ResponseWriter, r *http.Request) {

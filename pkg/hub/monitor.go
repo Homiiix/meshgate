@@ -242,7 +242,7 @@ func (h *Hub) sampleOnce(ctx context.Context) {
 	pairs := h.Pairs()
 	pingOn := map[string][]string{} // node -> Iran tunnel names
 	for _, p := range pairs {
-		if p.IranTunnel != "" {
+		if p.IranTunnel != "" && !isTrialPairName(p.Name) { // extra probes would disturb a trial
 			pingOn[p.Iran] = append(pingOn[p.Iran], p.IranTunnel)
 		}
 	}

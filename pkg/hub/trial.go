@@ -2,54 +2,77 @@ package hub
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
-	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
 )
 
 // TrialResult is one method's outcome in a trial run.
 type TrialResult struct {
-	Method   string  `json:"method"`
-	OK       bool    `json:"ok"`
-	RTTms    float64 `json:"rtt_ms"`   // always sent: the dashboard formats it
-	Loss     float64 `json:"loss_pct"` // always sent, 0 included
-	Seconds  float64 `json:"seconds"`
-	Error    string  `json:"error,omitempty"`
-	Leftover bool    `json:"leftover,omitempty"` // removal failed; pair kept for the owner
-	// Speed: 100 MiB up and down through a working tunnel; nil when the
-	// method did not work.
+	Method   string   `json:"method"`
+	OK       bool     `json:"ok"`
+	RTTms    float64  `json:"rtt_ms"`              // always sent: the dashboard formats it
+	Loss     float64  `json:"loss_pct"`            // always sent, 0 included
+	JitterMs *float64 `json:"jitter_ms,omitempty"` // nil = not measured
+	MTU      int      `json:"mtu,omitempty"`       // path MTU inside the tunnel, bytes
+	Seconds  float64  `json:"seconds"`
+	Error    string   `json:"error,omitempty"`
+	Leftover bool     `json:"leftover,omitempty"` // removal failed; the hub retries, the owner sees the pair
+	// Speed: throughput through a working tunnel; nil when the method did not
+	// work.
 	Speed *SpeedCheck `json:"speed,omitempty"`
+	// Deep mode measures the best methods twice. Confirmed: the rates are the
+	// mean of two full measurements. Unstable: those differ by over 20%.
+	Confirmed bool `json:"confirmed,omitempty"`
+	Unstable  bool `json:"unstable,omitempty"`
 }
 
-// TrialRequest picks two servers (by node id or name) and the methods to try.
+// TrialRequest picks two servers (by node id or name) and the methods to try:
+// Methods, else Preset, else Scope, else the shortlist.
 type TrialRequest struct {
 	Iran    string   `json:"iran"`
 	Kharej  string   `json:"kharej"`
 	Methods []string `json:"methods"`
-	Scope   string   `json:"scope,omitempty"` // "all" or the default shortlist
-	Ports   []string `json:"ports,omitempty"`
+	Preset  string   `json:"preset,omitempty"` // see trialPresetNames
+	Scope   string   `json:"scope,omitempty"`  // "all" or "shortlist" (before presets)
+	Mode    string   `json:"mode,omitempty"`   // "quick" (default) or "deep"
+	// Concurrency is how many methods are set up at once: 1 to 4, 0 = by the
+	// servers' size. Speed is always measured one method at a time.
+	Concurrency int      `json:"concurrency,omitempty"`
+	Ports       []string `json:"ports,omitempty"`
 	// PerTry is how long a running tunnel gets to answer (default 15 s).
 	// Installing (first-time tool downloads) has its own, longer budget.
 	PerTry int `json:"per_try_seconds,omitempty"`
 }
 
-// Trial deploys, tests and removes each method in turn between two servers,
-// one at a time (all named "trial": tunnel names are capped at 10 chars), and reports each result through emit as soon as it is known.
+// Trial deploys, tests and removes each requested method between two servers
+// and reports each result through emit, one at a time, as soon as it is final.
 // It is the measurement half of picking the best method.
 // Only one trial runs per hub, whichever entry point started it.
 func (h *Hub) Trial(ctx context.Context, req TrialRequest, emit func(TrialResult)) error {
-	if err := h.beginTrial(); err != nil {
+	j, err := h.openTrial(ctx, req)
+	if err != nil {
 		return err
 	}
 	defer h.endTrial()
-	return h.runTrial(ctx, req, emit)
+	return h.runTrial(ctx, j, emit)
+}
+
+// openTrial checks a request, takes the single trial slot and plans the run.
+// Nothing changes when it fails. The caller ends the trial with endTrial.
+func (h *Hub) openTrial(ctx context.Context, req TrialRequest) (*trialJob, error) {
+	p, err := h.checkTrial(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.beginTrial(); err != nil {
+		return nil, err
+	}
+	h.fitTrial(ctx, p)
+	return &trialJob{plan: p, notes: p.notes, started: time.Now()}, nil
 }
 
 var errHubClosing = errors.New("the hub is shutting down")
@@ -93,106 +116,6 @@ func (h *Hub) waitTrial(d time.Duration) {
 	}
 }
 
-func (h *Hub) runTrial(ctx context.Context, req TrialRequest, emit func(TrialResult)) error {
-	// Close ends every trial, whatever context its caller passed.
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	if h.trialStop != nil {
-		defer context.AfterFunc(h.trialStop, cancel)()
-	}
-	iran, err := h.resolveNode(req.Iran)
-	if err != nil {
-		return err
-	}
-	kharej, err := h.resolveNode(req.Kharej)
-	if err != nil {
-		return err
-	}
-	window := time.Duration(req.PerTry) * time.Second
-	if window <= 0 {
-		window = 15 * time.Second
-	}
-	// Each trial attempt uses a fresh short name, so a delayed removal can
-	// never make the following methods fail with "tunnel name already exists".
-	// Test tunnels left by older versions or interrupted tests are cleared up
-	// front: they forward the same test port, so one left running fails every
-	// method with "port ... is already forwarded".
-	if err := h.clearOldTrials(iran, kharej); err != nil {
-		return err
-	}
-	for _, m := range req.Methods {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		start := time.Now()
-		r := TrialResult{Method: m}
-		// Engine-carried methods are measured at the HYPER profile: every
-		// method gets the same strong engine tuning, so the comparison is
-		// fair, and the trial is not cut short by an AUTO boost restarting
-		// the engine in the middle of its own speed test. Kernel methods
-		// keep AUTO: they have no engine tiers, and HYPER would switch
-		// their direct carrier on and measure a different data path.
-		profile := ""
-		if spec, ok := catalog.LookupMethod(m); ok && spec.Userspace {
-			profile = catalog.ProfileHyper
-		}
-		p, err := h.putTrialPair(PairSpec{Iran: iran, Kharej: kharej, Method: m, Ports: req.Ports, Profile: profile})
-		if err != nil {
-			r.Error = err.Error()
-			r.Seconds = time.Since(start).Seconds()
-			emit(r)
-			continue
-		}
-		got, derr := h.deployWithin(ctx, p.ID, trialInstallBudget, window)
-		switch {
-		case derr != nil:
-			r.Error = derr.Error()
-		case got.State != StateHealthy:
-			r.Error = got.State + ": " + got.LastError
-		default:
-			r.OK = true
-		}
-		if t := got.IranTest; t != nil {
-			r.RTTms, r.Loss = t.RTTms, t.Loss
-			if !t.OK && r.Error == "" {
-				r.OK, r.Error = false, "test: "+t.Detail
-			}
-		}
-		if r.OK && ctx.Err() == nil {
-			r.Speed = h.measureSpeed(ctx, got)
-		}
-		// A server whose hub connection dropped reconnects within seconds;
-		// wait for it, so the removal reaches it and later methods are not
-		// failed as "offline".
-		werr := h.waitTrialNodes(ctx, iran, kharej)
-		// A real removal on both servers, not ForceRemovePair (which only
-		// forgets the pair in the hub when a server refuses).
-		rerr := h.removeTrialPair(p.ID)
-		if rerr != nil {
-			// Stop: the owner must see what is left. The next trial uses a new
-			// tunnel name, so this leftover cannot block it.
-			r.OK, r.Leftover = false, true
-			r.Error = strings.TrimSpace(r.Error + "; could not remove the test tunnel: " + rerr.Error())
-			r.Seconds = time.Since(start).Seconds()
-			emit(r)
-			return fmt.Errorf("stopped: the test tunnel for %s could not be removed (%v); remove it on the Tunnels page", m, rerr)
-		}
-		r.Seconds = time.Since(start).Seconds()
-		emit(r)
-		if werr != nil {
-			return werr
-		}
-		// A failed method may have left a test tunnel the hub never heard
-		// of (a create whose answer was lost when the connection dropped).
-		if !r.OK {
-			if err := h.removeTrialOrphans(iran, kharej); err != nil {
-				return err
-			}
-		}
-	}
-	return nil
-}
-
 // waitTrialNodes waits up to trialReconnectWait for every server to be
 // connected to the hub.
 func (h *Hub) waitTrialNodes(ctx context.Context, ids ...string) error {
@@ -228,133 +151,57 @@ func (h *Hub) firstOffline(ids []string) string {
 	return ""
 }
 
-// removeTrialOrphans removes test tunnels (trial names) that a server still
-// has but no hub pair records. Tunnels of hub pairs are never touched.
-func (h *Hub) removeTrialOrphans(nodes ...string) error {
-	tracked := map[string]bool{}
-	for _, p := range h.Pairs() {
-		tracked[p.Name], tracked[p.IranTunnel], tracked[p.KharejTunnel] = true, true, true
+// probeTrial is testWithin for servers that retry a probe on their own: both
+// are asked at the same time, and each until it has one good answer.
+func (h *Hub) probeTrial(ctx context.Context, id string, plan *trialPlan) (Pair, error) {
+	if !plan.iran.trial2 {
+		return h.testWithin(ctx, id, plan.window)
 	}
-	for _, node := range nodes {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		r, err := h.Call(ctx, node, "", control.ActStatus, control.NamePayload{})
-		var all []control.TunnelStatus
-		if err == nil {
-			all, err = decodeResult[[]control.TunnelStatus](r)
-		}
-		cancel()
-		if err != nil {
-			continue // best effort: a later failure sweeps again
-		}
-		for _, t := range all {
-			if !isTrialPairName(t.Name) || tracked[t.Name] {
-				continue
+	p, ok := h.Pair(id)
+	if !ok {
+		return Pair{}, fmt.Errorf("unknown pair %q", id)
+	}
+	deadline := time.Now().Add(plan.window)
+	ctx, cancel := context.WithTimeout(ctx, plan.window+2*time.Second)
+	defer cancel()
+	ask := func(side trialSide, name string) (res control.TestResult, err error) {
+		for answered := false; ; {
+			var payload any = control.NamePayload{Name: name}
+			if side.trial2 {
+				ms := min(max(time.Until(deadline).Milliseconds(), 1), 60000)
+				payload = control.TestPayload{Name: name, Mode: plan.req.Mode, TimeoutMS: int(ms)}
 			}
-			if errs := h.removeTestNames(node, "", t.Name); len(errs) > 0 {
-				name := node
-				if n, ok := h.node(node); ok {
-					name = n.Name
-				}
-				return fmt.Errorf("stopped: test tunnel %s left on %s could not be removed (%v); it holds the test port, so every later method would fail", t.Name, name, errors.Join(errs...))
+			r, cerr := h.Call(ctx, side.id, id, control.ActTest, payload)
+			var t control.TestResult
+			if cerr == nil {
+				t, cerr = decodeResult[control.TestResult](r)
+			}
+			if cerr != nil && ctx.Err() != nil && answered {
+				return res, err // the window closed: keep the server's own last answer
+			}
+			res, err, answered = t, cerr, true
+			left := time.Until(deadline)
+			if err == nil && res.OK || left <= 0 || ctx.Err() != nil {
+				return res, err
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(min(left, time.Second)):
 			}
 		}
 	}
-	return nil
-}
-
-// New trial tunnels get a unique 8-character name: with lane and carrier
-// suffixes (xgre-ip's "-x.N") its interfaces still fit Linux's 15 characters.
-// The legacy fixed name "trial" and the older 7-digit names are still
-// recognised and cleaned up, but never created.
-var trialNameRe = regexp.MustCompile(`^tr-([0-9a-f]{5}|[0-9a-f]{7})$`)
-
-func newTrialPairName() string {
-	var b [3]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		return fmt.Sprintf("tr-%05x", uint32(time.Now().UnixNano())&0xfffff)
+	var kt control.TestResult
+	var kErr error
+	kharej := make(chan struct{})
+	go func() { defer close(kharej); kt, kErr = ask(plan.kharej, p.KharejTunnel) }()
+	// Kharej gets a head start: its test starts what Iran's probe talks to.
+	select {
+	case <-kharej:
+	case <-time.After(100 * time.Millisecond):
 	}
-	return "tr-" + hex.EncodeToString(b[:])[:5]
-}
-
-func isTrialPairName(name string) bool {
-	return name == trialPairName || trialNameRe.MatchString(name)
-}
-
-func (h *Hub) putTrialPair(s PairSpec) (Pair, error) {
-	for i := 0; i < 16; i++ {
-		s.Name = newTrialPairName()
-		p, err := h.putPair(s)
-		if err == nil {
-			return p, nil
-		}
-		if !strings.Contains(err.Error(), "already exists") {
-			return Pair{}, err
-		}
-	}
-	return Pair{}, errors.New("could not reserve a name for the test tunnel")
-}
-
-// removeTrialPair removes a trial pair, retrying a transient removal failure
-// (for example a tunnel service that is still stopping).
-func (h *Hub) removeTrialPair(id string) error {
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt) * 350 * time.Millisecond)
-		}
-		p, ok := h.Pair(id)
-		if !ok {
-			return nil
-		}
-		if p.IranTunnel != "" || p.KharejTunnel != "" {
-			rctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-			err = h.RemovePair(rctx, id)
-			cancel()
-		} else {
-			// A timed-out deploy's rollback already removed both sides when
-			// the pair recorded no tunnel names. Forget the pair; a late
-			// orphan would have a fresh unique name and cannot block later
-			// trials, and the legacy fixed name is cleared by clearOldTrials.
-			err = h.ForceRemovePair(context.Background(), id)
-		}
-		if err == nil {
-			return nil
-		}
-	}
-	h.retireTrialPair(id)
-	return err
-}
-
-func (h *Hub) removeTestNames(iran, kharej, name string) []error {
-	nodes := []string{iran}
-	if kharej != "" && kharej != iran {
-		nodes = append(nodes, kharej)
-	}
-	var errs []error
-	for _, node := range nodes {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		_, err := h.Call(ctx, node, "", control.ActRemove, control.NamePayload{Name: name})
-		cancel()
-		if err != nil {
-			errs = append(errs, err)
-		}
-	}
-	return errs
-}
-
-// clearOldTrials removes test tunnels created by older versions or left over
-// by an interrupted trial, including node-side orphans with no hub pair.
-func (h *Hub) clearOldTrials(iran, kharej string) error {
-	for _, old := range h.Pairs() {
-		if old.Name == trialPairName || (strings.HasPrefix(old.Name, "trial-old") &&
-			(strings.Contains(old.LastError, "test tunnel that could not be removed") ||
-				strings.Contains(old.LastError, "left over from an interrupted test"))) {
-			_ = h.removeTrialPair(old.ID)
-		}
-	}
-	// Trial names (the legacy fixed one included) are reserved for testing:
-	// remove an orphan even when the hub has no record of it.
-	return h.removeTrialOrphans(iran, kharej)
+	it, iErr := ask(plan.iran, p.IranTunnel)
+	<-kharej
+	return h.recordTest(id, it, kt, iErr, kErr)
 }
 
 // trialInstallBudget bounds creating and starting one method on both servers,
@@ -364,21 +211,6 @@ var trialInstallBudget = 3 * time.Minute // a variable for tests
 // trialReconnectWait is how long a trial waits for a server that lost its hub
 // connection (a variable for tests).
 var trialReconnectWait = 60 * time.Second
-
-// retireTrialPair renames a test tunnel that could not be removed, so it stays
-// visible (it may still run on a server) without blocking the next trial.
-func (h *Hub) retireTrialPair(id string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if p, ok := h.st.Pairs[id]; ok && isTrialPairName(p.Name) {
-		p.Name = h.freeNameLocked("trial-old")
-		p.State, p.LastError = StateDegraded, "test tunnel that could not be removed; delete it"
-		_ = h.saveLocked()
-	}
-}
-
-// trialPairName names every test tunnel (tunnel names are capped at 10 chars).
-const trialPairName = "trial"
 
 func (h *Hub) resolveNode(s string) (string, error) {
 	var hits []string

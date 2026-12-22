@@ -19,6 +19,7 @@ const (
 	kcpWriteChunk      = 16 << 10
 	kcpPing            = 0xffff
 	kcpLinger          = 10 * time.Second
+	kcpCloseGrace      = 500 * time.Millisecond
 	kcpFastInterval    = 10
 	kcpIdleInterval    = 200
 	kcpIdleSwitchAfter = 5 * time.Second
@@ -284,6 +285,10 @@ func (c *kcpConn) Close() error {
 		time.AfterFunc(kcpLinger, func() { _ = s.Close() })
 		_ = c.CloseWrite()
 		_ = c.SetReadDeadline(time.Now())
+		// A reader that is already waiting holds rmu and did not see that
+		// deadline. Wake it once the peer had time to get the FIN, instead
+		// of when the linger ends: an engine stops only after its readers.
+		time.AfterFunc(kcpCloseGrace, func() { _ = s.SetReadDeadline(time.Now()) })
 	})
 	return nil
 }

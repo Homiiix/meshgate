@@ -10,12 +10,12 @@ import (
 
 func TestTrialDeploysTestsAndRemovesEachMethod(t *testing.T) {
 	r := newRig(t)
-	r.join("tehran", "10.0.0.1", newExec("iran"))
+	r.join("tehran", "10.0.0.1", &failMethodExec{fakeExec: newExec("iran"), method: "frp"})
 	r.join("frankfurt", "10.0.0.2", newExec("kharej"))
 	ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
 	defer cancel()
 	var got []hub.TrialResult
-	err := r.hub.Trial(ctx, hub.TrialRequest{Iran: "tehran", Kharej: "frankfurt", Methods: []string{"xray", "no-such-method"}, Ports: []string{"443"}},
+	err := r.hub.Trial(ctx, hub.TrialRequest{Iran: "tehran", Kharej: "frankfurt", Methods: []string{"xray", "frp"}, Ports: []string{"443"}},
 		func(t hub.TrialResult) { got = append(got, t) })
 	if err != nil {
 		t.Fatal(err)
