@@ -344,6 +344,13 @@ type methodView struct {
 	Groupable bool     `json:"groupable,omitempty"` // may be a group member (built-in port forward)
 }
 
+// methodsJSON is the encoded method list. The catalog is fixed at build time,
+// so every dashboard poll shares one copy instead of building it again.
+var methodsJSON = sync.OnceValue(func() json.RawMessage {
+	b, _ := json.Marshal(methodViews())
+	return b
+})
+
 func methodViews() []methodView {
 	var out []methodView
 	for _, m := range catalog.Methods {
@@ -366,7 +373,7 @@ func (s *web) state(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"nodes":           s.h.Nodes(),
 		"pairs":           s.h.pairViews(s.h.Pairs()),
-		"methods":         methodViews(),
+		"methods":         methodsJSON(),
 		"trial":           s.h.TrialStatus(),
 		"last_trials":     s.h.LastTrials(),
 		"trial_shortlist": DefaultTrialMethods,

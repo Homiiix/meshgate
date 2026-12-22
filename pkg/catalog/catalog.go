@@ -308,9 +308,11 @@ func LookupMethod(nameOrID string) (MethodSpec, bool) {
 	case "stealth_ws", "stealthws":
 		q = "stealth-ws"
 	}
-	for _, m := range Methods {
-		if m.Name == q || strconv.Itoa(m.ID) == q {
-			return m, true
+	id, err := strconv.Atoi(q)
+	byID := err == nil && strconv.Itoa(id) == q // "07" and "+7" are not IDs
+	for i := range Methods {
+		if m := &Methods[i]; m.Name == q || byID && m.ID == id {
+			return *m, true
 		}
 	}
 	return MethodSpec{}, false
