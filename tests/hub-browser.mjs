@@ -296,11 +296,27 @@ async function check(browser) {
   await $('#tConcurrency').selectOption('3');
   assert.match(await $('#tRows').innerText(), /1\.2 Gbps/);
   assert.doesNotMatch(await $('#tRows').innerText(), /peak|sustained|undefined/i);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const saved = state.last_trials['0|1'] = { ...trial, selection: 'shortlist', total: 36,
+    results: [trial.results[0]], recommend: { primary: 'wireguard' }, error: 'stopped: <b>cancelled</b>' };
+  await page.evaluate(() => load());
+  assert.match(await $('#resCard').innerText(), /1 of 36 methods completed/);
+  assert.ok((await $('#resCard').innerText()).includes(saved.error));
+  assert.ok(await $('#recCard').isVisible());
+  await $('#filter').fill('missing');
+  assert.ok((await $('#resCard').innerText()).includes(saved.error));
+  assert.match(await $('#resCard').innerText(), /1 of 36 methods completed/);
+  saved.total = 1;
+  saved.error = 'cleanup failed: ' + 'x'.repeat(100);
+  await page.evaluate(() => load());
+  assert.ok((await $('#resCard').innerText()).includes(saved.error));
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await $('#filter').fill('');
+  state.last_trials['0|1'] = trial;
   const active = [{ method: 'gre', phase: 'speed', up_mbps: 1850.5, down_mbps: 1302.6 },
     ...['ipip','tcp','wireguard'].map(method => ({ method, phase: 'waiting', up_mbps: 0, down_mbps: 0 }))];
   state.trial = { ...route, running: true, mode: 'quick', selection: 'custom', concurrency: 4, partial: true,
     estimate_seconds: 21, total: 4, current: 'gre', results: [], notes: [], active };
-  await page.setViewportSize({ width: 320, height: 800 });
   for (const n of [4,3,2,1]) {
     state.trial.active = active.slice(0,n);
     await page.evaluate(() => load());
@@ -313,14 +329,24 @@ async function check(browser) {
   delete state.trial.active;
   await page.evaluate(() => load());
   assert.match(await $('#tProg').innerText(), /gre/);
-  state.trial = { ...trial, partial: true, notes: ['Older server <West>'], finished: '2026-01-02T03:04:12Z',
+  Object.assign(state.trial, { mode: 'deep', total: 1, active: active.slice(0,1),
+    results: [{ method: 'gre', ok: true, speed: { measured: true, up_mbps: 0, down_mbps: 0,
+      up_streams: 4, error: 'download failed' } }] });
+  await page.evaluate(() => load());
+  assert.match(await $('#tRows').innerText(), /Sustained ↑ 0 Mbps · ↓ –.*Peak ↑ 0 Mbps · ↓ –/s);
+  assert.match(await $('#tNow').innerText(), /confirming/i);
+  assert.ok(!await $('#tBar').isVisible() || await $('#tBar').evaluate(el => el.style.width !== '100%'));
+  state.trial = { ...trial, mode: 'deep', total: 1, partial: true, notes: ['Older server <West>'], finished: '2026-01-02T03:04:12Z',
     best: 'gre', recommend: { primary: 'gre' }, results: [{ method: 'gre', family: 'L3-Direct', ok: true,
-      rtt_ms: 2.1, jitter_ms: 0.3, loss_pct: 0, speed: { measured: true, complete: true, slow: false,
+      confirmed: true, unstable: true, rtt_ms: 2.1, jitter_ms: 0.3, loss_pct: 0, speed: { measured: true, complete: true, slow: false,
         up_mbps: 1810, down_mbps: 999, up_peak_mbps: 1960, down_peak_mbps: 1000, up_streams: 8, down_streams: 8,
         host_limited: true, host_limit_reason: 'Kharej: CPU saturated' } }] };
   await page.evaluate(() => load());
   assert.match(await $('#resHead').innerText(), /partial test/);
   assert.match(await $('#recCard').innerText(), /partial test/);
+  for (const target of ['#tRows','#recCard']) {
+    assert.match(await $(target).innerText(), /measured twice.*unstable.*>20%/is);
+  }
   assert.match(await $('#resCard').innerText(), /Older server <West>/);
   assert.match(await $('#tRows').innerText(), /2\.1 ms.*0\.3 ms.*0%.*Sustained.*1\.81 Gbps.*999 Mbps.*Peak.*1\.96 Gbps.*1 Gbps.*limited by test host.*Kharej: CPU saturated/s);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);

@@ -192,6 +192,7 @@ table.cards tbody tr:hover td{background:var(--sunk)}
 #tEstimate,#tNotes{white-space:pre-line;margin-bottom:10px}
 h2 button,#filter{font-size:13px}
 #recCard h2{margin-bottom:12px}
+#recCard button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
 
 /* Live */
 .seg{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--ln);border-radius:10px;background:var(--s3);max-width:100%}
@@ -484,6 +485,7 @@ sudo meshgate-hub info</pre>
 <section data-page="testing" id="recCard" class="card rec hide"></section>
 <section data-page="testing" id="resCard" class="card hide">
   <h2><span id="resHead">Results</span><input id="filter" type="search" placeholder="Filter methods…" aria-label="Filter methods"></h2>
+  <div id="tStatus" class="err" role="status" style="overflow-wrap:anywhere"></div>
   <div id="tNotes" class="small"></div>
   <table class="cards"><thead><tr><th>Method</th><th>Result</th><th>Latency</th><th>Jitter</th><th>Loss</th><th title="Upload and download through the tunnel; under 300 Mbps is flagged slow">Speed</th><th>Pros &amp; caveats</th><th></th></tr></thead><tbody id="tRows"></tbody></table>
 </section>
@@ -564,7 +566,7 @@ const SLOW_MBPS=300,spdCls=s=>!s||!s.measured?1:s.slow?2:0,spdMin=s=>s&&s.measur
 function spd(s){if(!s)return '<span class="mut small">–</span>';
   if(!s.measured)return `<span class="mut small">not measured</span>${s.error?`<div class="small mut">${esc(s.error)}</div>`:""}`;
   const up=s.up_peak_mbps??(s.up_streams?0:null),down=s.down_peak_mbps??(s.down_streams?0:null),planned=up!=null||down!=null;
-  return `<div class="${s.slow?'lat':''}">${planned?'Sustained ':''}${trialRates(s.up_mbps,s.down_mbps)}</div>
+  return `<div class="${s.slow?'lat':''}">${planned?'Sustained ':''}${trialRates(planned&&up==null?null:s.up_mbps,planned&&down==null?null:s.down_mbps)}</div>
     ${planned?`<div class="small mut">Peak ${trialRates(up,down)}</div>`:''}
     ${s.slow?`<span class="b degraded" title="Below ${SLOW_MBPS} Mbps in at least one direction">slow</span>`:''}
     ${s.host_limited?`<span class="b degraded">limited by test host</span><div class="small">${esc(s.host_limit_reason)}</div>`:''}
@@ -948,6 +950,10 @@ function updateEstimate(){
     }catch(e){if(body===estimateBody){out.classList.add('err');out.textContent=e.message}}
   },250);
 }
+function reliability(r){
+  return (r?.confirmed?'<span class="small">measured twice</span>':'')+
+    (r?.unstable?' <span class="small lat">unstable (&gt;20% difference)</span>':'');
+}
 function renderTesting(){
   const key=JSON.stringify(S.nodes.map(n=>[n.id,n.name,n.online]));
   if(key!==serverOptions){
@@ -961,17 +967,24 @@ function renderTesting(){
   const t=currentTrial(),run=!!(S.trial&&S.trial.running);
   fillTrials();updateEstimate();
   $("tStop").classList.toggle("hide",!run);$("tProg").classList.toggle("hide",!run);
-  if(run){const d=(S.trial.results||[]).length;$("tBar").style.width=(100*d/Math.max(1,S.trial.total))+"%";
-    $('tNow').textContent=`${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${d}/${t.total} done${!t.active&&t.current?` · testing ${t.current}…`:''}`;
+  if(run){
+    const d=(t.results||[]).length,confirming=t.mode==='deep'&&d===t.total;
+    $('tBar').parentElement.classList.toggle('hide',confirming);
+    $('tBar').style.width=confirming?'0%':(100*d/Math.max(1,t.total))+'%';
+    const progress=confirming?'First pass complete · confirming results…':`${d}/${t.total} done`;
+    $('tNow').textContent=`${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${progress}${!t.active&&t.current?` · testing ${t.current}…`:''}`;
     $('tActive').innerHTML=(t.active||[]).map(a=>`<div class="row"><b>${esc(a.method)}</b><span class="small mut">${esc(a.phase)}</span><span class="small">${trialRates(a.up_mbps,a.down_mbps)}</span></div>`).join('')}
-  $("resCard").classList.toggle("hide",tab!=="testing"||!t);$("recCard").classList.toggle("hide",tab!=="testing"||!t||!t.recommend||t.running);
+  $("resCard").classList.toggle("hide",tab!=="testing"||!t);$("recCard").classList.toggle("hide",tab!=="testing"||!t||!t.recommend||!!t.running);
   if(!t){lastResult='';$('tRows').replaceChildren();$('recCard').replaceChildren();return}
   // Live rates can change without disturbing focus in the results table.
-  const summary=[t.selection,t.mode,t.concurrency?`concurrency ${t.concurrency}`:''].filter(Boolean).join(' · ');
+  const res=t.results||[];
+  const completed=!run&&t.total?`${res.length} of ${t.total} method${t.total===1?'':'s'} completed`:'';
+  if($('tStatus').textContent!==(t.error||''))$('tStatus').textContent=t.error||'';
+  const summary=[completed,t.selection,t.mode,t.concurrency?`concurrency ${t.concurrency}`:''].filter(Boolean).join(' · ');
   $('tNotes').textContent=[summary,...(t.notes||[])].filter(Boolean).join('\n');
   const resultKey=JSON.stringify([t.iran,t.kharej,t.finished,t.running,t.partial,t.results,t.error,t.recommend,t.best,$('filter').value]);
   if(resultKey&&lastResult===resultKey)return;
-  const res=t.results||[],okN=res.filter(r=>r.ok).length;
+  const okN=res.filter(r=>r.ok).length;
   $("resHead").textContent=t.running?`Results so far (${okN}/${res.length} work)`:`Results · ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${okN}/${res.length} work · ${new Date(t.finished||t.started).toLocaleString()}`;
   const query=$('filter').value.trim().toLowerCase();
   const rows=res.filter(r=>r.method.toLowerCase().includes(query)).sort((a,b)=>(!!b.ok-!!a.ok)||(spdCls(a.speed)-spdCls(b.speed))||(num(a.loss_pct)-num(b.loss_pct))||(spdMin(b.speed)-spdMin(a.speed))||(num(a.rtt_ms)-num(b.rtt_ms))||a.method.localeCompare(b.method));
@@ -980,12 +993,14 @@ function renderTesting(){
   $("tRows").innerHTML=rows.map(r=>{const a=Object.assign({pros:[],cons:[]},r.advice);a.pros=a.pros||[];a.cons=a.cons||[];return `<tr><td data-l="Method"><b>${esc(r.method)}</b> ${lock(r.method)}${r.method===t.best?' <span class="b works">best</span>':""}<div>${fam(r.family)}</div></td>
    <td data-l="Result">${r.ok?'<span class="b works">works</span>':`<span class="b failed">failed</span><div class="small">${esc(r.reason||r.error)}</div>${r.action?`<div class="small mut">→ ${esc(r.action)}</div>`:""}`}</td>
    <td data-l="Latency">${r.ok?num(r.rtt_ms).toFixed(1)+" ms":"–"}</td><td data-l="Jitter">${r.jitter_ms!=null?num(r.jitter_ms).toFixed(1)+" ms":"–"}</td>
-   <td data-l="Loss">${r.ok?+num(r.loss_pct).toFixed(2)+"%":"–"}</td><td data-l="Speed">${r.ok?spd(r.speed):"–"}</td>
+   <td data-l="Loss">${r.ok?+num(r.loss_pct).toFixed(2)+"%":"–"}</td><td data-l="Speed">${r.ok?spd(r.speed):"–"}${reliability(r)}</td>
    <td data-l="Details"><details data-m="${esc(r.method)}" ${openDetails.has(r.method)?"open":""}><summary>${a.pros.length} pros · ${a.cons.length} caveats</summary><ul class="pc pro">${a.pros.map(x=>`<li>${esc(x)}</li>`).join("")}</ul><ul class="pc con">${a.cons.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></details></td>
-   <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=8 class="mut">${query?"No matching methods":t.running?"Waiting for results…":esc(t.error||"No results")}</td></tr>`;
+   <td>${r.ok&&!t.running?`<button class="g s" data-use="${esc(r.method)}">Use</button>`:""}</td></tr>`}).join("")||`<tr><td colspan=8 class="mut">${query?"No matching methods":t.running?"Waiting for results…":"No results"}</td></tr>`;
   const rc=t.recommend;if(rc&&!t.running){
+    const pick=m=>`<b>${esc(m)}</b> ${lock(m)} ${fam(M(m).family)} ${reliability(res.find(r=>r.method===m))}`;
     $("recCard").innerHTML=`<h2>Recommendation${t.partial?' · partial test':''}</h2>
-     <div><span class="pill">Main: <b>${esc(rc.primary)}</b> ${lock(rc.primary)} ${fam(M(rc.primary).family)}</span>${rc.backup?`<span class="pill">Backup: <b>${esc(rc.backup)}</b> ${lock(rc.backup)} ${fam(M(rc.backup).family)} <span class="small mut">${rc.backup_builtin?"automatic fallback":"second tunnel"}</span></span>`:""}</div>
+     ${t.error?'<div class="err">Test ended with an error. See results below.</div>':''}
+     <div><span class="pill">Main: ${pick(rc.primary)}</span>${rc.backup?`<span class="pill">Backup: ${pick(rc.backup)} <span class="small mut">${rc.backup_builtin?"automatic fallback":"second tunnel"}</span></span>`:""}</div>
      <ul class="pc" style="margin:8px 0">${(rc.why||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ul>
      <div class="row"><button data-use="${esc(rc.primary)}" data-usebackup="${rc.backup_builtin?esc(rc.backup):""}">Create tunnel with ${esc(rc.primary)}${rc.backup_builtin?" + backup "+esc(rc.backup):""}</button>
      ${rc.backup&&!rc.backup_builtin?`<button class="g" data-use="${esc(rc.backup)}">Create backup tunnel (${esc(rc.backup)})</button>`:""}</div>`}
