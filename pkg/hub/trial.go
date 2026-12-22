@@ -71,7 +71,14 @@ func (h *Hub) openTrial(ctx context.Context, req TrialRequest) (*trialJob, error
 	if err := h.beginTrial(); err != nil {
 		return nil, err
 	}
-	h.fitTrial(ctx, p)
+	h.hostMu.Lock() // asked anew, not what an estimate was told
+	delete(h.hosts, p.req.Iran)
+	delete(h.hosts, p.req.Kharej)
+	h.hostMu.Unlock()
+	if err := h.fitTrial(ctx, p); err != nil {
+		h.endTrial()
+		return nil, err
+	}
 	return &trialJob{plan: p, notes: p.notes, started: time.Now()}, nil
 }
 
@@ -151,12 +158,10 @@ func (h *Hub) firstOffline(ids []string) string {
 	return ""
 }
 
-// probeTrial is testWithin for servers that retry a probe on their own: both
-// are asked at the same time, and each until it has one good answer.
+// probeTrial is testWithin for a test tunnel: the servers retry a probe on
+// their own, both are asked at the same time, and each until it has one good
+// answer.
 func (h *Hub) probeTrial(ctx context.Context, id string, plan *trialPlan) (Pair, error) {
-	if !plan.iran.trial2 {
-		return h.testWithin(ctx, id, plan.window)
-	}
 	p, ok := h.Pair(id)
 	if !ok {
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
@@ -164,14 +169,11 @@ func (h *Hub) probeTrial(ctx context.Context, id string, plan *trialPlan) (Pair,
 	deadline := time.Now().Add(plan.window)
 	ctx, cancel := context.WithTimeout(ctx, plan.window+2*time.Second)
 	defer cancel()
-	ask := func(side trialSide, name string) (res control.TestResult, err error) {
+	ask := func(node, name string) (res control.TestResult, err error) {
 		for answered := false; ; {
-			var payload any = control.NamePayload{Name: name}
-			if side.trial2 {
-				ms := min(max(time.Until(deadline).Milliseconds(), 1), 60000)
-				payload = control.TestPayload{Name: name, Mode: plan.req.Mode, TimeoutMS: int(ms)}
-			}
-			r, cerr := h.Call(ctx, side.id, id, control.ActTest, payload)
+			ms := min(max(time.Until(deadline).Milliseconds(), 1), 60000)
+			payload := control.TestPayload{Name: name, Mode: plan.req.Mode, TimeoutMS: int(ms)}
+			r, cerr := h.Call(ctx, node, id, control.ActTest, payload)
 			var t control.TestResult
 			if cerr == nil {
 				t, cerr = decodeResult[control.TestResult](r)
@@ -193,13 +195,13 @@ func (h *Hub) probeTrial(ctx context.Context, id string, plan *trialPlan) (Pair,
 	var kt control.TestResult
 	var kErr error
 	kharej := make(chan struct{})
-	go func() { defer close(kharej); kt, kErr = ask(plan.kharej, p.KharejTunnel) }()
+	go func() { defer close(kharej); kt, kErr = ask(p.Kharej, p.KharejTunnel) }()
 	// Kharej gets a head start: its test starts what Iran's probe talks to.
 	select {
 	case <-kharej:
 	case <-time.After(100 * time.Millisecond):
 	}
-	it, iErr := ask(plan.iran, p.IranTunnel)
+	it, iErr := ask(p.Iran, p.IranTunnel)
 	<-kharej
 	return h.recordTest(id, it, kt, iErr, kErr)
 }

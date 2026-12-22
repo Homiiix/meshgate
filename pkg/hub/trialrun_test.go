@@ -114,13 +114,26 @@ type trialExec struct {
 	polls     int              // speed-live requests, guarded by w.mu
 	liveFails func(n int) bool // whether the nth one fails
 
-	old      atomic.Bool // answers like a version before trial2
-	probeBad atomic.Bool // probes find no peer
+	old      atomic.Bool            // answers like a version before trial2
+	lacks    atomic.Pointer[string] // what it does not say it supports
+	probeBad atomic.Bool            // probes find no peer
 
 	// Guarded by fakeExec.mu.
 	local      []control.TunnelStatus // made on this server, unknown to the hub
 	statusFail int                    // status requests that fail from now on
 	storeBad   bool                   // the server cannot read its tunnels
+	onSubnets  func()                 // runs once, before it tells its subnets
+	onCreate   func()                 // runs once, after a create
+}
+
+func (e *trialExec) once(f *func()) {
+	e.fakeExec.mu.Lock()
+	run := *f
+	*f = nil
+	e.fakeExec.mu.Unlock()
+	if run != nil {
+		run()
+	}
 }
 
 func (e *trialExec) Status(name string) ([]control.TunnelStatus, error) {
@@ -153,12 +166,15 @@ func (e *trialExec) madeMethods() (out []string) {
 	return out
 }
 
-func (e *trialExec) UsedSubnets() ([]int, error) { return nil, nil }
+func (e *trialExec) UsedSubnets() ([]int, error) { e.once(&e.onSubnets); return nil, nil }
 
 func (e *trialExec) Metrics(context.Context, control.MetricsRequest) (control.NodeMetrics, error) {
-	host := control.HostMetrics{Cores: e.cores, MemAvailable: 8 << 30, Caps: []string{control.CapTrial2}}
+	host := control.HostMetrics{Cores: e.cores, MemAvailable: 8 << 30, Caps: slices.Clone(allCaps)}
 	if e.old.Load() {
 		host.Caps = nil
+	}
+	if c := e.lacks.Load(); c != nil {
+		host.Caps = slices.DeleteFunc(host.Caps, func(s string) bool { return s == *c })
 	}
 	return control.NodeMetrics{Host: host}, nil
 }
@@ -188,6 +204,7 @@ func (e *trialExec) Create(tc catalog.TunnelConfig) (control.TunnelResult, error
 	if err != nil {
 		return control.TunnelResult{}, err
 	}
+	defer e.once(&e.onCreate)
 	return e.fakeExec.Create(tc)
 }
 
@@ -576,72 +593,6 @@ func TestHubRestartRemovesSeveralLeftovers(t *testing.T) {
 			t.Errorf("%s still runs %v", e.role, left)
 		}
 	}
-}
-
-// legacyExec is a server from before trial2 that measures a fixed size.
-type legacyExec struct {
-	*fakeExec
-	mu     sync.Mutex
-	speeds []control.SpeedPayload
-	tests  int
-}
-
-func (e *legacyExec) Test(ctx context.Context, name string) (control.TestResult, error) {
-	e.mu.Lock()
-	e.tests++
-	e.mu.Unlock()
-	return e.fakeExec.Test(ctx, name)
-}
-
-func (e *legacyExec) Speed(_ context.Context, p control.SpeedPayload) (control.SpeedResult, error) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	e.speeds = append(e.speeds, p)
-	return control.SpeedResult{UpMbps: 900, DownMbps: 800, Complete: true, Measured: true}, nil
-}
-
-func TestTrialCompatibility(t *testing.T) {
-	t.Run("old Iran", func(t *testing.T) {
-		w := newWorld()
-		r := newRig(t)
-		iran := &legacyExec{fakeExec: newExec("iran")}
-		r.join("tehran", "10.0.0.1", iran)
-		r.join("frankfurt", "10.0.0.2", &trialExec{fakeExec: newExec("kharej"), w: w, cores: 16})
-		req := trialReq("gre", "ipip", "tcp")
-		req.Concurrency = 4
-		if err := r.hub.StartTrial(req); err != nil {
-			t.Fatal(err)
-		}
-		v := r.finished()
-		if v.Concurrency != 1 || len(v.Notes) != 1 || !strings.HasPrefix(v.Notes[0], "Iran lacks trial2") || len(v.Results) != 3 || v.Error != "" {
-			t.Fatalf("%+v", v)
-		}
-		for _, p := range iran.speeds {
-			if p.Plan != nil {
-				t.Fatalf("an older server was sent a plan: %+v", p)
-			}
-		}
-		if s := v.Results[0].Speed; s.UpMbps != 900 || s.UpStreams != 0 || s.UpPeakMbps != 0 {
-			t.Fatalf("speed: %+v", s)
-		}
-	})
-	t.Run("old Kharej", func(t *testing.T) {
-		w := newWorld()
-		r := newRig(t)
-		kharej := &legacyExec{fakeExec: newExec("kharej")}
-		r.join("tehran", "10.0.0.1", &trialExec{fakeExec: newExec("iran"), w: w, cores: 16})
-		r.join("frankfurt", "10.0.0.2", kharej)
-		if err := r.hub.StartTrial(trialReq("gre", "frp")); err != nil {
-			t.Fatal(err)
-		}
-		v := r.finished()
-		if v.Concurrency != 1 || len(v.Notes) != 2 || !strings.HasPrefix(v.Notes[0], "Kharej lacks trial2") || len(v.Results) != 2 || !v.Results[0].OK || !v.Results[1].OK {
-			t.Fatalf("%+v", v)
-		}
-		if len(w.speeds) != 2 || w.speeds[0].Plan == nil || !w.speeds[0].Plan.LegacyResponder || kharej.tests == 0 {
-			t.Fatalf("speeds %+v, kharej tests %d", w.speeds, kharej.tests)
-		}
-	})
 }
 
 // Deep measures the three best again and reports the mean of both.

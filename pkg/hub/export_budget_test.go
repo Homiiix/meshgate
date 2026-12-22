@@ -146,6 +146,11 @@ func (h *Hub) TryWork() error {
 	return nil
 }
 
+// HoldNode takes a server's turn: later changes there queue behind it.
+func (h *Hub) HoldNode(ctx context.Context, id string) (release func(), err error) {
+	return takeTurn(ctx, &h.opTurn, id)
+}
+
 // DropTestID makes a leftover look like one of a hub without test identities.
 func (h *Hub) DropTestID(id string) {
 	h.mu.Lock()

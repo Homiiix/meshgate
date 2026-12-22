@@ -57,7 +57,7 @@ func TestLiveMetricsRatesLatencyAndServerUsage(t *testing.T) {
 	r := newRig(t)
 	iranEx := &metricsExec{fakeExec: newExec("iran")}
 	iran := r.join("tehran", "10.0.0.1", iranEx)
-	kh := r.join("frankfurt", "10.0.0.2", newExec("kharej")) // an older node: no metrics action
+	kh := r.join("frankfurt", "10.0.0.2", olderNode{newExec("kharej")}) // no metrics action
 	p, _ := r.hub.PutPair(hub.PairSpec{Name: "web", Iran: iran, Kharej: kh, Method: "tcp", Ports: []string{"443"}})
 	ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
 	defer cancel()

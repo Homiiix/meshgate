@@ -32,9 +32,6 @@ type trialRun struct {
 
 	portMu sync.Mutex
 	ports  map[int]bool // forwarded by a worker now, or refused by a server
-
-	sessMu   sync.Mutex
-	sessions map[string]*conn // the connection each server last told its abilities on
 }
 
 // runTrial runs an opened trial and reports each final result through emit.
@@ -56,8 +53,7 @@ func (h *Hub) runTrial(ctx context.Context, j *trialJob, emit func(TrialResult))
 	if err != nil {
 		return err
 	}
-	r := &trialRun{h: h, ctx: ctx, plan: j.plan, job: j, emit: emit, ports: map[int]bool{},
-		sessions: map[string]*conn{j.plan.iran.id: j.plan.iran.conn, j.plan.kharej.id: j.plan.kharej.conn}}
+	r := &trialRun{h: h, ctx: ctx, plan: j.plan, job: j, emit: emit, ports: map[int]bool{}}
 	confirm := j.plan.settings.Confirm
 	if confirm > 0 {
 		r.emit = func(TrialResult) {} // not final before the second pass
@@ -151,34 +147,24 @@ func (r *trialRun) pass(n int, methods []string, workers int) error {
 	return stop
 }
 
-// checkSessions refuses to go on as planned when a server reconnected as an
-// older version that cannot do what the plan asks of it, or does not say what
-// it can do. It waits for a server that is away.
+// checkSessions refuses to go on when a server reconnected as an older version
+// that cannot run tests, or does not say what it can do. It waits for a server
+// that is away.
 func (r *trialRun) checkSessions() error {
-	r.sessMu.Lock()
-	defer r.sessMu.Unlock()
-	for _, side := range []trialSide{r.plan.iran, r.plan.kharej} {
-		for try := 0; side.trial2; try++ {
-			if err := r.h.waitTrialNodes(r.ctx, side.id); err != nil {
+	for _, id := range []string{r.plan.req.Iran, r.plan.req.Kharej} {
+		for try := 0; ; try++ {
+			if err := r.h.waitTrialNodes(r.ctx, id); err != nil {
 				return err
 			}
-			c := r.h.liveConn(side.id)
-			if c == nil {
-				continue
-			}
-			if c == r.sessions[side.id] {
+			_, err := r.h.testConn(r.ctx, id)
+			if err == nil {
 				break
 			}
-			host, err := r.h.askHost(r.ctx, side.id)
-			switch {
-			case r.ctx.Err() != nil:
+			if r.ctx.Err() != nil {
 				return r.ctx.Err()
-			case err == nil && !slices.Contains(host.Caps, control.CapTrial2):
-				return fmt.Errorf("stopped: %s reconnected with an older MeshGate that lacks trial2; run the test again", r.h.nodeName(side.id))
-			case err == nil && r.h.liveConn(side.id) == c:
-				r.sessions[side.id] = c
-			case try >= 2:
-				return fmt.Errorf("stopped: %s reconnected and does not tell what it supports (%v); run the test again", r.h.nodeName(side.id), err)
+			}
+			if try == 2 || errors.Is(err, errOldServer) {
+				return fmt.Errorf("stopped: %w", err)
 			}
 		}
 	}
@@ -347,14 +333,13 @@ func (w *trialWorker) measure(id string, res *TrialResult) (stop error) {
 			err = errors.New(why)
 		}
 	}
-	if err == nil && !w.plan.kharej.trial2 {
-		err = h.nameFree(ctx, id)
-	}
 	if err == nil {
 		w.enter(phaseSetup)
 		if got, err = h.installPair(ctx, id, trialInstallBudget); err == nil {
 			w.enter(phaseProbe)
 			got, err = h.probeTrial(ctx, id, w.plan)
+		} else if errors.Is(err, errOldServer) {
+			stop = fmt.Errorf("stopped: %w", err)
 		}
 		w.enter(phaseWaiting)
 	}
@@ -429,7 +414,7 @@ func (w *trialWorker) speed(id string, p Pair, session [2]*conn, res *TrialResul
 		}
 	}
 	w.enter(phaseSpeed)
-	res.Speed = h.measureTrialSpeed(ctx, p, w.plan.speedPlan(), w.live)
+	res.Speed = h.measureTrialSpeed(ctx, p, &w.plan.settings.Plan, w.live)
 	w.enter(phaseWaiting)
 	return nil
 }

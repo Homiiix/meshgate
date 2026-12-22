@@ -31,13 +31,14 @@ async function check(browser) {
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => {
     if (m.type() !== 'error') return;
-    if (m.location().url.endsWith('/api/trial/estimate') && /status of 400/.test(m.text())) return;
+    if (m.location().url.endsWith('/api/trial/estimate') && /status of (400|409)/.test(m.text())) return;
     errors.push(m.text());
   });
   const trial_methods = ['gre', 'ipip', 'tcp', 'wireguard'];
   const state = { nodes, pairs, methods, last_trials: { '0|1': trial }, trial_methods,
     trial_presets: { all: trial_methods, shortlist: ['gre', 'tcp'], kernel: ['gre', 'ipip', 'wireguard'] } };
   const estimates = [];
+  const tooOld = 'West: the MeshGate there is too old to make and remove test tunnels safely; update your servers with: meshgate-hub server update -all';
   let refuse = false, holdEstimate;
   let moveReply = null, moved = null;
   await page.route('**/*', route => {
@@ -49,6 +50,7 @@ async function check(browser) {
     if (path === '/api/trial/estimate') {
       const body = req.postDataJSON();
       estimates.push([req.method(), body]);
+      if (state.nodes[1].cannot_test) return route.fulfill({ status: 409, json: { error: tooOld } });
       if (refuse) return route.fulfill({ status: 400, json: { error: 'unknown method "<gone>"; valid methods: gre' } });
       if (holdEstimate) return holdEstimate(route);
       const count = (body.methods || state.trial_presets[body.preset]).length;
@@ -293,6 +295,16 @@ async function check(browser) {
   assert.ok(await $('#tStart').isDisabled());
   assert.match(await $('#tEstimate').innerText(), /unknown method/);
   refuse = false;
+  // A server too old for tests: refused with the command, until it is updated.
+  state.nodes = nodes.map(n => ({ ...n, cannot_test: n.id === '1' }));
+  await page.evaluate(() => load());
+  await $('#tEstimate').filter({ hasText: 'meshgate-hub server update -all' }).waitFor();
+  assert.equal(await $('#tEstimate').innerText(), tooOld);
+  assert.ok(await $('#tStart').isDisabled());
+  state.nodes = nodes;
+  await page.evaluate(() => load());
+  await $('#tEstimate').filter({ hasText: '2 methods' }).waitFor();
+  assert.ok(await $('#tStart').isEnabled());
   await $('#tConcurrency').selectOption('3');
   assert.match(await $('#tRows').innerText(), /1\.2 Gbps/);
   assert.doesNotMatch(await $('#tRows').innerText(), /peak|sustained|undefined/i);

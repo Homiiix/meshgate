@@ -30,7 +30,7 @@ func planHub(t *testing.T, iran, kharej control.HostMetrics) *Hub {
 }
 
 func bigHost() control.HostMetrics {
-	return control.HostMetrics{Cores: 16, MemAvailable: 16 << 30, Caps: []string{control.CapTrial2}}
+	return control.HostMetrics{Cores: 16, MemAvailable: 16 << 30, Caps: []string{control.CapTrial2, control.CapRemoveTest, control.CapFreshImport}}
 }
 
 // The contract's lists (docs/testing-design.md) are normative.
@@ -160,13 +160,9 @@ func TestAutoConcurrency(t *testing.T) {
 
 func TestTrialEstimate(t *testing.T) {
 	const (
-		oldIran   = "Iran lacks trial2: concurrency 1, legacy speed test."
-		oldKharej = "Kharej lacks trial2: concurrency 1, limited streams and Iran-only live metrics."
-		oldBoth   = "Both servers lack trial2: concurrency 1, legacy speed test."
-		download  = "First-time add-on downloads may vary (30 s allowed per method)."
-		fixed     = "Explicit port mappings require concurrency 1."
+		download = "First-time add-on downloads may vary (30 s allowed per method)."
+		fixed    = "Explicit port mappings require concurrency 1."
 	)
-	old := control.HostMetrics{Cores: 16, MemAvailable: 16 << 30}
 	small := bigHost()
 	small.Cores = 4
 	three := []string{"gre", "ipip", "tcp"}
@@ -188,10 +184,6 @@ func TestTrialEstimate(t *testing.T) {
 		{"deep", bigHost(), bigHost(), TrialRequest{Methods: five, Mode: "deep"}, TrialEstimate{5, 4, 535, []string{}}},
 		// 2 + 3 + 2.2 + 30
 		{"add-on", bigHost(), bigHost(), TrialRequest{Methods: []string{"frp"}}, TrialEstimate{1, 1, 38, []string{download}}},
-		// 2*3 + 9 + 3*50
-		{"old Iran", old, bigHost(), TrialRequest{Methods: three, Concurrency: 4}, TrialEstimate{3, 1, 165, []string{oldIran}}},
-		{"old Kharej", bigHost(), old, TrialRequest{Methods: three}, TrialEstimate{3, 1, 22, []string{oldKharej}}},
-		{"both old", old, old, TrialRequest{Methods: three}, TrialEstimate{3, 1, 165, []string{oldBoth}}},
 		{"mapping", bigHost(), bigHost(), TrialRequest{Methods: three, Ports: []string{"443=8443"}}, TrialEstimate{3, 1, 22, []string{fixed}}},
 		{"two ports", bigHost(), bigHost(), TrialRequest{Methods: three, Ports: []string{"443", "444"}}, TrialEstimate{3, 1, 22, []string{fixed}}},
 	} {

@@ -509,7 +509,7 @@ func updateServers(c *client, o *opts, names []string, all, wait bool) error {
 	var targets []hub.NodeView
 	if all {
 		for _, n := range s.Nodes {
-			if n.Online && n.Software != s.Hub.Version {
+			if n.Online && (n.Software != s.Hub.Version || n.CannotTest) {
 				targets = append(targets, n)
 			}
 		}

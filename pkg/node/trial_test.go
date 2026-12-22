@@ -704,12 +704,12 @@ func TestStoreReadsNextToChanges(t *testing.T) {
 	}
 }
 
-func TestMetricsPublishTheTrialCapability(t *testing.T) {
+func TestMetricsPublishTheTrialCapabilities(t *testing.T) {
 	m, err := (&TunnelExecutor{StoreDir: t.TempDir()}).Metrics(context.Background(), control.MetricsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(m.Host.Caps, "trial2") || m.Host.MemAvailable == 0 || m.Host.Cores == 0 {
+	if !slices.Equal(m.Host.Caps, []string{"trial2", "remove-test", "fresh-import"}) || m.Host.MemAvailable == 0 || m.Host.Cores == 0 {
 		t.Fatalf("host metrics: %+v", m.Host)
 	}
 }

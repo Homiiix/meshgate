@@ -190,22 +190,17 @@ func (e takenExec) Create(tc catalog.TunnelConfig) (control.TunnelResult, error)
 }
 
 func TestFailedCreateKeepsTheTunnelThatHadTheName(t *testing.T) {
-	for _, old := range []bool{false, true} {
-		t.Run(fmt.Sprintf("older server %v", old), func(t *testing.T) {
-			w := newWorld()
-			r := newRig(t)
-			iran := takenExec{&trialExec{fakeExec: newExec("iran"), w: w, cores: 16}}
-			iran.old.Store(old)
-			r.join("tehran", "10.0.0.1", iran)
-			r.join("frankfurt", "10.0.0.2", &trialExec{fakeExec: newExec("kharej"), w: w, cores: 16})
-			got, err := r.trial(trialReq("tcp"))
-			if err != nil || len(got) != 1 || got[0].OK || got[0].Leftover {
-				t.Fatalf("%v %+v", err, got)
-			}
-			if len(iran.local) != 1 || len(r.hub.Pairs()) != 0 {
-				t.Fatalf("removed %v, pairs %+v", iran.removed, r.hub.Pairs())
-			}
-		})
+	w := newWorld()
+	r := newRig(t)
+	iran := takenExec{&trialExec{fakeExec: newExec("iran"), w: w, cores: 16}}
+	r.join("tehran", "10.0.0.1", iran)
+	r.join("frankfurt", "10.0.0.2", &trialExec{fakeExec: newExec("kharej"), w: w, cores: 16})
+	got, err := r.trial(trialReq("tcp"))
+	if err != nil || len(got) != 1 || got[0].OK || got[0].Leftover {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if len(iran.local) != 1 || len(r.hub.Pairs()) != 0 {
+		t.Fatalf("removed %v, pairs %+v", iran.removed, r.hub.Pairs())
 	}
 }
 
@@ -319,74 +314,19 @@ func TestAdoptedTestTunnelIsNeverALostOne(t *testing.T) {
 	}
 }
 
-// Servers before this version cannot check. A running test may still clean up
-// after itself; later only the owner can say that a tunnel is not needed.
-func TestOlderServerCleanup(t *testing.T) {
-	setup := func(t *testing.T, sweep time.Duration) (*rig, *world, *trialExec) {
-		hub.SetTrialTimers(t, time.Second, sweep, 2*sweep)
-		w := newWorld()
-		r, iran, kharej := trialRig(t, w)
-		iran.old.Store(true)
-		kharej.old.Store(true)
-		return r, w, kharej
+// The owner replaces a test tunnel by one of his with the same name and method
+// while it is measured.
+func TestActiveTestKeepsASameMethodReplacement(t *testing.T) {
+	r, _, kharej := trialRig(t, newWorld())
+	kharej.w.onSpeed = func(string) { kharej.replace(kharej.imported[0].Name, "tcp") }
+	if _, err := r.trial(trialReq("tcp")); err != nil || !kharej.has(kharej.imported[0].Name) || len(r.hub.Pairs()) != 0 {
+		t.Fatalf("%v, removed %v", err, kharej.removed)
 	}
-	t.Run("a test cleans up", func(t *testing.T) {
-		r, w, kharej := setup(t, time.Hour)
-		kharej.setLocal(control.TunnelStatus{Name: "office", Method: "tcp"})
-		got, err := r.trial(trialReq("vti", "tcp", "gre"))
-		if err != nil || len(got) != 3 || !got[0].OK || !got[1].OK || !got[2].OK || len(r.hub.Pairs()) != 0 {
-			t.Fatalf("%v %+v", err, got)
-		}
-		w.check(t)
-	})
-	t.Run("a leftover waits for the owner", func(t *testing.T) {
-		r, w, kharej := setup(t, 50*time.Millisecond)
-		old := leftoverOn(t, r, w, "kharej", "tcp")
-		w.heal()
-		time.Sleep(400 * time.Millisecond)
-		p, ok := r.hub.Pair(old.ID)
-		if !ok || !kharej.has(old.KharejTunnel) || !strings.Contains(p.LastError, "cannot prove") {
-			t.Fatalf("%+v, removed %v", p, kharej.removed)
-		}
-		if err := r.hub.RemovePair(r.ctx, old.ID); err != nil || kharej.has(old.KharejTunnel) {
-			t.Fatalf("the owner cannot remove it: %v", err)
-		}
-	})
-	// It does not say whether a tunnel has xfrm-ipsec as its backup.
-	t.Run("hidden backup", func(t *testing.T) {
-		r, w, kharej := setup(t, time.Hour)
-		w.onSpeed = func(string) { kharej.setLocal(control.TunnelStatus{Name: "office", Method: "wireguard"}) }
-		if _, err := r.trial(trialReq("vti")); err == nil || !strings.Contains(err.Error(), "office") {
-			t.Fatalf("err = %v", err)
-		}
-		p := r.hub.Pairs()[0]
-		if err := r.hub.RemovePair(r.ctx, p.ID); err == nil || !strings.Contains(err.Error(), "office") || !kharej.has(p.KharejTunnel) {
-			t.Fatalf("%v, removed %v", err, kharej.removed)
-		}
-		kharej.setLocal()
-		if err := r.hub.RemovePair(r.ctx, p.ID); err != nil || kharej.has(p.KharejTunnel) {
-			t.Fatal(err)
-		}
-	})
-	t.Run("replaced during the test", func(t *testing.T) {
-		r, w, kharej := setup(t, time.Hour)
-		w.onSpeed = func(string) { kharej.replace(kharej.imported[0].Name, "ws") }
-		if _, err := r.trial(trialReq("tcp")); err != nil || !kharej.has(kharej.imported[0].Name) {
-			t.Fatalf("%v, removed %v", err, kharej.removed)
-		}
-	})
 }
 
 // Kharej already has a tunnel with the name of a new test: an import used to
 // replace it if it went to the same server.
 type takenImport struct{ *trialExec }
-
-func (e takenImport) Status(name string) ([]control.TunnelStatus, error) {
-	for _, p := range e.pairs() {
-		e.setLocal(control.TunnelStatus{Name: p.Name, Method: "gre", Peers: []string{"10.0.0.1"}})
-	}
-	return e.trialExec.Status(name)
-}
 
 func (e takenImport) Import(p control.ImportPayload) (control.TunnelResult, error) {
 	if !p.Fresh {
@@ -398,34 +338,19 @@ func (e takenImport) Import(p control.ImportPayload) (control.TunnelResult, erro
 	return control.TunnelResult{}, fmt.Errorf("a tunnel named %q already exists", tc.Name)
 }
 
-var pairsOf func() []hub.Pair
-
-func (e takenImport) pairs() []hub.Pair {
-	if pairsOf == nil || !e.old.Load() {
-		return nil
-	}
-	return pairsOf()
-}
-
 func TestImportKeepsTheTunnelThatHadTheName(t *testing.T) {
-	for _, old := range []bool{false, true} {
-		t.Run(fmt.Sprintf("older server %v", old), func(t *testing.T) {
-			w := newWorld()
-			r := newRig(t)
-			pairsOf = r.hub.Pairs
-			kharej := takenImport{&trialExec{fakeExec: newExec("kharej"), w: w, cores: 16}}
-			kharej.old.Store(old)
-			iran := &trialExec{fakeExec: newExec("iran"), w: w, cores: 16}
-			r.join("tehran", "10.0.0.1", iran)
-			r.join("frankfurt", "10.0.0.2", kharej)
-			got, err := r.trial(trialReq("tcp"))
-			if err != nil || len(got) != 1 || got[0].OK || got[0].Leftover || !strings.Contains(got[0].Error, "already") {
-				t.Fatalf("%v %+v", err, got)
-			}
-			if len(kharej.local) != 1 || len(kharej.imported) != 0 || len(iran.running) != 0 || len(r.hub.Pairs()) != 0 {
-				t.Fatalf("local %v, imported %v, iran %v, pairs %+v", kharej.local, kharej.imported, iran.running, r.hub.Pairs())
-			}
-		})
+	w := newWorld()
+	r := newRig(t)
+	kharej := takenImport{&trialExec{fakeExec: newExec("kharej"), w: w, cores: 16}}
+	iran := &trialExec{fakeExec: newExec("iran"), w: w, cores: 16}
+	r.join("tehran", "10.0.0.1", iran)
+	r.join("frankfurt", "10.0.0.2", kharej)
+	got, err := r.trial(trialReq("tcp"))
+	if err != nil || len(got) != 1 || got[0].OK || got[0].Leftover || !strings.Contains(got[0].Error, "already") {
+		t.Fatalf("%v %+v", err, got)
+	}
+	if len(kharej.local) != 1 || len(kharej.imported) != 0 || len(iran.running) != 0 || len(r.hub.Pairs()) != 0 {
+		t.Fatalf("local %v, imported %v, iran %v, pairs %+v", kharej.local, kharej.imported, iran.running, r.hub.Pairs())
 	}
 }
 

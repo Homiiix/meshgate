@@ -33,7 +33,8 @@ func (e *TunnelExecutor) Metrics(ctx context.Context, req control.MetricsRequest
 	snap := hostSampler.Sample()
 	out.Host = control.HostMetrics{CPUPct: snap.CPUPct, Cores: snap.Cores, MemUsed: snap.MemUsed, MemTotal: snap.MemTotal,
 		DiskUsed: snap.DiskUsed, DiskTotal: snap.DiskTotal, Load1: snap.Load[0], UptimeSec: snap.UptimeSec,
-		NetRx: snap.RxTotal, NetTx: snap.TxTotal, Caps: []string{control.CapTrial2}, MemAvailable: snap.MemAvailable}
+		NetRx: snap.RxTotal, NetTx: snap.TxTotal, MemAvailable: snap.MemAvailable,
+		Caps: []string{control.CapTrial2, control.CapRemoveTest, control.CapFreshImport}}
 
 	st, err := e.store()
 	if err != nil {

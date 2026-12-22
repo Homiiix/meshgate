@@ -581,11 +581,12 @@ func TestUnresolvedLeftoverQuarantinesItsConflicts(t *testing.T) {
 }
 
 // A server that comes back older in the middle of a test: tunnels that wait
-// for their speed test must not be measured by the old plan, no new method
-// starts, all are removed, and the test says why.
+// for their speed test are not measured, no new method starts, and the test
+// says why. That server keeps its ends until it is updated.
 func TestTrialStopsWhenAServerIsDowngraded(t *testing.T) {
 	for _, side := range []string{"iran", "kharej"} {
 		t.Run(side, func(t *testing.T) {
+			hub.SetTrialTimers(t, time.Second, 50*time.Millisecond, 100*time.Millisecond)
 			w := newWorld()
 			r, iran, kharej := trialRig(t, w)
 			id, other := r.nodeIDs()
@@ -604,7 +605,7 @@ func TestTrialStopsWhenAServerIsDowngraded(t *testing.T) {
 			req := trialReq("gre", "ipip", "tcp", "vxlan", "ws", "udp")
 			req.Concurrency = 4
 			got, err := r.trial(req)
-			if err == nil || !strings.Contains(err.Error(), "older") {
+			if err == nil || !strings.Contains(err.Error(), updateAll) {
 				t.Fatalf("err = %v", err)
 			}
 			if len(got) != 4 || len(w.speeds) != 1 {
@@ -621,10 +622,12 @@ func TestTrialStopsWhenAServerIsDowngraded(t *testing.T) {
 			if silent < 3 {
 				t.Errorf("%d methods not measured, want the 3 that waited", silent)
 			}
-			w.check(t)
-			if ps := r.hub.Pairs(); len(ps) != 0 {
-				t.Errorf("left: %+v", ps)
+			if ps := r.hub.Pairs(); len(ps) != 4 || len(ex.removals()) != 0 {
+				t.Errorf("removed %v, left: %+v", ex.removals(), ps)
 			}
+			r.swap(id, func() { ex.old.Store(false) })
+			r.wait("the leftovers to be removed", func() bool { return len(r.hub.Pairs()) == 0 })
+			w.check(t)
 		})
 	}
 }

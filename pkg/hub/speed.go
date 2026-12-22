@@ -11,11 +11,10 @@ import (
 )
 
 // Throughput check: after a tunnel works, its Iran end uploads through it to
-// the Kharej server and downloads back. A trial between current servers
-// measures time windows (control.SpeedPlan); the Test button and older
-// servers move a 100 MiB "file" each way. Below SlowMbps in either direction
-// the tunnel is flagged slow (Iranian lines often pass small probes while
-// bulk transfer, UDP especially, crawls).
+// the Kharej server and downloads back. A trial measures time windows
+// (control.SpeedPlan); the Test button moves a 100 MiB "file" each way. Below
+// SlowMbps in either direction the tunnel is flagged slow (Iranian lines often
+// pass small probes while bulk transfer, UDP especially, crawls).
 const (
 	SlowMbps         = 300
 	speedTestBytes   = 100 << 20
@@ -79,13 +78,11 @@ func (h *Hub) measureTrialSpeed(ctx context.Context, p Pair, plan *control.Speed
 				}
 			})
 		})
-		if !plan.LegacyResponder {
-			polls.Go(func() {
-				h.watchSpeed(ctx, p.Kharej, p.ID, p.KharejTunnel, func(r control.SpeedLiveResult) {
-					kharejLoad = append(kharejLoad, r.Load)
-				})
+		polls.Go(func() {
+			h.watchSpeed(ctx, p.Kharej, p.ID, p.KharejTunnel, func(r control.SpeedLiveResult) {
+				kharejLoad = append(kharejLoad, r.Load)
 			})
-		}
+		})
 	}
 	r, err := h.Call(ctx, p.Iran, p.ID, control.ActSpeed, control.SpeedPayload{Name: p.IranTunnel, Bytes: speedTestBytes, Seconds: speedTestSeconds, Plan: plan})
 	cancel()

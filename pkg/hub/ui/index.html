@@ -578,7 +578,7 @@ let V=null,verFetched=0,verBusy=false,hubUpd=null,hubUpdLoaded=false,updPolling=
 const semver=s=>{const m=/^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?/.exec(String(s||"").trim());return m?{n:[+m[1],+m[2],+m[3]],pre:m[4]||""}:null};
 function vNewer(a,b){const x=semver(a),y=semver(b);if(!x||!y)return false;for(let i=0;i<3;i++)if(x.n[i]!==y.n[i])return x.n[i]>y.n[i];
   if(x.pre===y.pre)return false;if(!x.pre)return true;if(!y.pre)return false;return x.pre>y.pre}
-const nodeOld=n=>{const hv=S.hub?.version;return !!hv&&(n.software||"")!==hv&&!vNewer(n.software,hv)};
+const nodeOld=n=>{const hv=S.hub?.version;return !!hv&&((n.software||"")!==hv?!vNewer(n.software,hv):!!n.cannot_test)};
 const updatable=()=>S.nodes.filter(n=>n.online&&!n.updating&&nodeOld(n));
 async function api(method,path,body){
   // Bound periodic reads through body consumption, never cancel a deployment.
@@ -955,7 +955,8 @@ function reliability(r){
     (r?.unstable?' <span class="small lat">unstable (&gt;20% difference)</span>':'');
 }
 function renderTesting(){
-  const key=JSON.stringify(S.nodes.map(n=>[n.id,n.name,n.online]));
+  // The version too: an updated server may no longer be refused.
+  const key=JSON.stringify(S.nodes.map(n=>[n.id,n.name,n.online,n.software,!!n.cannot_test]));
   if(key!==serverOptions){
     const last=S.trial||Object.values(S.last_trials||{}).sort((a,b)=>new Date(b.finished)-new Date(a.finished))[0];
     const a=$('tIran'),b=$('tKharej'),iran=a.value||last?.iran,kharej=b.value||last?.kharej;

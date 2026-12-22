@@ -85,6 +85,9 @@ type NodeView struct {
 	Software    string    `json:"software,omitempty"`
 	Updating    bool      `json:"updating,omitempty"`
 	UpdateError string    `json:"update_error,omitempty"`
+	// CannotTest: the server said that it lacks what tests need, so it needs
+	// an update even if its version string is the hub's.
+	CannotTest bool `json:"cannot_test,omitempty"`
 }
 
 type nodeUpdate struct {
@@ -92,6 +95,8 @@ type nodeUpdate struct {
 	From     string    // version the node ran before
 	Err      string
 	Launched time.Time // installer started (the node answered or dropped while restarting)
+	session  *conn     // that got the update
+	tooOld   bool      // the node could not run tests then (see settleNodeUpdate)
 }
 
 // PairSpec is what the owner asks for: one tunnel between two servers.
@@ -129,10 +134,9 @@ type Pair struct {
 	// the owner takes it over.
 	TestID string `json:"test_id,omitempty"`
 
-	// Known only to the hub process that runs the test.
-	testToken              string // the secret TestID is derived from
-	iranMade, kharejMade   bool   // the server said that it created the tunnel
-	iranKnown, kharejKnown bool   // the server answered the create or import
+	// The secret TestID is derived from, known only to the hub process that
+	// runs the test.
+	testToken string
 }
 
 type joinRec struct {
@@ -163,6 +167,7 @@ type conn struct {
 	done    chan struct{} // closed when the connection is gone
 	once    sync.Once
 	since   time.Time
+	canTest atomic.Pointer[bool] // what the server said in this session; nil: not asked yet
 }
 
 func newConn(ws *websocket.Conn) *conn {
@@ -374,8 +379,9 @@ func (h *Hub) Nodes() []NodeView {
 		}
 	}
 	for _, n := range h.st.Nodes {
-		_, online := h.conns[n.ID]
-		v := NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), Online: online, LastSeen: n.LastSeen, Software: n.Software}
+		c, online := h.conns[n.ID]
+		v := NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), Online: online, LastSeen: n.LastSeen, Software: n.Software,
+			CannotTest: online && c.tooOld()}
 		if u := h.updates[n.ID]; u != nil {
 			v.Updating, v.UpdateError = u.status(now)
 		}
@@ -575,6 +581,9 @@ func (h *Hub) updatePair(id string, f func(*Pair)) (Pair, error) {
 	if !ok {
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
 	}
+	// Only its LastError tells such a pair from the owner's: mark it before
+	// that changes. Taking it over clears the mark.
+	p.Trial = p.Trial || isOldLeftover(*p)
 	f(p)
 	p.Updated = time.Now()
 	return *p, h.saveLocked()
@@ -641,6 +650,12 @@ func (h *Hub) Call(ctx context.Context, nodeID, pairID, action string, payload a
 // the node's earlier changes is bounded by ctx only: the operation is signed
 // and its time starts when it is its turn.
 func (h *Hub) callWithin(ctx context.Context, limit time.Duration, nodeID, pairID, action string, payload any) (control.Report, error) {
+	return h.callOn(ctx, nil, limit, nodeID, pairID, action, payload)
+}
+
+// callOn is callWithin with a last check when it is the operation's turn, right
+// before it is sent over session c: if ready refuses, nothing is sent.
+func (h *Hub) callOn(ctx context.Context, ready func(c *conn) error, limit time.Duration, nodeID, pairID, action string, payload any) (control.Report, error) {
 	c, err := h.connOf(nodeID)
 	if err != nil {
 		return control.Report{}, err
@@ -656,6 +671,12 @@ func (h *Hub) callWithin(ctx context.Context, limit time.Duration, nodeID, pairI
 			return control.Report{}, fmt.Errorf("%s on node timed out: %w", action, err)
 		}
 		if c, err = h.connOf(nodeID); err != nil { // it may have reconnected meanwhile
+			release()
+			return control.Report{}, err
+		}
+	}
+	if ready != nil {
+		if err := ready(c); err != nil {
 			release()
 			return control.Report{}, err
 		}
@@ -681,8 +702,7 @@ func (h *Hub) callWithin(ctx context.Context, limit time.Duration, nodeID, pairI
 		go func() {
 			defer over()
 			select {
-			case r := <-ch:
-				h.noteAnswer(pairID, action, r)
+			case <-ch:
 			case <-c.done:
 			}
 		}()
@@ -810,7 +830,6 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 
 	if _, err := h.updatePair(id, func(q *Pair) {
 		q.State, q.LastError, q.Revision = StateDeploying, "", q.Revision+1
-		q.Trial = q.Trial && isTrialPairName(q.Name) // a leftover deployed on purpose is the owner's now
 	}); err != nil {
 		return Pair{}, err
 	}
@@ -823,6 +842,11 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 			return h.fail(id, fmt.Errorf("could not remove the previous tunnel, so nothing was redeployed: %w", errors.Join(errs...)))
 		}
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel, q.KharejTunnel, q.TestID = "", "", "" })
+	}
+	if !activeTrial(p) {
+		// A leftover deployed on purpose is the owner's now, but not before
+		// the test tunnel is gone: until then only its identity may remove it.
+		_, _ = h.updatePair(id, func(q *Pair) { q.Trial = false })
 	}
 
 	// Read before asking: a test tunnel that a server completes meanwhile is
@@ -958,18 +982,29 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 	cutOff := func(err error) bool {
 		return ctx.Err() != nil || trial && errors.Is(err, context.DeadlineExceeded)
 	}
+	call := func(node, action string, payload any) (r control.Report, sent bool, err error) {
+		if activeTrial(p) {
+			return h.callTest(ctx, limit, p, node, action, payload)
+		}
+		r, err = h.callWithin(ctx, limit, node, id, action, payload)
+		return r, true, err
+	}
+	var iranWas, kharejWas string // what an earlier attempt could not remove
 	if trial {
 		// Recorded before it exists: if the answer is lost, or the hub dies,
 		// the name still says what to remove.
 		if _, err := h.updatePair(id, func(q *Pair) {
+			iranWas, kharejWas = q.IranTunnel, q.KharejTunnel
 			q.IranTunnel = tc.Name
-			q.iranMade, q.iranKnown, q.kharejMade, q.kharejKnown = false, false, false, false
 		}); err != nil {
 			return created, imported, false, err
 		}
 	}
-	r, err := h.callWithin(ctx, limit, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
-	h.noteAnswer(id, control.ActCreate, r)
+	r, sent, err := call(p.Iran, control.ActCreate, control.CreatePayload{Tunnel: tc})
+	if !sent {
+		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = iranWas })
+		return created, imported, false, err
+	}
 	if err != nil {
 		if cutOff(err) { // the node may still finish the create
 			_ = h.rollback(id, p.Iran, tc.Name, "", "")
@@ -989,8 +1024,12 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 		}
 	})
 
-	r, err = h.callWithin(ctx, limit, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address(), Fresh: activeTrial(p)})
-	h.noteAnswer(id, control.ActImport, r)
+	r, sent, err = call(p.Kharej, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address(), Fresh: activeTrial(p)})
+	if !sent {
+		_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = kharejWas })
+		_ = h.rollback(id, p.Iran, created.Name, "", "")
+		return created, imported, false, err
+	}
 	if err != nil {
 		kharejName := ""
 		if cutOff(err) { // the import may still complete there
@@ -1011,23 +1050,6 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 
 // StateStopped is a pair the owner stopped; tests do not overwrite it.
 const StateStopped = "stopped"
-
-// noteAnswer records in memory whether a server made a test tunnel or refused
-// it. The answer may come after the hub stopped waiting for it.
-func (h *Hub) noteAnswer(pairID, action string, r control.Report) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	q := h.st.Pairs[pairID]
-	if q == nil || !activeTrial(*q) || !r.OK && r.Error == "" {
-		return
-	}
-	switch action {
-	case control.ActCreate:
-		q.iranMade, q.iranKnown = r.OK, true
-	case control.ActImport:
-		q.kharejMade, q.kharejKnown = r.OK, true
-	}
-}
 
 // Test probes a deployed pair from both servers, retrying while the tunnel
 // comes up, and records the verdict. It takes the pair lock, so it never races
@@ -1162,11 +1184,11 @@ func (h *Hub) rollback(pairID, iranNode, iranTunnel, kharejNode, kharejTunnel st
 		defer cancel()
 		var err error
 		if p.Trial || isOldLeftover(p) {
-			_, err = h.removeTest(ctx, rollbackBudget, node, testOf(p, node, name))
+			_, err = h.removeTest(ctx, rollbackBudget, node, testOf(p, name))
 		} else {
 			_, err = h.callWithin(ctx, rollbackBudget, node, pairID, control.ActRemove, control.NamePayload{Name: name})
 		}
-		if n, ok := h.node(node); err != nil && ok && !errors.Is(err, ErrOffline) { // that one names the server
+		if n, ok := h.node(node); err != nil && ok && !errors.Is(err, ErrOffline) && !errors.Is(err, errOldServer) { // these name the server
 			err = fmt.Errorf("%s: %w", n.Name, err)
 		}
 		return err
@@ -1200,7 +1222,7 @@ func (h *Hub) teardown(ctx context.Context, p Pair) []error {
 		}
 		var err error
 		if p.Trial || p.TestID != "" || isOldLeftover(p) {
-			t := testOf(p, node, name)
+			t := testOf(p, name)
 			t.byOwner = true
 			if !p.Trial && !isOldLeftover(p) { // taken over: the owner may have changed it since
 				t.id, t.method = "", ""
@@ -1238,13 +1260,17 @@ func (h *Hub) removePair(ctx context.Context, id string, force bool) error {
 	if !ok {
 		return fmt.Errorf("unknown pair %q", id)
 	}
-	if errs := h.teardown(ctx, p); len(errs) > 0 && !force {
+	errs := h.teardown(ctx, p)
+	if len(errs) > 0 && !force {
 		err := errors.Join(errs...)
 		_, _ = h.updatePair(id, func(q *Pair) { q.State, q.LastError = StateDegraded, "remove: "+err.Error() })
 		return err
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if len(errs) > 0 && p.Trial && p.TestID != "" {
+		h.recordTestLocked(p) // the server's list is searched for it later
+	}
 	delete(h.st.Pairs, id)
 	return h.saveLocked()
 }

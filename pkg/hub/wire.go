@@ -254,38 +254,6 @@ func hidesBackup(t control.TunnelStatus) bool {
 	return len(t.Peers) == 0 && (!ok || !m.L4() && !m.Addon())
 }
 
-// losesIPsec names a tunnel that would, or on an older server could, lose its
-// encryption if t is removed; all is what the server lists. peer is the other
-// server, empty if any may be.
-func (h *Hub) losesIPsec(node, peer string, t control.TunnelStatus, all []control.TunnelStatus) string {
-	if !touchesIPsec(t.Method) && !touchesIPsec(t.BackupMethod) {
-		return ""
-	}
-	address := ""
-	if n, ok := h.node(peer); ok {
-		address = n.Address()
-	}
-	hidden := unrecorded(node, all, h.Pairs())
-	for _, o := range all {
-		if o.Name == t.Name || !reaches(o, address) {
-			continue
-		}
-		if o.Method == "xfrm-ipsec" || o.BackupMethod == "xfrm-ipsec" || hidesBackup(o) && slices.ContainsFunc(hidden, func(x control.TunnelStatus) bool { return x.Name == o.Name }) {
-			return o.Name
-		}
-	}
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	for id := range h.st.Nodes {
-		if id != node && (peer == "" || id == peer) {
-			if name := stripsIPsec("vti", h.wireUsersLocked("", node, id)); name != "" {
-				return name
-			}
-		}
-	}
-	return ""
-}
-
 // untracked lists the tunnels on a server that no pair of the hub records.
 func (h *Hub) untracked(ctx context.Context, node string) ([]control.TunnelStatus, error) {
 	// Before and after: a tunnel may be recorded or removed meanwhile.
@@ -344,22 +312,6 @@ func stripsIPsec(method string, others []wireUser) string {
 		}
 	}
 	return ""
-}
-
-// nameFree makes sure that an older Kharej server has no tunnel with the name
-// of a new test tunnel: its import would replace that one. Newer servers check
-// it themselves (control.ImportPayload.Fresh), and so does every create.
-func (h *Hub) nameFree(ctx context.Context, id string) error {
-	p, _ := h.Pair(id)
-	all, err := h.listTunnels(ctx, p.Kharej)
-	if err != nil {
-		return fmt.Errorf("not tried: %s did not list its tunnels: %w", h.nodeName(p.Kharej), err)
-	}
-	name := kharejTunnelName(p.Name)
-	if slices.ContainsFunc(all, func(t control.TunnelStatus) bool { return t.Name == name }) {
-		return fmt.Errorf("not tried: %s already has a tunnel named %q", h.nodeName(p.Kharej), name)
-	}
-	return nil
 }
 
 func (h *Hub) nodeName(id string) string {

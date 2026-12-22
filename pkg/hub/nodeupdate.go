@@ -31,7 +31,7 @@ func (h *Hub) StartNodeUpdate(id string) error {
 		return errors.New("this hub has no update package; reinstall the hub from the offline bundle so it can update servers")
 	}
 	h.cmu.Lock()
-	_, online := h.conns[id]
+	c, online := h.conns[id]
 	h.cmu.Unlock()
 	if !online {
 		return fmt.Errorf("%s is offline; connect it before updating", n.Name)
@@ -51,7 +51,7 @@ func (h *Hub) StartNodeUpdate(id string) error {
 			return fmt.Errorf("%s is already updating", n.Name)
 		}
 	}
-	u := &nodeUpdate{Started: time.Now(), From: n.Software}
+	u := &nodeUpdate{Started: time.Now(), From: n.Software, session: c, tooOld: c.tooOld()}
 	h.updates[id] = u
 	h.umu.Unlock()
 
@@ -97,7 +97,7 @@ func (h *Hub) StartAllNodeUpdates() (UpdateAllResult, error) {
 	}
 	var res UpdateAllResult
 	for _, n := range h.Nodes() {
-		if !n.Online || n.Updating || !nodeNeedsUpdate(n.Software, version.Version) {
+		if !n.Online || n.Updating || !nodeNeedsUpdate(n.Software, version.Version) && !(n.CannotTest && n.Software == version.Version) {
 			res.Skipped = append(res.Skipped, n.ID)
 			continue
 		}
@@ -158,9 +158,31 @@ func (h *Hub) clearNodeUpdate(id, software string) {
 		delete(h.updates, id)
 		return
 	}
+	if !u.tooOld { // else what the server supports now decides, see settleNodeUpdate
+		u.sameVersion()
+	}
+}
+
+// sameVersion ends an update that changed nothing. h.umu is held.
+func (u *nodeUpdate) sameVersion() {
 	if u.Err == "" && !u.Launched.IsZero() {
-		u.Err = fmt.Sprintf("the server restarted but still runs %s: the hub's update package is that version too, or the installer failed (on the server run: journalctl -u 'meshgate-update-*'). Update the hub first to get a newer version.", software)
+		u.Err = fmt.Sprintf("the server restarted but still runs %s: the hub's update package is that version too, or the installer failed (on the server run: journalctl -u 'meshgate-update-*'). Update the hub first to get a newer version.", u.From)
 		u.Started = time.Now()
+	}
+}
+
+// settleNodeUpdate runs when a server said what it supports. An update of one
+// that could not run tests may bring that without a new version string.
+func (h *Hub) settleNodeUpdate(id string, c *conn) {
+	h.umu.Lock()
+	defer h.umu.Unlock()
+	u := h.updates[id]
+	switch {
+	case u == nil || !u.tooOld || c == u.session:
+	case c.tooOld():
+		u.sameVersion()
+	default:
+		delete(h.updates, id)
 	}
 }
 

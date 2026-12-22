@@ -55,40 +55,20 @@ type TrialEstimate struct {
 	Notes       []string `json:"notes"`
 }
 
-// trialSide is one server of a trial as it was when the trial was planned.
-type trialSide struct {
-	id     string
-	conn   *conn // the session host was read from
-	trial2 bool
-	host   control.HostMetrics
-}
-
 // trialPlan is a checked trial request. It does not change during the run.
 type trialPlan struct {
-	req          TrialRequest // node ids, canonical method names, a real mode
-	selection    string       // preset name or "custom"
-	settings     control.TrialSettings
-	window       time.Duration // how long a running tunnel may take to answer
-	iran, kharej trialSide
-	basePort     int // each worker forwards its own port from here up; 0 = req.Ports as given
-	concurrency  int
-	notes        []string
-	seconds      int
+	req         TrialRequest // node ids, canonical method names, a real mode
+	selection   string       // preset name or "custom"
+	settings    control.TrialSettings
+	window      time.Duration // how long a running tunnel may take to answer
+	basePort    int           // each worker forwards its own port from here up; 0 = req.Ports as given
+	concurrency int
+	notes       []string
+	seconds     int
 }
 
 // partial: only some methods were compared, by choice.
 func (p *trialPlan) partial() bool { return p.selection != "shortlist" && p.selection != "all" }
-
-// speedPlan is what the Iran server is asked to measure; nil means the
-// fixed-size transfer older servers know.
-func (p *trialPlan) speedPlan() *control.SpeedPlan {
-	if !p.iran.trial2 {
-		return nil
-	}
-	plan := p.settings.Plan
-	plan.LegacyResponder = !p.kharej.trial2
-	return &plan
-}
 
 // checkTrial validates a request and resolves its servers and methods without
 // changing anything.
@@ -171,33 +151,42 @@ func (h *Hub) EstimateTrial(req TrialRequest) (TrialEstimate, error) {
 func (h *Hub) planTrial(ctx context.Context, req TrialRequest) (*trialPlan, error) {
 	p, err := h.checkTrial(req)
 	if err == nil {
-		h.fitTrial(ctx, p)
+		err = h.fitTrial(ctx, p)
 	}
 	return p, err
 }
 
-// fitTrial fits a checked plan to what both servers can do now.
-func (h *Hub) fitTrial(ctx context.Context, p *trialPlan) {
+// fitTrial fits a checked plan to what both servers can do now, or refuses if
+// one of them cannot run tests.
+func (h *Hub) fitTrial(ctx context.Context, p *trialPlan) error {
+	ids := [2]string{p.req.Iran, p.req.Kharej}
+	var hosts [2]control.HostMetrics
+	var errs [2]error
 	var wg sync.WaitGroup
-	wg.Go(func() { p.iran = h.trialSide(ctx, p.req.Iran) })
-	wg.Go(func() { p.kharej = h.trialSide(ctx, p.req.Kharej) })
+	for i, id := range ids {
+		wg.Go(func() { hosts[i], errs[i] = h.askHost(ctx, id) })
+	}
 	wg.Wait()
+	var old []string
+	for i, id := range ids {
+		switch {
+		case errs[i] == nil && !canTest(hosts[i].Caps):
+			old = append(old, h.nodeName(id))
+		case errs[i] != nil && !errors.Is(errs[i], ErrOffline): // that one names the server
+			errs[i] = fmt.Errorf("%s %w: %v", h.nodeName(id), errSilent, errs[i])
+		}
+	}
+	if len(old) > 0 {
+		return fmt.Errorf("%s: %w", strings.Join(old, " and "), errOldServer)
+	}
+	if err := errors.Join(errs[:]...); err != nil {
+		return err
+	}
 
 	p.notes = []string{}
 	p.concurrency = p.req.Concurrency
 	if p.concurrency == 0 {
-		p.concurrency = autoConcurrency(p.iran.host, p.kharej.host)
-	}
-	switch {
-	case !p.iran.trial2 && !p.kharej.trial2:
-		p.notes = append(p.notes, "Both servers lack trial2: concurrency 1, legacy speed test.")
-	case !p.iran.trial2:
-		p.notes = append(p.notes, "Iran lacks trial2: concurrency 1, legacy speed test.")
-	case !p.kharej.trial2:
-		p.notes = append(p.notes, "Kharej lacks trial2: concurrency 1, limited streams and Iran-only live metrics.")
-	}
-	if len(p.notes) > 0 {
-		p.concurrency = 1
+		p.concurrency = autoConcurrency(hosts[0], hosts[1])
 	}
 	if len(p.req.Ports) == 1 {
 		if n, err := strconv.Atoi(strings.TrimSpace(p.req.Ports[0])); err == nil && n > 0 && n <= 65535 {
@@ -213,6 +202,7 @@ func (h *Hub) fitTrial(ctx context.Context, p *trialPlan) {
 		p.notes = append(p.notes, "First-time add-on downloads may vary (30 s allowed per method).")
 	}
 	p.seconds = p.estimate()
+	return nil
 }
 
 func isAddonMethod(name string) bool {
@@ -248,42 +238,23 @@ func (p *trialPlan) estimate() int {
 	if p.req.Mode == "deep" {
 		probe = 10
 	}
-	pass := func(speeds []int, workers int) (ms int) {
-		n := len(speeds)
+	plan := p.settings.Plan
+	speed := 2 * (plan.RampMS + plan.WindowMS + plan.StageMS*len(plan.Streams)) // both directions
+	pass := func(n, workers int) (ms int) {
 		if n == 0 {
 			return 0
 		}
-		for _, s := range speeds {
-			ms += s
-		}
-		return ms + 2000*n + 1000*((probe*n+workers-1)/workers)
+		return speed*n + 2000*n + 1000*((probe*n+workers-1)/workers)
 	}
-	var speeds []int
 	addons := 0
 	for _, name := range p.req.Methods {
 		if isAddonMethod(name) {
 			addons++
 		}
-		speeds = append(speeds, p.speedMS(isAddonMethod(name)))
 	}
-	ms := pass(speeds, p.concurrency) + 30000*addons
-	slices.Sort(speeds)
-	confirm := speeds[len(speeds)-min(p.settings.Confirm, len(speeds)):]
-	ms += pass(confirm, min(p.concurrency, max(1, len(confirm))))
+	confirm := min(p.settings.Confirm, len(p.req.Methods))
+	ms := pass(len(p.req.Methods), p.concurrency) + 30000*addons + pass(confirm, min(p.concurrency, confirm))
 	return (ms + 999) / 1000
-}
-
-// speedMS is how long one method's speed test takes, both directions.
-func (p *trialPlan) speedMS(addon bool) (ms int) {
-	plan := p.speedPlan()
-	if plan == nil {
-		return 2 * speedTestSeconds * 1000
-	}
-	for _, dir := range []byte{'U', 'D'} {
-		d := plan.For(dir, addon)
-		ms += d.RampMS + d.WindowMS + d.StageMS*len(d.Streams)
-	}
-	return ms
 }
 
 // trialConflicts names what each method occupies between two servers. Methods
@@ -360,27 +331,30 @@ func (h *Hub) liveConn(id string) *conn {
 	return h.conns[id]
 }
 
-// trialSide reads what a server can do. A server that does not answer counts
-// as an older one.
-func (h *Hub) trialSide(ctx context.Context, id string) trialSide {
-	c := h.liveConn(id)
-	host, _ := h.askHost(ctx, id)
-	return trialSide{id: id, conn: c, host: host, trial2: slices.Contains(host.Caps, control.CapTrial2)}
-}
-
 // fetchHost asks a server for its metrics, or reuses an answer of the same
-// session that is at most 15 s old. Servers older than ActMetrics report none.
+// session that is at most 15 s old, and notes whether it can run tests.
+// Servers older than ActMetrics report none.
 func (h *Hub) fetchHost(ctx context.Context, id string) (control.HostMetrics, error) {
-	c := h.liveConn(id)
+	c, err := h.connOf(id)
+	if err != nil {
+		return control.HostMetrics{}, err
+	}
 	h.hostMu.Lock()
 	old, ok := h.hosts[id]
 	h.hostMu.Unlock()
-	if ok && c != nil && old.conn == c && time.Since(old.at) < hostInfoFresh {
+	if ok && old.conn == c && time.Since(old.at) < hostInfoFresh {
 		return old.host, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// Longer than the latency probes of a poll that is under way there.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	r, err := h.Call(ctx, id, "", control.ActMetrics, control.MetricsRequest{})
+	same := func(now *conn) error {
+		if now != c {
+			return errOtherSession // its answer would be noted for the wrong one
+		}
+		return nil
+	}
+	r, err := h.callOn(ctx, same, h.opt.OpTimeout, id, "", control.ActMetrics, control.MetricsRequest{})
 	var m control.NodeMetrics
 	switch {
 	case err == nil:
@@ -391,6 +365,9 @@ func (h *Hub) fetchHost(ctx context.Context, id string) (control.HostMetrics, er
 	if err != nil {
 		return control.HostMetrics{}, err
 	}
+	able := canTest(m.Host.Caps)
+	c.canTest.Store(&able)
+	h.settleNodeUpdate(id, c)
 	h.hostMu.Lock()
 	h.hosts[id] = hostInfo{conn: c, at: time.Now(), host: m.Host}
 	h.hostMu.Unlock()

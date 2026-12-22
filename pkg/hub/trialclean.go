@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -128,7 +127,7 @@ func (h *Hub) removeTrialPair(id string) error {
 		return err
 	}
 	defer end()
-	for attempt := 0; attempt < 3 && !errors.Is(err, errUnproven); attempt++ {
+	for attempt := 0; attempt < 3 && !errors.Is(err, errUnproven) && !errors.Is(err, errOldServer); attempt++ {
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * 350 * time.Millisecond)
 		}
@@ -153,7 +152,10 @@ func (h *Hub) noteLeft(id string, err error) {
 	if err == nil || p == nil || !isLeftoverTrial(*p) && !isOldLeftover(*p) {
 		return
 	}
-	what, _, _ := strings.Cut(p.LastError, "; ") // whyNotRemoved or whyInterrupted
+	what := whyNotRemoved
+	if strings.HasPrefix(p.LastError, whyInterrupted) {
+		what = whyInterrupted
+	}
 	if s := what + "; " + err.Error(); s != p.LastError {
 		p.LastError = s
 		_ = h.saveLocked()
@@ -169,72 +171,36 @@ type testTunnel struct {
 	name, method string
 	id           string // control.TestID; empty if unknown
 	pair         string // id of its pair, if there is one
-	peer         string // the other server; empty if unknown
 	byOwner      bool   // the owner asked for the removal, so it needs no proof
 }
 
-func testOf(p Pair, node, name string) testTunnel {
-	t := testTunnel{name: name, method: p.Method, id: p.TestID, pair: p.ID, peer: p.Kharej}
-	if node == p.Kharej {
-		t.peer = p.Iran
-	}
-	return t
+func testOf(p Pair, name string) testTunnel {
+	return testTunnel{name: name, method: p.Method, id: p.TestID, pair: p.ID}
 }
 
 // removeTest removes a test tunnel from a server. Success means that the
 // server has it no more; kept: another tunnel has its name and is left alone.
 // While a tunnel would lose its encryption with it nothing is removed, whether
 // the hub knows that tunnel or not. The server checks both itself, in one step
-// with the removal.
+// with the removal; one that cannot do that keeps the tunnel (errOldServer).
 func (h *Hub) removeTest(ctx context.Context, limit time.Duration, node string, t testTunnel) (kept bool, err error) {
 	if t.id == "" && !t.byOwner {
 		return false, errUnproven
 	}
 	r, err := h.callWithin(ctx, limit, node, t.pair, control.ActRemoveTest, control.RemoveTestPayload{Name: t.name, ID: t.id, Method: t.method})
-	if err == nil {
-		res, err := decodeResult[control.RemoveTestResult](r)
-		if res.Kept != "" {
-			log.Printf("trial cleanup: %s on %s is not the test tunnel and stays: %s", t.name, h.nodeName(node), res.Kept)
-		}
-		return res.Kept != "", err
+	if strings.HasPrefix(r.Error, "unsupported action") {
+		// Its name does not prove that a tunnel is the test's, and nothing
+		// else can be asked there. It stays recorded until the update.
+		return false, fmt.Errorf("%s: %w", h.nodeName(node), errOldServer)
 	}
-	if !strings.HasPrefix(r.Error, "unsupported action") {
+	if err != nil {
 		return false, err
 	}
-	return h.removeTestLegacy(ctx, limit, node, t)
-}
-
-// removeTestLegacy is removeTest for a server that cannot check. It answered
-// in turn, so no create of this tunnel is still running there. That a tunnel
-// is the test's is only believed while the test runs that was told so.
-func (h *Hub) removeTestLegacy(ctx context.Context, limit time.Duration, node string, t testTunnel) (kept bool, err error) {
-	p, _ := h.Pair(t.pair) // now: the answer to the create may just have come
-	made, known := p.iranMade, p.iranKnown
-	if node == p.Kharej {
-		made, known = p.kharejMade, p.kharejKnown
+	res, err := decodeResult[control.RemoveTestResult](r)
+	if res.Kept != "" {
+		log.Printf("trial cleanup: %s on %s is not the test tunnel and stays: %s", t.name, h.nodeName(node), res.Kept)
 	}
-	if known && !made {
-		return true, nil // refused: what has the name was there before
-	}
-	all, err := h.listTunnels(ctx, node)
-	if err != nil {
-		return false, fmt.Errorf("%s was not removed, because the server did not list its tunnels: %w", t.name, err)
-	}
-	i := slices.IndexFunc(all, func(o control.TunnelStatus) bool { return o.Name == t.name })
-	if i < 0 {
-		return false, nil
-	}
-	if t.method != "" && all[i].Method != t.method {
-		return true, nil
-	}
-	if other := h.losesIPsec(node, t.peer, all[i], all); other != "" {
-		return false, fmt.Errorf("removing %q would or could also remove the encryption of the tunnel %q", t.name, other)
-	}
-	if !t.byOwner && !made {
-		return false, errUnproven
-	}
-	_, err = h.callWithin(ctx, limit, node, t.pair, control.ActRemove, control.NamePayload{Name: t.name})
-	return false, err
+	return res.Kept != "", err
 }
 
 func (h *Hub) forgetPair(id string) error {
@@ -260,7 +226,6 @@ func (h *Hub) retireTrialPair(id string) {
 func (h *Hub) retireLocked(p *Pair, why string) {
 	p.Name = h.freeNameLocked("trial-old")
 	p.State, p.LastError = StateDegraded, why+"; delete it"
-	p.iranMade, p.kharejMade, p.iranKnown, p.kharejKnown = false, false, false, false // the test is over
 }
 
 // clearOldTrials removes, before a trial, the test tunnels an earlier one left
@@ -336,10 +301,14 @@ func (h *Hub) removeLost(node, name string, rec testRec) (kept bool, err error) 
 	ctx, cancel := context.WithTimeout(context.Background(), removeTurnWait+rollbackBudget)
 	defer cancel()
 	kept, err = h.removeTest(ctx, rollbackBudget, node, testTunnel{name: name, method: rec.Method, id: rec.ID})
-	if kept {
-		h.mu.Lock()
-		delete(h.st.Tests, testNameKey(node, name)) // ours is not there
-		h.mu.Unlock()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	key := testNameKey(node, name)
+	if cur, ok := h.st.Tests[key]; kept {
+		delete(h.st.Tests, key) // ours is not there
+	} else if ok && err != nil {
+		cur.Seen = time.Now()
+		h.st.Tests[key] = cur
 	}
 	return kept, err
 }
@@ -359,6 +328,9 @@ func (h *Hub) reconcileTrials(node string, c *conn) {
 		case <-c.done:
 			return
 		case <-time.After(wait):
+		}
+		if c.canTest.Load() == nil {
+			_, _ = h.askHost(context.Background(), node) // shows whether it needs an update
 		}
 		ok := h.removeLeftovers(node)
 		if err := h.removeLostTests(node, c.since); err != nil {
@@ -426,6 +398,7 @@ type testRec struct {
 	At     time.Time `json:"at"`
 	ID     string    `json:"id"` // control.TestID
 	Method string    `json:"method"`
+	Seen   time.Time `json:"seen,omitzero"` // when it could not be removed although it was there
 }
 
 const (
@@ -443,7 +416,7 @@ func (h *Hub) noteTestLocked(p *Pair) bool {
 	}
 	now := time.Now()
 	for k, rec := range h.st.Tests {
-		if now.Sub(rec.At) > testNameKeep {
+		if now.Sub(rec.At) > testNameKeep && now.Sub(rec.Seen) > testNameKeep {
 			delete(h.st.Tests, k)
 		}
 	}
@@ -454,6 +427,21 @@ func (h *Hub) noteTestLocked(p *Pair) bool {
 	rec := testRec{At: now, ID: p.TestID, Method: p.Method}
 	h.st.Tests[iran], h.st.Tests[kharej] = rec, rec
 	return true
+}
+
+// recordTestLocked keeps what identifies a leftover whose pair is forgotten.
+// h.mu is held.
+func (h *Hub) recordTestLocked(p Pair) {
+	if h.st.Tests == nil {
+		h.st.Tests = map[string]testRec{}
+	}
+	rec := testRec{At: time.Now(), ID: p.TestID, Method: p.Method}
+	if p.IranTunnel != "" {
+		h.st.Tests[testNameKey(p.Iran, p.IranTunnel)] = rec
+	}
+	if p.KharejTunnel != "" {
+		h.st.Tests[testNameKey(p.Kharej, p.KharejTunnel)] = rec
+	}
 }
 
 // forgetTestLocked: a test tunnel is the owner's from now on. h.mu is held.

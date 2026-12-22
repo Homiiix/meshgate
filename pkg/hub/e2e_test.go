@@ -33,6 +33,7 @@ type fakeExec struct {
 	removeErr error
 	running   map[string]bool
 	failNext  string
+	outer     node.Executor // the type that embeds this one, see rig.join
 }
 
 func newExec(role string) *fakeExec { return &fakeExec{role: role, running: map[string]bool{}} }
@@ -143,6 +144,28 @@ func (f *fakeExec) removeTest(p control.RemoveTestPayload, local []control.Tunne
 	return control.RemoveTestResult{}, remove(p.Name)
 }
 
+func (f *fakeExec) bind(outer node.Executor) { f.outer = outer }
+
+// RemoveTest and Metrics make every fake a current server. The ones that stand
+// for an older server answer for themselves, or are an olderNode.
+func (f *fakeExec) RemoveTest(p control.RemoveTestPayload) (control.RemoveTestResult, error) {
+	remove := f.Remove
+	if f.outer != nil {
+		remove = f.outer.Remove
+	}
+	return f.removeTest(p, nil, remove)
+}
+
+func (f *fakeExec) Metrics(context.Context, control.MetricsRequest) (control.NodeMetrics, error) {
+	return control.NodeMetrics{Host: control.HostMetrics{Caps: allCaps}}, nil
+}
+
+// allCaps is what a current server says it supports.
+var allCaps = []string{"trial2", "remove-test", "fresh-import"}
+
+// olderNode has none of the optional actions, metrics included.
+type olderNode struct{ node.Executor }
+
 func (f *fakeExec) Test(ctx context.Context, name string) (control.TestResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -180,6 +203,9 @@ func newRig(t *testing.T) *rig {
 // join enrolls a node and starts its control loop; returns the node id.
 func (r *rig) join(name, publicIP string, ex node.Executor) string {
 	r.t.Helper()
+	if b, ok := ex.(interface{ bind(node.Executor) }); ok {
+		b.bind(ex)
+	}
 	tok, err := r.hub.NewJoinToken(time.Minute)
 	if err != nil {
 		r.t.Fatal(err)

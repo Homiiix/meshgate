@@ -41,7 +41,8 @@ type HostMetrics struct {
 	UptimeSec int64   `json:"uptime_sec"`
 	NetRx     uint64  `json:"net_rx"`
 	NetTx     uint64  `json:"net_tx"`
-	// Caps lists what this node supports (CapTrial2); older nodes send none.
+	// Caps lists what this node supports (CapTrial2 and so on); older nodes
+	// send none.
 	Caps         []string `json:"caps,omitempty"`
 	MemAvailable uint64   `json:"mem_available,omitempty"` // bytes
 }
@@ -49,6 +50,12 @@ type HostMetrics struct {
 // CapTrial2: planned speed tests, trial probes, ActSpeedLive, and probes that
 // do not queue behind a deploy.
 const CapTrial2 = "trial2"
+
+// What a server must promise before a hub makes test tunnels on it.
+const (
+	CapRemoveTest  = "remove-test"  // ActRemoveTest: removes a test tunnel only if it still is one
+	CapFreshImport = "fresh-import" // ImportPayload.Fresh: never replaces a tunnel
+)
 
 // NodeMetrics is the answer to ActMetrics.
 type NodeMetrics struct {

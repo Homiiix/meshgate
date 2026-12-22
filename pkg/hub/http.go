@@ -524,7 +524,7 @@ func (s *web) startTrial(w http.ResponseWriter, r *http.Request) {
 // trialStatusCode: a trial that cannot start now is not a bad request.
 func trialStatusCode(err error) int {
 	switch {
-	case errors.Is(err, errTrialRunning), errors.Is(err, errMoving):
+	case errors.Is(err, errTrialRunning), errors.Is(err, errMoving), errors.Is(err, errOldServer), errors.Is(err, errSilent), errors.Is(err, ErrOffline):
 		return http.StatusConflict
 	case errors.Is(err, errHubClosing):
 		return http.StatusServiceUnavailable
@@ -541,7 +541,7 @@ func (s *web) estimateTrial(w http.ResponseWriter, r *http.Request) {
 	}
 	e, err := s.h.EstimateTrial(req)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+		writeErr(w, trialStatusCode(err), err)
 		return
 	}
 	writeJSON(w, http.StatusOK, e)

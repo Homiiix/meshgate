@@ -87,9 +87,32 @@ func (f *fakeServer) Test(ctx context.Context, name string) (control.TestResult,
 	return control.TestResult{Name: name, OK: f.running[name], RTTms: 42}, nil
 }
 
+func (f *fakeServer) RemoveTest(p control.RemoveTestPayload) (control.RemoveTestResult, error) {
+	return control.RemoveTestResult{}, f.Remove(p.Name)
+}
+
+func (f *fakeServer) Metrics(context.Context, control.MetricsRequest) (control.NodeMetrics, error) {
+	return control.NodeMetrics{Host: control.HostMetrics{Caps: []string{control.CapTrial2, control.CapRemoveTest, control.CapFreshImport}}}, nil
+}
+
+// oldServer has none of the optional actions but the update, which brings it
+// back as a current server.
+type oldServer struct {
+	node.Executor
+	update func()
+}
+
+func (o oldServer) Update(context.Context) error {
+	time.AfterFunc(50*time.Millisecond, o.update) // the installer restarts the service
+	return nil
+}
+
 // cliHub runs a hub with two joined fake servers and its admin socket; it
 // returns the state directory the CLI talks to.
-func cliHub(t *testing.T) string {
+func cliHub(t *testing.T) string { return cliHubWith(t, "") }
+
+// cliHubWith is cliHub where the named server is an oldServer.
+func cliHubWith(t *testing.T, old string) string {
 	t.Helper()
 	cert, err := hub.SelfSignedCert([]string{"127.0.0.1"})
 	if err != nil {
@@ -101,7 +124,13 @@ func cliHub(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := hub.New(hub.Options{Dir: dir, CertSHA256: hex.EncodeToString(sum[:])})
+	bundle := t.TempDir()
+	for _, f := range []string{"install.sh", "SHA256SUMS", "meshgate-kernel.sh", "meshgate-linux-amd64"} {
+		if err := os.WriteFile(filepath.Join(bundle, f), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h, err := hub.New(hub.Options{Dir: dir, CertSHA256: hex.EncodeToString(sum[:]), BundleDir: bundle})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +156,13 @@ func cliHub(t *testing.T) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		go node.Run(ctx, nd, &fakeServer{role: n.role, running: map[string]bool{}})
+		current := &fakeServer{role: n.role, running: map[string]bool{}}
+		if n.name == old {
+			octx, stop := context.WithCancel(ctx)
+			go node.Run(octx, nd, oldServer{current, func() { stop(); go node.Run(ctx, nd, current) }})
+		} else {
+			go node.Run(ctx, nd, current)
+		}
 		deadline := time.Now().Add(5 * time.Second)
 		for {
 			online := false
@@ -253,6 +288,38 @@ func TestCLIFindsTheBestMethodAndUsesIt(t *testing.T) {
 	// The old command name and flags still work.
 	code, out = mg(t, dir, "trial", "-iran", "tehran", "-kharej", "frankfurt", "-methods", "gre")
 	want(t, code, out, 0, "1 of 1 methods worked")
+}
+
+// The refusal names a command, and that command must help: also for a server
+// that lacks what tests need but has the hub's version string.
+func TestCLIRefusesATestOnAnOldServerUntilItIsUpdated(t *testing.T) {
+	for _, old := range []string{"tehran", "frankfurt"} {
+		t.Run(old, func(t *testing.T) {
+			dir := cliHubWith(t, old)
+			test := []string{"test", "-iran", "tehran", "-kharej", "frankfurt", "-methods", "gre"}
+			for _, args := range [][]string{test, append(test[:len(test):len(test)], "-detach")} {
+				code, out := mg(t, dir, args...)
+				want(t, code, out, 1, old, "meshgate-hub server update -all")
+			}
+			code, out := mg(t, dir, "tunnels")
+			want(t, code, out, 0, "No tunnels yet")
+			code, out = mg(t, dir, "servers")
+			want(t, code, out, 0, "tehran", "frankfurt")
+			if strings.Contains(out, "offline") {
+				t.Fatalf("a server was disconnected:\n%s", out)
+			}
+
+			code, out = mg(t, dir, "server", "update", "-all")
+			want(t, code, out, 0, "Updating "+old, old+" now runs")
+			if n := strings.Count(out, "Updating "); n != 1 {
+				t.Fatalf("%d servers updated, want only %s:\n%s", n, old, out)
+			}
+			code, out = mg(t, dir, test...)
+			want(t, code, out, 0, "1 of 1 methods worked")
+			code, out = mg(t, dir, "server", "update", "-all")
+			want(t, code, out, 0, "Every online server already runs")
+		})
+	}
 }
 
 func TestCLIHelpCompletionAndErrors(t *testing.T) {

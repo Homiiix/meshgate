@@ -161,16 +161,20 @@ Persist the unique `tr-` + five hex name, pair ID and both node IDs before first
 
 ## Compatibility
 
-`trial2` is per connected host. Repeat notes verbatim in estimate, view, dashboard and CLI. Missing caps or metrics counts as old. No compatibility note for two capable nodes.
+**Superseded in round 4 (client decision, overrides D13 and criterion 9 for a new hub with old nodes).** A hub runs tests only between servers that both advertise, in `HostMetrics.Caps`, `trial2`, `remove-test` (`ActRemoveTest`: removes a tunnel only if it still is the test's) and `fresh-import` (`ImportPayload.Fresh`: never replaces a tunnel). `trial2` alone, a version string, or no answer is not enough. Estimate, `POST /api/trial`, the admin `POST /trial`, `Trial` and `StartTrial` refuse before anything is created, with HTTP 409:
 
-| Hub / Iran / Kharej | Behavior | Note |
-|---|---|---|
-| new / old / new | C=1, no plan, legacy probe and speed, no Iran live | `Iran lacks trial2: concurrency 1, legacy speed test.` |
-| new / new / old | C=1, planned Iran, old responder limits above, legacy Kharej Test, Iran-only evidence | `Kharej lacks trial2: concurrency 1, limited streams and Iran-only live metrics.` |
-| new / old / old | C=1, legacy both, no live | `Both servers lack trial2: concurrency 1, legacy speed test.` |
-| old / new / either | existing NamePayload and nil plan → unchanged fixed-size transfer; ignores additive metrics | none |
+`NAMES: the MeshGate there is too old to make and remove test tunnels safely; update your servers with: meshgate-hub server update -all`
 
-Legacy speed means 4 streams, 100 MiB/direction and 25 s limit, no timed peak/search. Keep requested Deep repeat when possible, not a claim of 20 s windows on legacy Iran. On reconnect losing capability do not continue a parallel plan blindly; drain and report the change.
+- The answer holds for one session. Create and import are sent only while both servers are in the sessions in which they said so, checked when it is the operation's turn. A server that comes back older stops the test.
+- A test tunnel is never removed by name (`ActRemove`), not in rollback, cancel, reconnect, restart, nor when the owner deletes, edits or deploys a leftover. On a server without `remove-test` it stays recorded with its identity and is retried after the update; a tunnel that replaced it is left alone.
+- Old servers stay connected, their other tunnels work as before, and both update-all commands include a server that lacks these capabilities although it has the hub's version string (`cannot_test` in the node view).
+
+| Hub / Iran / Kharej | Behavior |
+|---|---|
+| new / either or both old | refused, see above |
+| old / new / either | existing NamePayload and nil plan → unchanged fixed-size transfer; ignores additive metrics |
+
+`SpeedPlan.LegacyResponder` and the node's limits for it remain only for hubs from before this change.
 
 ## Verification map (proposed tests, not baseline symbols)
 
