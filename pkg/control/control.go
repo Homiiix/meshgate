@@ -47,6 +47,11 @@ const (
 	ActStatus = "status" // report one tunnel's (or all tunnels') state
 	ActTest   = "test"   // probe the tunnel end to end
 
+	// ActRemoveTest removes a test tunnel, but only if it still is one and no
+	// other tunnel loses its encryption with it. Payload RemoveTestPayload;
+	// result RemoveTestResult. A node that cannot check refuses the action.
+	ActRemoveTest = "remove-test"
+
 	// Groups: one public port on this (Iran) server served by several member
 	// tunnels, with failover. Payload GroupPayload / NamePayload.
 	ActGroupPut    = "group-put"    // create or replace a group; returns the stored group

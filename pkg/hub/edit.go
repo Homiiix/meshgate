@@ -94,7 +94,7 @@ func (h *Hub) EditPair(ctx context.Context, id string, s PairSpec) (Pair, error)
 	}
 	_, err = h.updatePair(id, func(q *Pair) {
 		q.PairSpec = s
-		q.IranTunnel, q.KharejTunnel = "", ""
+		q.IranTunnel, q.KharejTunnel, q.TestID = "", "", ""
 		q.IranTest, q.KharejTest = nil, nil
 		q.State, q.LastError = StatePending, ""
 		q.Trial = false

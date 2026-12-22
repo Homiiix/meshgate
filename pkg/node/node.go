@@ -68,6 +68,12 @@ type TrialTester interface {
 	TrialTest(ctx context.Context, p control.TestPayload) (control.TestResult, error)
 }
 
+// TestRemover is implemented by nodes that check a test tunnel's identity
+// before they remove it.
+type TestRemover interface {
+	RemoveTest(p control.RemoveTestPayload) (control.RemoveTestResult, error)
+}
+
 // LiveSpeeder is implemented by nodes that report a running speed test.
 type LiveSpeeder interface {
 	SpeedLive(ctx context.Context, p control.NamePayload) (control.SpeedLiveResult, error)
@@ -457,6 +463,20 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 			return fail(err)
 		}
 		res, err := ex.Import(p)
+		if err != nil {
+			return fail(err)
+		}
+		result = res
+	case control.ActRemoveTest:
+		rx, ok := ex.(TestRemover)
+		if !ok {
+			return fail(fmt.Errorf("unsupported action %q", op.Action))
+		}
+		var p control.RemoveTestPayload
+		if err := json.Unmarshal(op.Payload, &p); err != nil {
+			return fail(err)
+		}
+		res, err := rx.RemoveTest(p)
 		if err != nil {
 			return fail(err)
 		}

@@ -504,8 +504,9 @@ func TestReconnectRemovesOnlyTheHubsOwnTestTunnels(t *testing.T) {
 	}
 	lost := iran.created[0].Name
 	iran.fakeExec.mu.Lock()
-	iran.local = []control.TunnelStatus{{Name: "trial", Method: "gre"}, {Name: "tr-abcde", Method: "tcp"}, {Name: lost, Method: "gre"}}
-	iran.statusFail = 2 // an unanswered question is asked again
+	iran.local = []control.TunnelStatus{{Name: "trial", Method: "gre"}, {Name: "tr-abcde", Method: "tcp"}}
+	iran.running[lost] = true // created after all, with the secret the hub gave it
+	iran.statusFail = 2       // an unanswered question is asked again
 	iran.fakeExec.mu.Unlock()
 	a, _ := r.nodeIDs()
 	r.hub.DropNodeForTest(a)
@@ -523,7 +524,7 @@ func TestTrialPreflightNeedsTheTunnelList(t *testing.T) {
 	iran.local = []control.TunnelStatus{{Name: "tr-0a6f05d", Method: "gre"}}
 	iran.statusFail = 1
 	got, err := r.trial(trialReq("gre"))
-	if err != nil || len(got) != 1 || !got[0].OK || iran.has("tr-0a6f05d") {
+	if err != nil || len(got) != 1 || !got[0].OK || !iran.has("tr-0a6f05d") {
 		t.Fatalf("one failed question: %v %+v", err, got)
 	}
 	n := len(iran.created)

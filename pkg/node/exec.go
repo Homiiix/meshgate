@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"crypto/hmac"
+	"errors"
 	"fmt"
 	"net"
 	"path/filepath"
@@ -111,6 +112,12 @@ func (e *TunnelExecutor) Import(p control.ImportPayload) (control.TunnelResult, 
 	if err != nil {
 		return control.TunnelResult{}, err
 	}
+	if p.Fresh {
+		name := tunnel.SanitizeName(tunnel.MirrorName(tc.Name, tc.Role))
+		if _, exists := st.Find(name); exists {
+			return control.TunnelResult{}, fmt.Errorf("a tunnel named %q already exists", name)
+		}
+	}
 	if err := tunnel.Import(st, &tc); err != nil {
 		return control.TunnelResult{}, err
 	}
@@ -173,9 +180,70 @@ func (e *TunnelExecutor) Remove(name string) error {
 	if err := tunnel.Remove(st, name); err != nil {
 		return err
 	}
-	// Drop the add-on's rendered configs too: they hold keys derived from the
-	// removed tunnel's secret (rotation must leave nothing behind).
+	return e.dropAddon(name)
+}
+
+// dropAddon drops the add-on's rendered configs too: they hold keys derived
+// from the removed tunnel's secret (rotation must leave nothing behind).
+func (e *TunnelExecutor) dropAddon(name string) error {
 	return addon.RemoveRun(filepath.Join(e.StoreDir, "addons"), name)
+}
+
+// errKept: a tunnel with the name of a test tunnel is not that one.
+var errKept = errors.New("not the test tunnel")
+
+// RemoveTest removes a test tunnel of the hub. This server's own list decides:
+// another tunnel with the name stays, and nothing is removed while a tunnel
+// would lose its encryption with it.
+func (e *TunnelExecutor) RemoveTest(p control.RemoveTestPayload) (res control.RemoveTestResult, err error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	release := func() {}
+	defer func() { release() }()
+	err = tunnel.RemoveIf(e.StoreDir, p.Name, func(st *catalog.Store, tc catalog.TunnelConfig) error {
+		if res.Kept = notTheTest(st, tc, p); res.Kept != "" {
+			return errKept
+		}
+		if other := tunnel.LosesIPsec(tc, st.Tunnels); other != "" {
+			return fmt.Errorf("removing %q would also remove the encryption of the tunnel %q", p.Name, other)
+		}
+		release = e.fence(p.Name)
+		e.dropLive(p.Name)
+		key := probeKey(tc)
+		stopResponders(func(r *responder) bool { return hmac.Equal(r.key, key) })
+		return nil
+	})
+	if errors.Is(err, errKept) {
+		return res, nil
+	}
+	if err != nil {
+		return res, err
+	}
+	return res, e.dropAddon(p.Name)
+}
+
+// notTheTest says why a tunnel is not the test tunnel p means, or not anymore.
+func notTheTest(st *catalog.Store, tc catalog.TunnelConfig, p control.RemoveTestPayload) string {
+	if p.Method != "" && tc.Method != p.Method {
+		return fmt.Sprintf("it uses %s, not %s", tc.Method, p.Method)
+	}
+	if p.ID == "" {
+		return "" // the owner asked
+	}
+	if control.TestID(tc.Token) != p.ID {
+		return "it has another secret"
+	}
+	if tc.BackupMethod != "" {
+		return "it was given a backup method"
+	}
+	for _, g := range st.Groups {
+		for _, m := range g.Members {
+			if m.Tunnel == tc.Name {
+				return fmt.Sprintf("it is in the group %q", g.Name)
+			}
+		}
+	}
+	return ""
 }
 
 // UsedSubnets reports every 10.77.N subnet this server must not reuse: all

@@ -347,6 +347,9 @@ func (w *trialWorker) measure(id string, res *TrialResult) (stop error) {
 			err = errors.New(why)
 		}
 	}
+	if err == nil && !w.plan.kharej.trial2 {
+		err = h.nameFree(ctx, id)
+	}
 	if err == nil {
 		w.enter(phaseSetup)
 		if got, err = h.installPair(ctx, id, trialInstallBudget); err == nil {

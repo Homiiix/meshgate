@@ -3,6 +3,7 @@ package hub_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -88,13 +89,21 @@ func (p *portExec) Remove(name string) error {
 	return nil
 }
 
+func (p *portExec) RemoveTest(rp control.RemoveTestPayload) (control.RemoveTestResult, error) {
+	all, _ := p.Status("")
+	all = slices.DeleteFunc(all, func(t control.TunnelStatus) bool { return t.Method != "" }) // the seeded ones
+	return p.removeTest(rp, all, p.Remove)
+}
+
 func (p *portExec) Status(name string) ([]control.TunnelStatus, error) {
 	p.strictExec.mu.Lock()
 	defer p.strictExec.mu.Unlock()
+	p.fakeExec.mu.Lock()
+	defer p.fakeExec.mu.Unlock()
 	var out []control.TunnelStatus
 	for n := range p.exists {
 		if name == "" || n == name {
-			out = append(out, control.TunnelStatus{Name: n, Up: true, LinkUp: true, Service: "active"})
+			out = append(out, control.TunnelStatus{Name: n, Method: p.configLocked(n).Method, Up: true, LinkUp: true, Service: "active"})
 		}
 	}
 	return out, nil
@@ -125,9 +134,9 @@ func runTrial(t *testing.T, r *rig, methods ...string) []hub.TrialResult {
 
 // The user's report: a test tunnel left running on the Iran server without a
 // hub record ("tr-0a6f05d", forwarding the test port 40080) made every later
-// method fail with "port 40080 is already forwarded by tunnel". A trial must
-// clear such leftovers, and only those: the owner's tunnels stay.
-func TestTrialClearsUntrackedTestTunnelHoldingTheTestPort(t *testing.T) {
+// method fail with "port 40080 is already forwarded by tunnel". The hub cannot
+// know whose it is, so it stays, and the methods use other ports.
+func TestTrialWorksNextToAnUnknownTunnelHoldingTheTestPort(t *testing.T) {
 	r := newRig(t)
 	iranEx, kharejEx := newPortExec("iran"), newPortExec("kharej")
 	iran := r.join("tehran", "10.0.0.1", iranEx)
@@ -160,11 +169,13 @@ func TestTrialClearsUntrackedTestTunnelHoldingTheTestPort(t *testing.T) {
 	}
 	for _, ex := range []*portExec{iranEx, kharejEx} {
 		left := strings.Join(ex.names(), ",")
-		if strings.Contains(left, "tr-0a6f05d") {
-			t.Fatalf("%s: leftover test tunnel not removed: %s", ex.role, left)
+		for _, name := range []string{"tr-0a6f05d", "nfe", "tr-1234abc"} {
+			if !strings.Contains(left, name) {
+				t.Fatalf("%s: %s was removed: %s", ex.role, name, left)
+			}
 		}
-		if !strings.Contains(left, "nfe") || !strings.Contains(left, "tr-1234abc") {
-			t.Fatalf("%s: the owner's tunnels were removed: %s", ex.role, left)
+		if n := len(ex.names()); n != 3 {
+			t.Fatalf("%s: test tunnels left: %s", ex.role, left)
 		}
 	}
 }
@@ -224,22 +235,35 @@ func TestTrialStopsWhenAServerStaysOffline(t *testing.T) {
 	}
 }
 
-// A leftover test tunnel that cannot be removed stops the trial up front,
-// naming it, instead of failing every method on the test port.
-func TestTrialStopsWhenALeftoverCannotBeRemoved(t *testing.T) {
+// A lost test tunnel that is provably the hub's but cannot be removed is
+// reported, and the next methods use other ports.
+func TestTrialReportsALostTestTunnelItCannotRemove(t *testing.T) {
 	r := newRig(t)
 	iranEx := newPortExec("iran")
 	r.join("tehran", "10.0.0.1", iranEx)
 	r.join("frankfurt", "10.0.0.2", newPortExec("kharej"))
-	iranEx.seed("tr-0a6f05d", "40080")
+	runTrial(t, r, "gre")
+	lost := iranEx.created[0].Name
+	iranEx.seed(lost, "40080") // that create was carried out once more, later
+	iranEx.strictExec.mu.Lock()
 	iranEx.removeFail = 1
-
-	ctx, cancel := context.WithTimeout(r.ctx, 30*time.Second)
-	defer cancel()
-	var got []hub.TrialResult
-	err := r.hub.Trial(ctx, hub.TrialRequest{Iran: "tehran", Kharej: "frankfurt", Methods: []string{"gre", "tcp"}, Ports: []string{"40080"}},
-		func(x hub.TrialResult) { got = append(got, x) })
-	if err == nil || !strings.Contains(err.Error(), "tr-0a6f05d") || !strings.Contains(err.Error(), "tehran") || len(got) != 0 {
-		t.Fatalf("want a stop naming the leftover, got err=%v results=%+v", err, got)
+	iranEx.strictExec.mu.Unlock()
+	run := func() *hub.TrialView {
+		t.Helper()
+		if err := r.hub.StartTrial(hub.TrialRequest{Iran: "tehran", Kharej: "frankfurt", Methods: []string{"wireguard", "tcp"}, Ports: []string{"40080"}}); err != nil {
+			t.Fatal(err)
+		}
+		v := r.finished()
+		if v.Error != "" || len(v.Results) != 2 || !v.Results[0].OK || !v.Results[1].OK {
+			t.Fatalf("%+v", v)
+		}
+		return v
+	}
+	if notes := strings.Join(run().Notes, "\n"); !strings.Contains(notes, lost) || !strings.Contains(notes, "tehran") || !strings.Contains(notes, "still active") {
+		t.Fatalf("notes: %q", notes)
+	}
+	run()
+	if left := iranEx.names(); len(left) != 0 {
+		t.Fatalf("not removed by the next test: %v", left)
 	}
 }

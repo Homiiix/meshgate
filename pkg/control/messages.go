@@ -1,7 +1,10 @@
 package control
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"strings"
 
 	"meshgate/pkg/catalog"
 )
@@ -70,11 +73,37 @@ type ImportPayload struct {
 	Link     string `json:"link"`
 	Name     string `json:"name,omitempty"`
 	RemoteIP string `json:"remote_ip,omitempty"`
+	// Fresh refuses the import if a tunnel with this name exists, instead of
+	// replacing it. Older nodes ignore it.
+	Fresh bool `json:"fresh,omitempty"`
 }
 
 // NamePayload addresses one tunnel by its local name ("" = all, for status).
 type NamePayload struct {
 	Name string `json:"name"`
+}
+
+// RemoveTestPayload names a test tunnel to remove. ID is the TestID of the
+// secret the hub gave it; empty if the owner asked for the removal. Method,
+// if set, is the method it must have.
+type RemoveTestPayload struct {
+	Name   string `json:"name"`
+	ID     string `json:"id,omitempty"`
+	Method string `json:"method,omitempty"`
+}
+
+// RemoveTestResult: the test tunnel is gone. Kept says why a tunnel with its
+// name was left alone: it is another one, or the owner took it over.
+type RemoveTestResult struct {
+	Kept string `json:"kept,omitempty"`
+}
+
+// TestID identifies a test tunnel on both servers. It is derived from the
+// tunnel's random secret, so no other tunnel has it, and does not reveal the
+// secret.
+func TestID(token string) string {
+	sum := sha256.Sum256([]byte("meshgate-test-tunnel|" + strings.ToLower(token)))
+	return hex.EncodeToString(sum[:])
 }
 
 // GroupPayload carries a group whose members are tunnel names on the node.

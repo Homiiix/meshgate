@@ -153,6 +153,7 @@ func (h *Hub) PutGroup(id string, s GroupSpec) (Group, error) {
 		// after it leaves the group.
 		if p := h.st.Pairs[m.Pair]; p.Trial || isOldLeftover(*p) {
 			p.Trial, p.LastError = false, ""
+			h.forgetTestLocked(p.TestID)
 		}
 	}
 	return *g, h.saveLocked()

@@ -120,6 +120,7 @@ type trialExec struct {
 	// Guarded by fakeExec.mu.
 	local      []control.TunnelStatus // made on this server, unknown to the hub
 	statusFail int                    // status requests that fail from now on
+	storeBad   bool                   // the server cannot read its tunnels
 }
 
 func (e *trialExec) Status(name string) ([]control.TunnelStatus, error) {
@@ -224,6 +225,19 @@ func (e *trialExec) Remove(name string) error {
 		}
 	}
 	return nil
+}
+
+func (e *trialExec) RemoveTest(p control.RemoveTestPayload) (control.RemoveTestResult, error) {
+	if e.old.Load() {
+		return control.RemoveTestResult{}, fmt.Errorf("unsupported action %q", control.ActRemoveTest)
+	}
+	e.fakeExec.mu.Lock()
+	local, fail := slices.Clone(e.local), e.storeBad
+	e.fakeExec.mu.Unlock()
+	if fail {
+		return control.RemoveTestResult{}, errors.New("state.json is corrupt")
+	}
+	return e.removeTest(p, local, e.Remove)
 }
 
 func (e *trialExec) TrialTest(_ context.Context, p control.TestPayload) (control.TestResult, error) {

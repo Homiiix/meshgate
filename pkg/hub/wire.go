@@ -222,10 +222,9 @@ func (h *Hub) serverRefuses(ctx context.Context, method, iran, kharej string) st
 			if !reaches(t, peer.Address()) {
 				continue
 			}
-			users = append(users, wireUser{name: t.Name, methods: methodsOf(t.Method, t.BackupMethod), leftover: isTrialPairName(t.Name)})
-			// An older server does not tell the backup method, which could be
-			// xfrm-ipsec for any tunnel that carries packets.
-			if m, ok := catalog.LookupMethod(t.Method); len(t.Peers) == 0 && touchesIPsec(method) && (!ok || !m.L4() && !m.Addon()) {
+			_, lost := h.testRecord(side[0], t.Name)
+			users = append(users, wireUser{name: t.Name, methods: methodsOf(t.Method, t.BackupMethod), leftover: lost})
+			if touchesIPsec(method) && hidesBackup(t) {
 				return fmt.Sprintf("not tried: it could conflict with the tunnel %q on %s", t.Name, h.nodeName(side[0]))
 			}
 		}
@@ -248,27 +247,67 @@ func reaches(t control.TunnelStatus, address string) bool {
 	})
 }
 
-// untracked lists the tunnels on a server that no pair of the hub records.
-func (h *Hub) untracked(ctx context.Context, node string) ([]control.TunnelStatus, error) {
-	known := map[string]bool{}
-	add := func() {
-		for _, p := range h.Pairs() {
-			// A test tunnel exists before the hub has the server's answer.
-			if p.Iran == node {
-				known[p.IranTunnel] = true
-				known[p.Name] = known[p.Name] || activeTrial(p)
-			}
-			if p.Kharej == node {
-				known[p.KharejTunnel] = true
-				known[p.Name] = known[p.Name] || activeTrial(p)
+// hidesBackup: an older server does not tell the backup method, which could be
+// xfrm-ipsec for any tunnel that carries packets.
+func hidesBackup(t control.TunnelStatus) bool {
+	m, ok := catalog.LookupMethod(t.Method)
+	return len(t.Peers) == 0 && (!ok || !m.L4() && !m.Addon())
+}
+
+// losesIPsec names a tunnel that would, or on an older server could, lose its
+// encryption if t is removed; all is what the server lists. peer is the other
+// server, empty if any may be.
+func (h *Hub) losesIPsec(node, peer string, t control.TunnelStatus, all []control.TunnelStatus) string {
+	if !touchesIPsec(t.Method) && !touchesIPsec(t.BackupMethod) {
+		return ""
+	}
+	address := ""
+	if n, ok := h.node(peer); ok {
+		address = n.Address()
+	}
+	hidden := unrecorded(node, all, h.Pairs())
+	for _, o := range all {
+		if o.Name == t.Name || !reaches(o, address) {
+			continue
+		}
+		if o.Method == "xfrm-ipsec" || o.BackupMethod == "xfrm-ipsec" || hidesBackup(o) && slices.ContainsFunc(hidden, func(x control.TunnelStatus) bool { return x.Name == o.Name }) {
+			return o.Name
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for id := range h.st.Nodes {
+		if id != node && (peer == "" || id == peer) {
+			if name := stripsIPsec("vti", h.wireUsersLocked("", node, id)); name != "" {
+				return name
 			}
 		}
 	}
+	return ""
+}
+
+// untracked lists the tunnels on a server that no pair of the hub records.
+func (h *Hub) untracked(ctx context.Context, node string) ([]control.TunnelStatus, error) {
 	// Before and after: a tunnel may be recorded or removed meanwhile.
-	add()
+	before := h.Pairs()
 	all, err := h.listTunnels(ctx, node)
-	add()
-	return slices.DeleteFunc(all, func(t control.TunnelStatus) bool { return known[t.Name] }), err
+	return unrecorded(node, all, append(before, h.Pairs()...)), err
+}
+
+// unrecorded leaves the tunnels that no pair records. A tunnel with the name
+// but not the methods of a recorded one is another tunnel.
+func unrecorded(node string, all []control.TunnelStatus, pairs []Pair) []control.TunnelStatus {
+	known := func(t control.TunnelStatus) bool {
+		return slices.ContainsFunc(pairs, func(p Pair) bool {
+			// A test tunnel exists before the hub has the server's answer.
+			if !(p.Iran == node && p.IranTunnel == t.Name || p.Kharej == node && p.KharejTunnel == t.Name ||
+				(p.Iran == node || p.Kharej == node) && activeTrial(p) && p.Name == t.Name) {
+				return false
+			}
+			return t.Method == p.Method && (len(t.Peers) == 0 || t.BackupMethod == p.BackupMethod)
+		})
+	}
+	return slices.DeleteFunc(slices.Clone(all), known)
 }
 
 // listTunnels asks a connected server for its tunnels, a few times if needed.
@@ -305,6 +344,22 @@ func stripsIPsec(method string, others []wireUser) string {
 		}
 	}
 	return ""
+}
+
+// nameFree makes sure that an older Kharej server has no tunnel with the name
+// of a new test tunnel: its import would replace that one. Newer servers check
+// it themselves (control.ImportPayload.Fresh), and so does every create.
+func (h *Hub) nameFree(ctx context.Context, id string) error {
+	p, _ := h.Pair(id)
+	all, err := h.listTunnels(ctx, p.Kharej)
+	if err != nil {
+		return fmt.Errorf("not tried: %s did not list its tunnels: %w", h.nodeName(p.Kharej), err)
+	}
+	name := kharejTunnelName(p.Name)
+	if slices.ContainsFunc(all, func(t control.TunnelStatus) bool { return t.Name == name }) {
+		return fmt.Errorf("not tried: %s already has a tunnel named %q", h.nodeName(p.Kharej), name)
+	}
+	return nil
 }
 
 func (h *Hub) nodeName(id string) string {

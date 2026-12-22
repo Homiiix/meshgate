@@ -52,10 +52,10 @@ func (s *strictExec) Remove(name string) error {
 	return nil
 }
 
-// A test tunnel left behind (for example by an interrupted trial or a restart)
-// used to make every later trial fail with "a tunnel named trial already
-// exists". A trial must clear that leftover and finish every method.
-func TestTrialClearsLeftoverTestTunnelAndRunsEveryMethod(t *testing.T) {
+// A tunnel named "trial" (left by an old version, or the owner's) used to make
+// every later trial fail with "a tunnel named trial already exists". It cannot
+// be told whose it is, so it stays, and the trial finishes every method.
+func TestTrialRunsEveryMethodNextToATunnelNamedTrial(t *testing.T) {
 	r := newRig(t)
 	iranEx := newStrict("iran")
 	iranEx.exists["trial"] = true
@@ -76,10 +76,10 @@ func TestTrialClearsLeftoverTestTunnelAndRunsEveryMethod(t *testing.T) {
 		t.Fatalf("methods failed after a leftover trial tunnel: %+v", got)
 	}
 	iranEx.mu.Lock()
-	left := len(iranEx.exists)
+	left, kept := len(iranEx.exists), iranEx.exists["trial"]
 	iranEx.mu.Unlock()
-	if left != 0 {
-		t.Fatalf("%d test tunnel(s) left on iran", left)
+	if left != 1 || !kept {
+		t.Fatalf("%d tunnel(s) on iran, the one named trial kept: %v", left, kept)
 	}
 	if ps := r.hub.Pairs(); len(ps) != 0 {
 		t.Fatalf("trial pair left in hub: %+v", ps)

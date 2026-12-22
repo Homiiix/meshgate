@@ -145,3 +145,11 @@ func (h *Hub) TryWork() error {
 	h.endWork()
 	return nil
 }
+
+// DropTestID makes a leftover look like one of a hub without test identities.
+func (h *Hub) DropTestID(id string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.forgetTestLocked(h.st.Pairs[id].TestID)
+	h.st.Pairs[id].TestID = ""
+}

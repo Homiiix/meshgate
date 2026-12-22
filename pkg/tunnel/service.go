@@ -79,6 +79,13 @@ func save(st *catalog.Store, tc *catalog.TunnelConfig, restoring, fresh bool) er
 			return err
 		}
 	}
+	if usesIPsec(*tc) {
+		unlock, err := lockIPsec(st.Dir)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	unlock, err := lockConfigChange(st.Dir, tc.Name)
 	if err != nil {
 		return err
@@ -299,6 +306,39 @@ func Remove(st *catalog.Store, name string) error {
 		return err
 	}
 	defer unlock()
+	return remove(st, name)
+}
+
+// RemoveIf removes a tunnel if check, which sees the store as it is on disk,
+// agrees. Until the tunnel is gone no other process can put another one in its
+// place or add one that uses IPsec. A tunnel that does not exist is no error.
+func RemoveIf(storeDir, name string, check func(*catalog.Store, catalog.TunnelConfig) error) error {
+	unlock, err := lockIPsec(storeDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	unlockName, err := lockConfigChange(storeDir, name)
+	if err != nil {
+		return err
+	}
+	defer unlockName()
+	st, err := catalog.LoadStore(storeDir)
+	if err != nil {
+		return err
+	}
+	tc, ok := st.Find(name)
+	if !ok {
+		return nil
+	}
+	if err := check(st, tc); err != nil {
+		return err
+	}
+	return remove(st, name)
+}
+
+// remove is Remove for a caller that holds the lock of the name.
+func remove(st *catalog.Store, name string) error {
 	tc, ok := st.Find(name)
 	if !ok {
 		return fmt.Errorf("tunnel %q not found", name)
@@ -311,6 +351,10 @@ func Remove(st *catalog.Store, name string) error {
 	// interfaces, routes and firewall rules behind.
 	if err := kernelDown(name); err != nil {
 		return err
+	}
+	// Another process may have saved a tunnel while this one went down.
+	if now, err := catalog.LoadStore(st.Dir); err == nil {
+		*st = *now
 	}
 	rx, tx := TrafficTotal(name)
 	st.ArchivedRx += rx

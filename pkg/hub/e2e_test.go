@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -43,7 +44,9 @@ func (f *fakeExec) Create(tc catalog.TunnelConfig) (control.TunnelResult, error)
 		tc.Name = "t1"
 	}
 	f.sent = append(f.sent, tc.Token)
-	tc.Token = fmt.Sprintf("tok%d", len(f.sent))
+	if tc.Token == "" { // like a real node
+		tc.Token = fmt.Sprintf("tok%d", len(f.sent))
+	}
 	f.created = append(f.created, tc)
 	f.running[tc.Name] = true
 	link, err := catalog.EncodeSetupLink(tc)
@@ -91,10 +94,53 @@ func (f *fakeExec) Status(name string) ([]control.TunnelStatus, error) {
 	var out []control.TunnelStatus
 	for n, up := range f.running {
 		if name == "" || n == name {
-			out = append(out, control.TunnelStatus{Name: n, Up: up, LinkUp: up, Service: map[bool]string{true: "active", false: "inactive"}[up]})
+			out = append(out, control.TunnelStatus{Name: n, Method: f.configLocked(n).Method, Up: up, LinkUp: up, Service: map[bool]string{true: "active", false: "inactive"}[up]})
 		}
 	}
 	return out, nil
+}
+
+// configLocked is what a tunnel was last created or imported with.
+func (f *fakeExec) configLocked(name string) (tc catalog.TunnelConfig) {
+	for _, c := range append(slices.Clone(f.created), f.imported...) {
+		if c.Name == name {
+			tc = c
+		}
+	}
+	return tc
+}
+
+// removeTest decides like a real node (node.TunnelExecutor.RemoveTest) what
+// becomes of a test tunnel: kept, refused or removed. local lists the other
+// tunnels on the server.
+func (f *fakeExec) removeTest(p control.RemoveTestPayload, local []control.TunnelStatus, remove func(string) error) (control.RemoveTestResult, error) {
+	config := func(t control.TunnelStatus) catalog.TunnelConfig {
+		return catalog.TunnelConfig{Name: t.Name, Method: t.Method, BackupMethod: t.BackupMethod, RemoteIP: t.Peers[0], RemoteAlternates: t.Peers[1:]}
+	}
+	f.mu.Lock()
+	tc := f.configLocked(p.Name)
+	running := f.running[p.Name]
+	f.mu.Unlock()
+	var all []catalog.TunnelConfig
+	for _, t := range local {
+		if len(t.Peers) == 0 {
+			t.Peers = []string{""}
+		}
+		all = append(all, config(t))
+		if t.Name == p.Name {
+			tc, running = config(t), true
+		}
+	}
+	switch {
+	case !running:
+		return control.RemoveTestResult{}, nil
+	case p.Method != "" && p.Method != tc.Method || p.ID != "" && control.TestID(tc.Token) != p.ID:
+		return control.RemoveTestResult{Kept: "it is another tunnel"}, nil
+	}
+	if other := tunnel.LosesIPsec(tc, all); other != "" {
+		return control.RemoveTestResult{}, fmt.Errorf("removing %q would also remove the encryption of the tunnel %q", p.Name, other)
+	}
+	return control.RemoveTestResult{}, remove(p.Name)
 }
 
 func (f *fakeExec) Test(ctx context.Context, name string) (control.TestResult, error) {
