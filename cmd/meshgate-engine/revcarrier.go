@@ -99,7 +99,33 @@ type revStream struct {
 	queueMu sync.Mutex
 }
 
-var revPktPool = sync.Pool{New: func() any { b := make([]byte, revPacketMax); return &b }}
+// Queued packets are copied out of the device read buffer into a buffer of
+// their own class: at the usual tunnel MTUs a full queue then costs 2 KiB per
+// packet instead of 16 KiB, which matters most when a slow path fills it.
+const revSmallPacket = 2 << 10
+
+var (
+	revSmallPool = sync.Pool{New: func() any { b := make([]byte, revSmallPacket); return &b }}
+	revPktPool   = sync.Pool{New: func() any { b := make([]byte, revPacketMax); return &b }}
+)
+
+func getRevPacket(p []byte) *[]byte {
+	pool := &revPktPool
+	if len(p) <= revSmallPacket {
+		pool = &revSmallPool
+	}
+	bp := pool.Get().(*[]byte)
+	*bp = (*bp)[:copy((*bp)[:cap(*bp)], p)]
+	return bp
+}
+
+func putRevPacket(bp *[]byte) {
+	if cap(*bp) <= revSmallPacket {
+		revSmallPool.Put(bp)
+	} else {
+		revPktPool.Put(bp)
+	}
+}
 
 const (
 	revSecureWSBufferSize = 17 << 10
@@ -400,7 +426,7 @@ func (r *revCarrier) writer(st *revStream) {
 		for {
 			select {
 			case bp := <-st.q:
-				revPktPool.Put(bp)
+				putRevPacket(bp)
 			default:
 				return
 			}
@@ -444,11 +470,11 @@ func (r *revCarrier) writer(st *revStream) {
 		case bp := <-st.q:
 			p := *bp
 			ok := send(p)
-			revPktPool.Put(bp)
+			putRevPacket(bp)
 			for ok && len(st.q) > 0 && bw.Buffered() < flushAt {
 				bp = <-st.q
 				ok = send(*bp)
-				revPktPool.Put(bp)
+				putRevPacket(bp)
 			}
 			if !ok || bw.Flush() != nil {
 				r.removeConn(st)
@@ -495,12 +521,10 @@ func readFrame(rd io.Reader, hdr, body []byte) ([]byte, error) {
 }
 
 func (r *revCarrier) deviceToStreams() error {
+	buf := make([]byte, revPacketMax)
 	for {
-		bp := revPktPool.Get().(*[]byte)
-		buf := (*bp)[:cap(*bp)]
 		n, err := r.dev.Read(buf)
 		if err != nil {
-			revPktPool.Put(bp)
 			return fmt.Errorf("reverse carrier read device: %w", err)
 		}
 		pkt := buf[:n]
@@ -509,12 +533,11 @@ func (r *revCarrier) deviceToStreams() error {
 		}
 		st := r.pickConn(flowHash(pkt))
 		if st == nil {
-			revPktPool.Put(bp)
 			continue
 		}
-		*bp = buf[:n]
+		bp := getRevPacket(buf[:n])
 		if !st.enqueue(bp) { // closed or full: tail drop, never block the device
-			revPktPool.Put(bp)
+			putRevPacket(bp)
 		}
 	}
 }
@@ -646,8 +669,9 @@ func (r *revCarrier) serveWSListener(ln net.Listener, limit int) error {
 	slots := make(chan struct{}, limit)
 	bufSize := r.wsBufferSize()
 	up := websocket.Upgrader{
-		ReadBufferSize:  bufSize,
+		ReadBufferSize:  revWSReadBuffer,
 		WriteBufferSize: bufSize,
+		WriteBufferPool: &revWSWriteBuffers,
 		CheckOrigin:     func(*http.Request) bool { return true },
 	}
 	mux := http.NewServeMux()
@@ -696,8 +720,9 @@ func (r *revCarrier) dialStream(target string) (net.Conn, error) {
 		bufSize := r.wsBufferSize()
 		d := websocket.Dialer{
 			HandshakeTimeout: 10 * time.Second,
-			ReadBufferSize:   bufSize,
+			ReadBufferSize:   revWSReadBuffer,
 			WriteBufferSize:  bufSize,
+			WriteBufferPool:  &revWSWriteBuffers,
 			NetDialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 				nd := net.Dialer{LocalAddr: r.cfg.path.TCPSource(), Timeout: 5 * time.Second, Control: tcpmss.Control}
 				return nd.DialContext(ctx, network, target)
@@ -724,6 +749,13 @@ func (r *revCarrier) dialStream(target string) (net.Conn, error) {
 	}
 	return r.secureStream(c, false)
 }
+
+// The carrier's own bufio reader and writer do the large reads and writes, so
+// the WebSocket layer needs only a small read buffer (larger reads bypass it)
+// and a write buffer while a message is being written.
+const revWSReadBuffer = 4 << 10
+
+var revWSWriteBuffers sync.Pool
 
 // stealthWSConn adapts a gorilla/websocket connection to net.Conn for revCarrier.
 type stealthWSConn struct {

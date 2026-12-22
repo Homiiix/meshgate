@@ -248,6 +248,15 @@ func (t *udpTunnel) deviceToNet(dev *os.File) error {
 // MTU is at most 9000.
 const batchPacket = 9216
 
+const (
+	// offloadArena holds one read batch of a TSO device: three full
+	// super-packets, or batchSize ordinary packets and one super-packet.
+	offloadArena = 4 * (offloadPacket + 63)
+	// groBatch is how many GRO buffers one receive call takes. Each holds up
+	// to 64 KiB, about 45 datagrams, so a few are as good as batchSize.
+	groBatch = 8
+)
+
 // deviceToNetBatch is deviceToNet for many packets at a time: it takes all
 // the TUN queue holds (up to batchSize), seals each, and sends them with one
 // sendmmsg. With offload a read may be a TCP super-packet, which is cut into
@@ -262,16 +271,18 @@ func (t *udpTunnel) deviceToNetBatch(dev *os.File) error {
 		return err
 	}
 	hlen := t.framer.HeaderLen()
-	readSize := batchPacket
-	if t.offload {
-		readSize = offloadPacket
-	}
 	in := make([][]byte, batchSize)
 	out := make([][]byte, batchSize)
 	wire := make([][]byte, 0, batchSize)
 	sizes := make([]int, batchSize)
+	var arena []byte
+	if t.offload {
+		arena = make([]byte, offloadArena)
+	}
 	for i := range in {
-		in[i] = make([]byte, readSize)
+		if !t.offload {
+			in[i] = make([]byte, batchPacket)
+		}
 		out[i] = make([]byte, hlen+batchPacket+512)
 	}
 	seg := make([]byte, batchPacket)
@@ -287,7 +298,13 @@ func (t *udpTunnel) deviceToNetBatch(dev *os.File) error {
 		}
 	}
 	for {
-		n, err := rd.read(in, sizes)
+		var n int
+		var err error
+		if t.offload {
+			n, err = rd.readPacked(arena, in)
+		} else {
+			n, err = rd.read(in, sizes)
+		}
 		if err != nil {
 			return fmt.Errorf("read %s: %w", t.cfg.dev, err)
 		}
@@ -297,9 +314,9 @@ func (t *udpTunnel) deviceToNetBatch(dev *os.File) error {
 		}
 		dst = addrPort(peer)
 		for i := 0; i < n; i++ {
-			p := in[i][:sizes[i]]
+			p := in[i]
 			if !t.offload {
-				seal(p)
+				seal(p[:sizes[i]])
 			} else if len(p) > vnetHdrLen {
 				segment(p[vnetHdrLen:], parseVnetHdr(p), seg, seal)
 			}
@@ -319,11 +336,11 @@ func (t *udpTunnel) netToDeviceBatch(dev *os.File, r int) error {
 		return err
 	}
 	// With GRO one buffer holds a run of datagrams, up to 64 KiB.
-	size := batchPacket + 1024
+	size, count := batchPacket+1024, batchSize
 	if ub.enableGRO() {
-		size = 65535
+		size, count = 65535, groBatch
 	}
-	bufs := make([][]byte, batchSize)
+	bufs := make([][]byte, count)
 	for i := range bufs {
 		bufs[i] = make([]byte, size)
 	}
