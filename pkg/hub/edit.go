@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"meshgate/pkg/catalog"
@@ -15,6 +16,8 @@ import (
 // in-place "change method/server" operation, so an edit is a rebuild: the old
 // tunnels are removed from the servers they actually run on (which may no
 // longer be the pair's servers), then the pair is deployed with the new spec.
+// What can be checked is checked before anything is removed, and when the new
+// settings do not work a tunnel that did is set up again.
 
 // checkEdit validates an edit without changing anything.
 func (h *Hub) checkEdit(id string, s *PairSpec) (Pair, error) {
@@ -46,7 +49,52 @@ func (h *Hub) checkEdit(id string, s *PairSpec) (Pair, error) {
 			}
 		}
 	}
+	if sameSpec(p.PairSpec, *s) {
+		return *p, nil
+	}
+	if err := h.portTakenLocked(id, *s); err != nil {
+		return Pair{}, err
+	}
+	need := []string{s.Iran, s.Kharej}
+	if p.IranTunnel != "" {
+		need = append(need, p.Iran)
+	}
+	if p.KharejTunnel != "" {
+		need = append(need, p.Kharej)
+	}
+	if off := h.offlineNamesLocked(need...); off != "" {
+		return Pair{}, fmt.Errorf("%s, so nothing was changed; try again once every server of this tunnel is connected", off)
+	}
 	return *p, nil
+}
+
+// portTakenLocked refuses a forwarded port that another tunnel of this hub
+// already holds on the same Iran server, by the rule the server itself uses.
+// A group member gave its ports up to the group, so it holds none.
+func (h *Hub) portTakenLocked(id string, s PairSpec) error {
+	listen := func(port string) string { return strings.TrimSpace(strings.SplitN(port, "=", 2)[0]) }
+	grouped := map[string]bool{}
+	for _, g := range h.st.Groups {
+		for _, m := range g.Members {
+			grouped[m.Pair] = true
+		}
+	}
+	if grouped[id] {
+		return nil
+	}
+	for _, o := range h.st.Pairs {
+		if o.ID == id || o.Iran != s.Iran || o.IranTunnel == "" || grouped[o.ID] {
+			continue
+		}
+		for _, a := range s.Ports {
+			for _, b := range o.Ports {
+				if listen(a) == listen(b) {
+					return fmt.Errorf("port %s is already forwarded by tunnel %q on that server, so nothing was changed", listen(a), o.Name)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func sameSpec(a, b PairSpec) bool {
@@ -54,18 +102,34 @@ func sameSpec(a, b PairSpec) bool {
 		a.Profile == b.Profile && a.BackupMethod == b.BackupMethod && slices.Equal(a.Ports, b.Ports)
 }
 
-// EditPair applies a new spec to an existing pair and rebuilds it. If the old
-// tunnels cannot be removed, nothing changes and the error says why.
+// editNotApplied starts the message of an edit that was undone.
+const editNotApplied = "edit not applied: "
+
+// restoreLimit bounds putting the old tunnel back. It has its own time: the
+// edit has often just used up all of its own.
+const restoreLimit = 5 * time.Minute
+
+// EditPair applies a new spec to an existing pair and rebuilds it. If that
+// fails, a tunnel that worked before is set up again with its old settings and
+// the error says why the edit was not applied.
 func (h *Hub) EditPair(ctx context.Context, id string, s PairSpec) (Pair, error) {
-	unlock := lockFor(&h.pairMu, id)
-	old, err := h.checkEdit(id, &s)
-	if err != nil {
-		unlock()
-		return old, err
+	p, rebuilt, err := h.editPair(ctx, id, s)
+	if rebuilt && p.IranTunnel != "" {
+		// A fresh Iran tunnel has its own ports again.
+		gctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		h.reapplyGroupFor(gctx, id)
 	}
-	if sameSpec(old.PairSpec, s) {
-		unlock()
-		return old, nil
+	return p, err
+}
+
+func (h *Hub) editPair(ctx context.Context, id string, s PairSpec) (p Pair, rebuilt bool, err error) {
+	// Held to the end: nothing may change the pair between the failed attempt
+	// and the restore.
+	defer lockFor(&h.pairMu, id)()
+	old, err := h.checkEdit(id, &s)
+	if err != nil || sameSpec(old.PairSpec, s) {
+		return old, false, err
 	}
 	if old.IranTunnel != "" || old.KharejTunnel != "" {
 		_, _ = h.updatePair(id, func(q *Pair) { q.State, q.LastError = StateDeploying, "" })
@@ -73,22 +137,109 @@ func (h *Hub) EditPair(ctx context.Context, id string, s PairSpec) (Pair, error)
 		errs := h.teardown(tctx, old) // old.Iran/old.Kharej: where they really run
 		cancel()
 		if len(errs) > 0 {
-			q, _ := h.updatePair(id, func(q *Pair) {
-				q.State, q.LastError = StateDegraded, fmt.Sprintf("edit not applied: could not remove the current tunnel (%v); it keeps running with the old settings", errors.Join(errs...))
-			})
-			unlock()
-			return q, errors.New(q.LastError)
+			err := fmt.Errorf("could not remove the current tunnel (%w)", errors.Join(errs...))
+			if q, _ := h.Pair(id); q.IranTunnel == old.IranTunnel && q.KharejTunnel == old.KharejTunnel {
+				err = fmt.Errorf(editNotApplied+"%w; it was left as it is, with the old settings", err)
+				q, _ = h.updatePair(id, func(q *Pair) { q.State, q.LastError = StateDegraded, err.Error() })
+				return q, false, err
+			}
+			p, err = h.restorePair(ctx, old, err)
+			return p, true, err
 		}
 	}
-	_, err = h.updatePair(id, func(q *Pair) {
+	if _, err = h.updatePair(id, func(q *Pair) {
 		q.PairSpec = s
 		q.IranTunnel, q.KharejTunnel = "", ""
-		q.IranTest, q.KharejTest = nil, nil
+		q.IranTest, q.KharejTest, q.Speed = nil, nil, nil
 		q.State, q.LastError = StatePending, ""
-	})
-	unlock()
-	if err != nil {
-		return Pair{}, err
+	}); err != nil {
+		return Pair{}, true, err
 	}
-	return h.Deploy(ctx, id)
+	p, err = h.deployLocked(ctx, id, 0, defaultTestWindow)
+	if err != nil && worthRestoring(old, p, err) {
+		p, err = h.restorePair(ctx, old, err)
+	}
+	return p, true, err
+}
+
+// worthRestoring decides whether a failed edit goes back to the old settings:
+// yes when the new tunnel could not be set up, or when it provably passes no
+// traffic and the old one did. A tunnel the owner had stopped, or one that was
+// never complete, is no loss; and a test that could not run proves nothing.
+func worthRestoring(old, now Pair, err error) bool {
+	if old.IranTunnel == "" || old.KharejTunnel == "" || old.State == StateStopped {
+		return false
+	}
+	if errors.Is(err, errProbeFailed) {
+		return old.State == StateHealthy
+	}
+	return now.State == StateFailed
+}
+
+// restorePair puts a pair back on its old settings after a failed edit. The
+// caller holds the pair's lock.
+func (h *Hub) restorePair(ctx context.Context, old Pair, cause error) (Pair, error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreLimit)
+	defer cancel()
+	defer context.AfterFunc(h.trialStop, cancel)() // the hub is shutting down
+	giveUp := func(why error) (Pair, error) {
+		return h.fail(old.ID, fmt.Errorf(editNotApplied+"%w; the previous tunnel could not be restored: %v; press Redeploy to try again", cause, why))
+	}
+	online := func(ids ...string) error {
+		if !h.waitOnline(ctx, ids...) {
+			if off := h.offlineNames(ids...); off != "" {
+				return errors.New(off)
+			}
+			return errors.New("no time left")
+		}
+		return nil
+	}
+	cur, ok := h.Pair(old.ID)
+	if !ok {
+		return Pair{}, cause
+	}
+	// What the attempt left on a server the old settings do not use must go
+	// first: the pair can only record tunnels on its own two servers.
+	if (cur.IranTunnel != "" && cur.Iran != old.Iran) || (cur.KharejTunnel != "" && cur.Kharej != old.Kharej) {
+		if err := online(cur.Iran, cur.Kharej); err != nil {
+			return giveUp(err)
+		}
+		if errs := h.teardown(ctx, cur); len(errs) > 0 {
+			return giveUp(errors.Join(errs...))
+		}
+	}
+	if err := h.resetSpec(old); err != nil {
+		return giveUp(err)
+	}
+	if err := online(old.Iran, old.Kharej); err != nil {
+		return giveUp(err)
+	}
+	p, err := h.deployLocked(ctx, old.ID, 0, defaultTestWindow) // removes what is left, then builds
+	switch {
+	case err == nil:
+		err = fmt.Errorf(editNotApplied+"%w; the previous settings are running again", cause)
+	case p.State != StateDegraded || errors.Is(err, errNotRedeployed):
+		return giveUp(err)
+	default:
+		err = fmt.Errorf(editNotApplied+"%w; the previous settings are back, but: %v", cause, err)
+	}
+	p, _ = h.updatePair(old.ID, func(q *Pair) { q.LastError = err.Error() })
+	return p, err
+}
+
+// resetSpec gives a pair its old settings back.
+func (h *Hub) resetSpec(old Pair) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	p, ok := h.st.Pairs[old.ID]
+	if !ok {
+		return fmt.Errorf("unknown pair %q", old.ID)
+	}
+	for _, o := range h.st.Pairs {
+		if o.ID != old.ID && o.Name == old.Name {
+			return fmt.Errorf("a new tunnel took the name %q", old.Name)
+		}
+	}
+	p.PairSpec, p.Speed = old.PairSpec, old.Speed
+	return h.saveLocked()
 }

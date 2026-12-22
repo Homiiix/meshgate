@@ -48,7 +48,9 @@ func TestEditMovesAPairToAnotherKharejServerAndMethod(t *testing.T) {
 	}
 }
 
-func TestEditKeepsTheOldTunnelWhenItCannotBeRemoved(t *testing.T) {
+// Iran removed its half, Kharej keeps refusing: the old settings stay, and the
+// pair records only the half that is really left, so a retry can finish.
+func TestEditKeepsTheOldSettingsWhenTheTunnelCannotBeRemoved(t *testing.T) {
 	r := newRig(t)
 	iranEx, khEx := newExec("iran"), newExec("kharej")
 	iran := r.join("tehran", "10.0.0.1", iranEx)
@@ -66,8 +68,37 @@ func TestEditKeepsTheOldTunnelWhenItCannotBeRemoved(t *testing.T) {
 	if err == nil || !strings.Contains(q.LastError, "edit not applied") {
 		t.Fatalf("want the edit refused, got %v / %+v", err, q)
 	}
-	if q.Method != "tcp" || q.IranTunnel == "" {
-		t.Fatalf("a refused edit must keep the old spec and tunnel names: %+v", q)
+	if q.Method != "tcp" || q.State != hub.StateFailed || q.IranTunnel != "" || q.KharejTunnel == "" || strings.Contains(q.LastError, "keeps running") {
+		t.Fatalf("a refused edit must keep the old settings and record what is left: %+v", q)
+	}
+	khEx.mu.Lock()
+	khEx.removeErr = nil
+	khEx.mu.Unlock()
+	if q, err = r.hub.Deploy(ctx, p.ID); err != nil || q.State != hub.StateHealthy || q.Method != "tcp" {
+		t.Fatalf("redeploy once the server is fine again: %v %+v", err, q)
+	}
+}
+
+// Neither server removed anything: the running tunnel is left alone.
+func TestEditLeavesTheTunnelAloneWhenNoServerRemovesIt(t *testing.T) {
+	r := newRig(t)
+	iranEx, khEx := newExec("iran"), newExec("kharej")
+	iran, kh := r.join("tehran", "10.0.0.1", iranEx), r.join("frankfurt", "10.0.0.2", khEx)
+	p, _ := r.hub.PutPair(hub.PairSpec{Name: "web", Iran: iran, Kharej: kh, Method: "tcp", Ports: []string{"443"}})
+	if _, err := r.hub.Deploy(r.ctx, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, ex := range []*fakeExec{iranEx, khEx} {
+		ex.mu.Lock()
+		ex.removeErr = errors.New("disk full")
+		ex.mu.Unlock()
+	}
+	q, err := r.hub.EditPair(r.ctx, p.ID, hub.PairSpec{Name: "web", Iran: iran, Kharej: kh, Method: "wss", Ports: []string{"443"}})
+	if err == nil || !strings.Contains(err.Error(), "left as it is") || q.Method != "tcp" || q.IranTunnel == "" || q.KharejTunnel == "" {
+		t.Fatalf("err=%v pair=%+v", err, q)
+	}
+	if len(iranEx.created) != 1 || len(khEx.imported) != 1 {
+		t.Fatalf("the tunnel was rebuilt: created %d imported %d", len(iranEx.created), len(khEx.imported))
 	}
 }
 

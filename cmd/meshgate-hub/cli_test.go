@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,9 @@ import (
 	"meshgate/pkg/tunnel"
 )
 
+// busyPort is held by some other program on every fake server.
+const busyPort = "6666"
+
 // fakeServer is a stand-in MeshGate server: tunnels exist in memory and pass
 // every test while running.
 type fakeServer struct {
@@ -36,6 +40,9 @@ type fakeServer struct {
 func (f *fakeServer) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if slices.Contains(tc.Ports, busyPort) {
+		return control.TunnelResult{}, fmt.Errorf("port %s is already in use on this server", busyPort)
+	}
 	tc.Token = "tok"
 	f.running[tc.Name] = true
 	link, err := catalog.EncodeSetupLink(tc)
@@ -199,6 +206,11 @@ func TestCLIManagesServersAndTunnels(t *testing.T) {
 
 	code, out = mg(t, dir, "tunnel", "edit", "web", "-ports", "443,8443", "-profile", "eco")
 	want(t, code, out, 0, "443, 8443", "eco", "healthy")
+
+	// An edit the server refuses is undone: the command fails and says so,
+	// although the tunnel is healthy again.
+	code, out = mg(t, dir, "tunnel", "edit", "web", "-ports", busyPort)
+	want(t, code, out, 1, "443, 8443", "healthy", "previous settings are running again")
 
 	code, out = mg(t, dir, "tunnel", "test", "web")
 	want(t, code, out, 0, "works")

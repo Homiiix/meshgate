@@ -6,25 +6,14 @@ import (
 )
 
 // SetBackupMethod changes a pair's automatic fallback method ("" removes it)
-// and redeploys the pair so both servers run the new setup.
+// and redeploys the pair so both servers run the new setup. It is an edit, with
+// the same checks and the same way back.
 func (h *Hub) SetBackupMethod(ctx context.Context, id, backup string) (Pair, error) {
-	h.mu.Lock()
-	p, ok := h.st.Pairs[id]
+	p, ok := h.Pair(id)
 	if !ok {
-		h.mu.Unlock()
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
 	}
 	spec := p.PairSpec
 	spec.BackupMethod = backup
-	if err := h.validate(&spec, id); err != nil {
-		h.mu.Unlock()
-		return Pair{}, err
-	}
-	p.BackupMethod = spec.BackupMethod
-	err := h.saveLocked()
-	h.mu.Unlock()
-	if err != nil {
-		return Pair{}, err
-	}
-	return h.Deploy(ctx, id)
+	return h.EditPair(ctx, id, spec)
 }

@@ -21,6 +21,13 @@ func SetRollbackBudget(d time.Duration) (restore func()) {
 	return func() { rollbackBudget = old }
 }
 
+// SetTestWindow shortens how long a fresh tunnel may take to answer.
+func SetTestWindow(d time.Duration) (restore func()) {
+	old := defaultTestWindow
+	defaultTestWindow = d
+	return func() { defaultTestWindow = old }
+}
+
 // SetUpdateResultWindow shortens how long the hub waits for an updated node
 // to come back on a new version.
 func SetUpdateResultWindow(d time.Duration) (restore func()) {
@@ -32,9 +39,9 @@ func SetUpdateResultWindow(d time.Duration) (restore func()) {
 // SetTrialReconnectWait shortens how long a trial waits for a server that
 // lost its hub connection.
 func SetTrialReconnectWait(d time.Duration) (restore func()) {
-	old := trialReconnectWait
-	trialReconnectWait = d
-	return func() { trialReconnectWait = old }
+	old := reconnectWait
+	reconnectWait = d
+	return func() { reconnectWait = old }
 }
 
 // DropNodeForTest closes the hub's connection to a node, as a network drop

@@ -774,7 +774,7 @@ function renderMove(){
 }
 function render(){
   safe(renderMove);
-  const visible=S.pairs.filter(p=>!(p.name==='trial'&&S.trial?.running));
+  const visible=S.pairs.filter(p=>!(isTrialPair(p)&&S.trial?.running));
   const on=S.nodes.filter(n=>n.online).length,ok=visible.filter(p=>p.state==='healthy').length;
   $('moveInventory').textContent=`${on}/${S.nodes.length} servers online · ${visible.length} tunnels · ${(S.groups||[]).length} groups`+(S.trial?.running||visible.some(p=>p.state==='deploying')?' · Wait for active work to finish.':'');
   const ut=$('updTime');if(ut)ut.textContent='Updated '+new Date().toLocaleTimeString();
@@ -833,7 +833,7 @@ function noticeChanges(){const now=new Set(S.pairs.filter(p=>p.testing).map(p=>p
     toast(`<b>Test finished</b>: ${okN} of ${r.length} methods work${S.trial.best?` · best <b>${esc(S.trial.best)}</b>`:""}${S.trial.error?` · <span class="err">${esc(S.trial.error)}</span>`:""} <button class="s" data-goto="testing">Show results</button>`,okN?"ok":"bad",30000);
     $("tIran").value=S.trial.iran;$("tKharej").value=S.trial.kharej;$("filter").value=""}
   prevTrialRunning=run}
-const isTrialPair=p=>p.name==="trial"||/^tr-[0-9a-f]{7}$/.test(p.name);
+const isTrialPair=p=>p.name==="trial"||/^tr-([0-9a-f]{5}|[0-9a-f]{7})$/.test(p.name);
 const pairName=id=>(S.pairs.find(p=>p.id===id)||{name:"(deleted)"}).name;
 function renderGroups(){
   $("groups").innerHTML=(S.groups||[]).map(g=>{const busy=g.state==="pending";

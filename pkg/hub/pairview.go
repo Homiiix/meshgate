@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"strings"
 	"time"
 
 	"meshgate/pkg/catalog"
@@ -20,7 +21,9 @@ func (h *Hub) pairViews(ps []Pair) []pairView {
 	out := make([]pairView, len(ps))
 	for i, p := range ps {
 		out[i] = pairView{Pair: p}
-		if p.LastError != "" {
+		// An undone edit already says what happened and what runs now; a hint
+		// about its cause would read as if the running tunnel had failed.
+		if p.LastError != "" && !strings.HasPrefix(p.LastError, editNotApplied) {
 			reason, action := catalog.ExplainFailure(p.Method, p.LastError)
 			if reason != p.LastError || action != "" {
 				out[i].Hint, out[i].HintAction = reason, action

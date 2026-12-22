@@ -157,6 +157,8 @@ func ExplainFailure(method, err string) (reason, action string) {
 			return "The tunnel came up but no traffic crossed it: the network between the servers drops this packet type", "Pick a working method; this is the path, not MeshGate"
 		}
 		return "The tool started but traffic did not get through", "Likely filtered on this path; pick a working method or try again at a quieter hour"
+	case strings.Contains(low, "connection to node lost"):
+		return "A server's connection to the hub dropped before it answered", "Try again once the server shows Connected; anything it left behind is removed first"
 	case strings.Contains(low, "timed out") || strings.Contains(low, "deadline exceeded"):
 		return "No answer in time", "Try again; if it keeps failing, the path is likely filtered for this method"
 	case strings.Contains(low, "offline") || strings.Contains(low, "not connected"):

@@ -587,6 +587,11 @@ func (s *web) pairAction(w http.ResponseWriter, r *http.Request) {
 	var run func(ctx context.Context)
 	switch r.PathValue("action") {
 	case "deploy":
+		// Say so at once instead of failing in the background.
+		if off := s.h.offlineNames(p.Iran, p.Kharej); off != "" {
+			writeErr(w, http.StatusConflict, fmt.Errorf("%s, so nothing was changed; try again once both servers are connected", off))
+			return
+		}
 		run = func(ctx context.Context) { _, _ = s.h.Deploy(ctx, id) }
 	case "test":
 		run = func(ctx context.Context) { _, _ = s.h.Test(ctx, id) }
@@ -623,10 +628,7 @@ func (s *web) setBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	spec := p.PairSpec
 	spec.BackupMethod = req.BackupMethod
-	s.h.mu.Lock()
-	err := s.h.validate(&spec, id)
-	s.h.mu.Unlock()
-	if err != nil {
+	if _, err := s.h.checkEdit(id, &spec); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

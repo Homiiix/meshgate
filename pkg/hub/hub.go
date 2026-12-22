@@ -622,11 +622,20 @@ func (h *Hub) Deploy(ctx context.Context, id string) (Pair, error) {
 }
 
 // defaultTestWindow is how long a fresh tunnel may take to answer its probe.
-const defaultTestWindow = 45 * time.Second
+var defaultTestWindow = 45 * time.Second // a variable for tests
 
 // deployWithin is Deploy with its own probe window: ctx bounds the whole
 // install (downloads included), window only the wait for the tunnel to answer.
 func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
+	defer lockFor(&h.pairMu, id)()
+	return h.deployLocked(ctx, id, install, window)
+}
+
+// errNotRedeployed: a redeploy was refused before it touched anything.
+var errNotRedeployed = errors.New("not redeployed")
+
+// deployLocked is deployWithin for a caller that holds the pair's lock.
+func (h *Hub) deployLocked(ctx context.Context, id string, install, window time.Duration) (Pair, error) {
 	// install bounds teardown, create and import only; the probe gets its own
 	// window afterwards, so a slow install cannot eat the probe's time.
 	ictx := ctx
@@ -635,7 +644,6 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 		ictx, cancel = context.WithTimeout(ctx, install)
 		defer cancel()
 	}
-	defer lockFor(&h.pairMu, id)()
 	p, ok := h.Pair(id)
 	if !ok {
 		return Pair{}, fmt.Errorf("unknown pair %q", id)
@@ -647,6 +655,15 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 	}
 	if kharejN.Address() == "" || iranN.Address() == "" {
 		return h.fail(id, errors.New("a server has no known public address; set it on the Servers page"))
+	}
+	// A redeploy removes the running tunnel first. With a server offline that
+	// would take the tunnel down without being able to build the new one.
+	if p.IranTunnel != "" || p.KharejTunnel != "" {
+		if off := h.offlineNames(p.Iran, p.Kharej); off != "" {
+			err := fmt.Errorf("%w: %s, so nothing was changed", errNotRedeployed, off)
+			p, _ = h.updatePair(id, func(q *Pair) { q.LastError = err.Error() })
+			return p, err
+		}
 	}
 	// Subnet index allocation happens on the hub after querying both servers;
 	// serialize deploys that touch them.
@@ -773,11 +790,14 @@ func (h *Hub) deployWithin(ctx context.Context, id string, install, window time.
 
 // attemptDeploy creates the tunnel with tc.Index on Iran and imports it on
 // Kharej. On a subnet conflict it rolls back both sides and reports conflict;
-// other errors are final.
+// other errors are final. When a server's answer never arrives it may still
+// have the tunnel: the rollback removes it, or keeps it recorded on the pair
+// so the next redeploy or delete does.
 func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, kharejN NodeRec, tc catalog.TunnelConfig) (created, imported control.TunnelResult, conflict bool, err error) {
+	had := h.hasTunnel(ctx, p.Iran, tc.Name)
 	r, err := h.Call(ctx, p.Iran, id, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if err != nil {
-		if ctx.Err() != nil { // cut off: the node may still finish the create
+		if outcomeUnknown(r, err) && !had {
 			h.rollback(id, p.Iran, tc.Name, "", "")
 		}
 		return created, imported, ctx.Err() == nil && isSubnetConflict(err.Error()), fmt.Errorf("%s (iran): %w", iranN.Name, err)
@@ -790,10 +810,11 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = created.Name })
 
+	had = h.hasTunnel(ctx, p.Kharej, kharejTunnelName(created.Name))
 	r, err = h.Call(ctx, p.Kharej, id, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address()})
 	if err != nil {
 		kharejName := ""
-		if ctx.Err() != nil { // cut off: the import may still complete there
+		if outcomeUnknown(r, err) && !had {
 			kharejName = kharejTunnelName(created.Name)
 		}
 		h.rollback(id, p.Iran, created.Name, p.Kharej, kharejName)
@@ -807,6 +828,25 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 	}
 	_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = imported.Name })
 	return created, imported, false, nil
+}
+
+// outcomeUnknown reports whether a failed call may still have been carried
+// out: it was sent, but the node's answer never arrived.
+func outcomeUnknown(r control.Report, err error) bool {
+	return err != nil && r.OpID == "" && !errors.Is(err, ErrOffline)
+}
+
+// hasTunnel reports whether a server has a tunnel of this name already. Such a
+// tunnel is not the hub's to remove when the answer to a create is lost.
+func (h *Hub) hasTunnel(ctx context.Context, node, name string) bool {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	r, err := h.Call(ctx, node, "", control.ActStatus, control.NamePayload{Name: name})
+	if err != nil {
+		return false
+	}
+	ts, err := decodeResult[[]control.TunnelStatus](r)
+	return err == nil && len(ts) > 0
 }
 
 // StateStopped is a pair the owner stopped; tests do not overwrite it.
@@ -828,6 +868,9 @@ func (h *Hub) Test(ctx context.Context, id string) (Pair, error) {
 	done(err, !p.TestedAt.Before(start))
 	return p, err
 }
+
+// errProbeFailed: both servers answered, and no traffic crossed the tunnel.
+var errProbeFailed = errors.New("tunnel is up but the end-to-end probe failed")
 
 func (h *Hub) testWithin(ctx context.Context, id string, window time.Duration) (Pair, error) {
 	p, ok := h.Pair(id)
@@ -884,25 +927,21 @@ func (h *Hub) testWithin(ctx context.Context, id string, window time.Duration) (
 	if iErr != nil {
 		lastErr = iErr
 	}
-	healthy := lastErr == nil && it.OK && kt.OK
+	if lastErr == nil && !(it.OK && kt.OK) {
+		lastErr = fmt.Errorf("%w: %s", errProbeFailed, strings.TrimSpace(it.Detail+" "+kt.Detail))
+	}
 	q, err := h.updatePair(id, func(q *Pair) {
 		q.IranTest, q.KharejTest, q.TestedAt = &it, &kt, time.Now()
-		switch {
-		case healthy:
+		if lastErr == nil {
 			q.State, q.LastError = StateHealthy, ""
-		case lastErr != nil:
+		} else {
 			q.State, q.LastError = StateDegraded, lastErr.Error()
-		default:
-			q.State, q.LastError = StateDegraded, "tunnel is up but the end-to-end probe failed: "+strings.TrimSpace(it.Detail+" "+kt.Detail)
 		}
 	})
 	if err != nil {
 		return q, err
 	}
-	if !healthy {
-		return q, errors.New(q.LastError)
-	}
-	return q, nil
+	return q, lastErr
 }
 
 func (h *Hub) fail(id string, err error) (Pair, error) {
@@ -953,16 +992,23 @@ func (h *Hub) rollback(pairID, iranNode, iranTunnel, kharejNode, kharejTunnel st
 	})
 }
 
+// teardown removes a pair's tunnels from its servers. Each removed side is
+// forgotten at once, so the pair never claims a tunnel that is gone and a
+// retry asks only the server that still has one.
 func (h *Hub) teardown(ctx context.Context, p Pair) []error {
 	var errs []error
 	if p.IranTunnel != "" {
 		if _, err := h.Call(ctx, p.Iran, p.ID, control.ActRemove, control.NamePayload{Name: p.IranTunnel}); err != nil {
 			errs = append(errs, err)
+		} else {
+			_, _ = h.updatePair(p.ID, func(q *Pair) { q.IranTunnel = "" })
 		}
 	}
 	if p.KharejTunnel != "" {
 		if _, err := h.Call(ctx, p.Kharej, p.ID, control.ActRemove, control.NamePayload{Name: p.KharejTunnel}); err != nil {
 			errs = append(errs, err)
+		} else {
+			_, _ = h.updatePair(p.ID, func(q *Pair) { q.KharejTunnel = "" })
 		}
 	}
 	return errs
