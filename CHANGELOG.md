@@ -11,6 +11,7 @@
 ### Fixes
 
 - When an edited tunnel passed no traffic and its old settings could not come back either, because another tunnel now had their port, the useless new tunnel stayed on both servers. It is removed now.
+- Redeploying or editing a member of a group removed its tunnel and then failed if another tunnel had taken the member's own port meanwhile. The hub now refuses that before it touches the tunnel.
 
 ## [2.12.0]
 

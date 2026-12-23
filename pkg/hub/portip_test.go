@@ -58,7 +58,7 @@ func TestPortIPAlone(t *testing.T) {
 	}
 	for want, s := range map[string]hub.PairSpec{
 		"add-on":                      {Method: "backpack", Ports: []string{"443"}, PortIP: "192.0.2.2"},
-		"has no address 198.51.100.1": {Method: "tcp", PortIP: "198.51.100.1"},
+		"has no address 198.51.100.1": {Method: "tcp", Ports: []string{"443"}, PortIP: "198.51.100.1"},
 	} {
 		s.Name, s.Iran, s.Kharej = "x", iran, kharej
 		if _, err := r.hub.PutPair(s); err == nil || !strings.Contains(err.Error(), want) {
@@ -155,7 +155,58 @@ func TestUselessTunnelGoesWhenTheOldOneCannotComeBack(t *testing.T) {
 	if !runs(ie.ipExec, "b") {
 		t.Error("the other tunnel is gone")
 	}
+	if strings.Contains(err.Error(), "nothing was changed") || !strings.Contains(err.Error(), "no tunnel is running now") {
+		t.Errorf("misleading: %v", err)
+	}
 	if q.State != hub.StateFailed || !slices.Equal(q.Ports, []string{"443"}) {
 		t.Errorf("%+v", q)
+	}
+}
+
+// Without ports there is nothing to offer, and the IP is free to change.
+func TestPortIPGoesWithTheLastPort(t *testing.T) {
+	r, _, _, iran, kharej := ipPair(t)
+	p := r.up(hub.PairSpec{Name: "x", Iran: iran, Kharej: kharej, Method: "gre", Ports: []string{"443"}, PortIP: "192.0.2.2"})
+	s := p.PairSpec
+	s.Ports = nil
+	p, err := r.hub.EditPair(r.ctx, p.ID, s)
+	if err != nil || p.PortIP != "" || p.IranBind != "" {
+		t.Errorf("%v %+v", err, p)
+	}
+	if err := r.hub.SetNodeIPs(iran, []hub.NodeIP{{IP: "192.0.2.2", Local: "10.9.0.4"}}); err != nil {
+		t.Error(err)
+	}
+}
+
+// A group member gave its port up, and another tunnel took it. Setting the
+// member up again needs that port for a moment: refuse before it is removed.
+func TestRedeployOfAGroupMemberWhosePortIsTaken(t *testing.T) {
+	r := newRig(t)
+	ie := &samePortExec{&ipExec{newExec("iran"), []string{"192.0.2.1", "192.0.2.2"}}}
+	iran, kharej := r.joinIPs("teh", "192.0.2.1", ie), r.join("de", "198.51.100.1", newExec("kharej"))
+	a := r.up(hub.PairSpec{Name: "a", Iran: iran, Kharej: kharej, Method: "tcp", Ports: []string{"443"}})
+	if _, err := r.hub.PutGroup("", hub.GroupSpec{Name: "g", Iran: iran, Port: 9100, Members: []hub.GroupMemberSpec{{Pair: a.ID, Target: 443}}}); err != nil {
+		t.Fatal(err)
+	}
+	ie.mu.Lock() // what the group does to its member on a real server
+	member := ie.created[0]
+	member.ForwardHost, member.Ports = "127.0.0.1", []string{"30000=443"}
+	ie.created = append(ie.created, member)
+	ie.mu.Unlock()
+	r.up(hub.PairSpec{Name: "c", Iran: iran, Kharej: kharej, Method: "tcp", Ports: []string{"443"}})
+
+	s := a.PairSpec
+	s.Profile = "turbo"
+	_, redeploy := r.hub.Deploy(r.ctx, a.ID)
+	_, edit := r.hub.EditPair(r.ctx, a.ID, s)
+	for what, err := range map[string]error{"redeploy": redeploy, "edit": edit} {
+		if err == nil || !strings.Contains(err.Error(), `"c"`) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	ie.mu.Lock()
+	defer ie.mu.Unlock()
+	if !ie.running["a"] || len(ie.removed) != 0 {
+		t.Errorf("the working member is gone: removed %v", ie.removed)
 	}
 }

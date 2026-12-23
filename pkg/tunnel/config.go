@@ -321,7 +321,7 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 			return fmt.Errorf("the IP for the forwarded ports, %q, is not an IPv4 address of a server", tc.PortIP)
 		}
 		if !catalog.PortsOnIP(tc.Method) {
-			return fmt.Errorf("%s cannot offer its ports on one IP: the add-on listens on every address of the server", tc.Method)
+			return fmt.Errorf("%s cannot offer its ports on one IP: the add-on listens on every address of the server (in the hub, set \"Users connect to\" to Automatic first)", tc.Method)
 		}
 	}
 	if tc.SendRealClientIP && !noIface {

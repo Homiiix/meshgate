@@ -825,7 +825,7 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 		return q, err
 	}
 	if off := h.offlineNames(p.Iran, p.Kharej); deployed && off != "" {
-		return refuse(fmt.Errorf("%s, so nothing was changed", off))
+		return refuse(errors.New(off + untouched))
 	}
 	if !activeTrial(p) {
 		release, err := h.claimWire(ctx, id, p.PairSpec)
@@ -860,7 +860,17 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 	}
 	// Waiting for a test or for another deploy may have taken minutes.
 	if off := h.offlineNames(p.Iran, p.Kharej); deployed && off != "" {
-		return refuse(fmt.Errorf("%s, so nothing was changed", off))
+		return refuse(errors.New(off + untouched))
+	}
+	if deployed && !activeTrial(p) {
+		// It had its ports, but the main address may have changed since, or the
+		// tunnel gave them up to a group and another one took them.
+		h.mu.Lock()
+		err := h.portTakenLocked(id, p.PairSpec)
+		h.mu.Unlock()
+		if err != nil {
+			return refuse(err)
+		}
 	}
 	if p.choosesIPs() {
 		ips, err := h.chosenIPs(ctx, p.PairSpec)
@@ -869,15 +879,6 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 		}
 		if err != nil {
 			return h.fail(id, err)
-		}
-		if deployed {
-			// The main address may be another one than when it was set up.
-			h.mu.Lock()
-			err = h.portTakenLocked(id, p.PairSpec)
-			h.mu.Unlock()
-			if err != nil {
-				return refuse(err)
-			}
 		}
 		// Only in these copies: this tunnel's ends, instead of the servers'
 		// main addresses.

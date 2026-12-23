@@ -142,6 +142,9 @@ func (h *Hub) checkIPsLocked(s *PairSpec) error {
 		}
 		*side.ip = ip
 	}
+	if len(s.Ports) == 0 {
+		s.PortIP = "" // nothing to offer there
+	}
 	if !s.choosesIPs() {
 		return nil
 	}

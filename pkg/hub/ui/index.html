@@ -865,7 +865,7 @@ function renderPairs(){
   const trialRunning=S.trial&&S.trial.running;
   $("pairs").innerHTML=S.pairs.filter(p=>!(isTrialPair(p)&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
    const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
-   return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", ")+(p.port_ip?` on ${p.port_ip}`:""))}</div>`:""}</td>
+   return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", ")+(p.port_ip&&!(S.groups||[]).some(g=>(g.members||[]).some(x=>x.pair===p.id))?` on ${p.port_ip}`:""))}</div>`:""}</td>
    <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}${p.iran_ip||p.kharej_ip?`<div class="mut small">${esc(p.iran_ip||"main IP")} → ${esc(p.kharej_ip||"main IP")}</div>`:""}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
    <td data-l="Backup">${(m.backups||[]).length?`<select data-backup="${esc(p.id)}" ${busy?"disabled":""} style="max-width:130px">${bopts}</select>`:'<span class="mut small">n/a</span>'}</td>
    <td data-l="State"><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.hint||p.last_error)}</div>${p.hint_action?`<div class="small mut">→ ${esc(p.hint_action)}</div>`:""}`:""}</td><td data-l="Latency">${testCell(p)}</td>
@@ -1113,9 +1113,10 @@ $('fMethod').oninput=()=>{
   fillBackup('');
 };
 function formSpec(){
+  const ports=$('fPorts').value.split(/[\s,]+/).filter(Boolean);
   return {name:$('fName').value.trim(),iran:$('fIran').value,kharej:$('fKharej').value,method:selectedMethod(),
-    backup_method:$('fBackup').value,ports:$('fPorts').value.split(/[\s,]+/).filter(Boolean),profile:$('fProfile').value,...chosenIPs('f'),
-    ...($('fPortIP').value?{port_ip:$('fPortIP').value}:{})};
+    backup_method:$('fBackup').value,ports,profile:$('fProfile').value,...chosenIPs('f'),
+    ...(ports.length&&$('fPortIP').value?{port_ip:$('fPortIP').value}:{})};
 }
 function reviewForm(){
   const s=formSpec();

@@ -82,9 +82,8 @@ func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 			grouped[m.Pair] = true
 		}
 	}
-	if grouped[id] {
-		return nil
-	}
+	// id itself may be a member: it is set up with its own ports before the
+	// group takes them again, so they must be free for it too.
 	bind := h.iranBindLocked(s)
 	for _, o := range h.st.Pairs {
 		if o.ID == id || o.Iran != s.Iran || o.IranTunnel == "" || grouped[o.ID] {
@@ -96,7 +95,7 @@ func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 		for _, a := range s.Ports {
 			for _, b := range o.Ports {
 				if listen(a) == listen(b) {
-					return fmt.Errorf("port %s is already forwarded by tunnel %q on that server, so nothing was changed", listen(a), o.Name)
+					return fmt.Errorf("port %s is already forwarded by tunnel %q on that server"+untouched, listen(a), o.Name)
 				}
 			}
 		}
@@ -109,6 +108,9 @@ func sameSpec(a, b PairSpec) bool {
 		a.Profile == b.Profile && a.BackupMethod == b.BackupMethod &&
 		a.IranIP == b.IranIP && a.KharejIP == b.KharejIP && a.PortIP == b.PortIP && slices.Equal(a.Ports, b.Ports)
 }
+
+// untouched ends the message of a change that was refused up front.
+const untouched = ", so nothing was changed"
 
 // editNotApplied starts the message of an edit that was undone.
 const editNotApplied = "edit not applied: "
@@ -269,14 +271,18 @@ func (h *Hub) restorePair(ctx context.Context, old Pair, cause error) (Pair, err
 	case err == nil:
 		err = fmt.Errorf(editNotApplied+"%w; the previous settings are running again", cause)
 	case errors.Is(err, errNotRedeployed):
-		// Refused before anything was removed, so what the edit set up is still
-		// there. It is why we are here: it does not work.
+		// Refused before anything was removed, so what the edit set up, or what
+		// was left of the old tunnel, is still there. Neither works.
+		why := strings.TrimSuffix(strings.TrimPrefix(err.Error(), errNotRedeployed.Error()+": "), untouched)
+		now := "no tunnel is running now; solve that and press Redeploy, or edit the tunnel"
 		if left, ok := h.Pair(old.ID); ok {
-			if errs := h.teardown(ctx, left); len(errs) > 0 {
-				err = fmt.Errorf("%w; the tunnel of this edit could not be removed: %w", err, errors.Join(errs...))
+			tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+			defer cancel()
+			if errs := h.teardown(tctx, left); len(errs) > 0 {
+				now = fmt.Sprintf("what was left could not be removed (%v); press Redeploy to try again", errors.Join(errs...))
 			}
 		}
-		return giveUp(err)
+		return h.fail(old.ID, fmt.Errorf(editNotApplied+"%w; the previous tunnel could not be restored: %s; %s", cause, why, now))
 	case p.State != StateDegraded:
 		return giveUp(err)
 	default:

@@ -272,6 +272,8 @@ func TestCLIChoosesIPs(t *testing.T) {
 	// WireGuard itself stays automatic, only its ports are on one IP.
 	code, out = mg(t, dir, "tunnel", "create", "wg", "-iran", "tehran", "-kharej", "frank", "-method", "wireguard", "-ports", "9443", "-port-ip", "192.0.2.11")
 	want(t, code, out, 0, "users connect to 192.0.2.11", "healthy")
+	code, out = mg(t, dir, "tunnel", "edit", "wg", "-port-ip", "192.0.2.11", "-ports", "none")
+	want(t, code, out, 1, "no ports")
 	code, out = mg(t, dir, "tunnel", "edit", "wg", "-port-ip", "auto")
 	want(t, code, out, 0, "healthy")
 	if strings.Contains(out, "users connect to") {

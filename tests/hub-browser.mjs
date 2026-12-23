@@ -499,6 +499,12 @@ async function check(browser) {
   await page.evaluate(() => { closeForm(); return load(); });
   assert.match(await $('#pairs').innerText(), /192\.0\.2\.2 → main IP/);
   assert.match(await $('#pairs').innerText(), /ports 443 on 192\.0\.2\.1/);
+  const groupsBefore = state.groups;
+  state.groups = [{ id: 'g', name: 'g', iran: pairs[0].iran, port: 9100, state: 'healthy', policy: 'failover', members: [{ pair: pairs[0].id, target: 443, weight: 1 }] }];
+  await page.evaluate(() => load());
+  assert.doesNotMatch(await $('#pairs').innerText(), /443 on 192/, 'the port of a group is not on that IP only');
+  state.groups = groupsBefore;
+  await page.evaluate(() => load());
   await $('#newT').click();
   assert.ok(await $('#fIranIP').isVisible(), 'two IPs: a choice');
   assert.ok(await $('#fKharejIP').isHidden(), 'one IP: nothing to choose');
@@ -507,6 +513,9 @@ async function check(browser) {
   await $('#fIranIP').selectOption('192.0.2.2');
   assert.match(await $('#methodReview').innerText(), /192\.0\.2\.2/);
   await $('#fPortIP').selectOption('192.0.2.1');
+  await $('#fPorts').fill('');
+  assert.doesNotMatch(await $('#methodReview').innerText(), /users connect/, 'no ports, no IP for them');
+  await $('#fPorts').fill('443');
   assert.match(await $('#methodReview').innerText(), /users connect to 192\.0\.2\.1/);
   await $('#fMethod input[value=wireguard]').check();
   await $('#create').click();

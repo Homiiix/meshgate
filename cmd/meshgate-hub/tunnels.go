@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"net/url"
@@ -120,7 +121,15 @@ func showTunnel(s *apiState, p pairInfo) {
 	kv("Method", methodLabel(p.PairSpec))
 	kv("Iran", fmt.Sprintf("%s  (tunnel %s)", withIP(s.nodeName(p.Iran), p.IranIP), orDash(p.IranTunnel)))
 	kv("Kharej", fmt.Sprintf("%s  (tunnel %s)", withIP(s.nodeName(p.Kharej), p.KharejIP), orDash(p.KharejTunnel)))
-	kv("Ports", portsOn(p.PairSpec))
+	shown := p.PairSpec
+	for _, g := range s.Groups {
+		for _, m := range g.Members {
+			if m.Pair == p.ID {
+				shown.PortIP = "" // the group offers the port, on every IP
+			}
+		}
+	}
+	kv("Ports", portsOn(shown))
 	kv("Profile", p.Profile)
 	kv("State", stateColor(st)(st))
 	if hasProblem(p) {
@@ -359,6 +368,8 @@ func withIP(name, ip string) string {
 	return name + " " + ip
 }
 
+var errNoPorts = errors.New("-port-ip is where users reach the ports, and this tunnel has no ports; add -ports")
+
 // portsOn lists the forwarded ports with the IP that users connect to.
 func portsOn(s hub.PairSpec) string {
 	v := strings.Join(s.Ports, ", ")
@@ -424,6 +435,9 @@ func tunnelCreate(c *client, o *opts, args []string) error {
 	}
 	spec := hub.PairSpec{Name: *name, Iran: in.ID, Kharej: kn.ID, Method: m, Ports: splitPorts(*ports), Profile: *profile, BackupMethod: bk,
 		IranIP: autoIP(*iranIP), KharejIP: autoIP(*kharejIP), PortIP: autoIP(*portIP)}
+	if spec.PortIP != "" && len(spec.Ports) == 0 {
+		return errNoPorts
+	}
 	fmt.Printf("▸ Creating %s: %s between %s (Iran) and %s (Kharej)...\n", spec.Name, m, in.Name, kn.Name)
 	var out pairInfo
 	if err := c.do("POST", "/api/pairs"+map[bool]string{true: "?wait=1"}[!*noWait], spec, &out, 0); err != nil {
@@ -512,6 +526,9 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 	}
 	if set["ports"] {
 		spec.Ports = splitPorts(*ports)
+	}
+	if set["port-ip"] && spec.PortIP != "" && len(spec.Ports) == 0 {
+		return errNoPorts
 	}
 	if set["profile"] {
 		spec.Profile = *profile
