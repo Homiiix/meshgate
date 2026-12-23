@@ -862,6 +862,15 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 		if err != nil {
 			return h.fail(id, err)
 		}
+		if deployed {
+			// The main address may be another one than when it was set up.
+			h.mu.Lock()
+			err = h.portTakenLocked(id, p.PairSpec)
+			h.mu.Unlock()
+			if err != nil {
+				return refuse(err)
+			}
+		}
 		// Only in these copies: this tunnel's ends, instead of the servers'
 		// main addresses.
 		iranN.PublicIP, iranN.bind = iranIP.IP, iranIP.bindIP()
@@ -1071,6 +1080,8 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 			return created, imported, false, err
 		}
 	}
+	// Also before it exists: a lost answer must not leave the old address here.
+	_, _ = h.updatePair(id, func(q *Pair) { q.IranBind = iranN.bind })
 	r, sent, err := call(p.Iran, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if !sent {
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = iranWas })
@@ -1096,7 +1107,7 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 		}
 	}
 	_, _ = h.updatePair(id, func(q *Pair) {
-		q.IranTunnel, q.IranBind = created.Name, iranN.bind
+		q.IranTunnel = created.Name
 		if trial {
 			q.KharejTunnel = kharejTunnelName(created.Name)
 		}
