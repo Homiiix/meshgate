@@ -3,6 +3,8 @@ package hub_test
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -52,14 +54,17 @@ func (s *strictExec) Remove(name string) error {
 	return nil
 }
 
-// A tunnel named "trial" (left by an old version, or the owner's) used to make
-// every later trial fail with "a tunnel named trial already exists". It cannot
-// be told whose it is, so it stays, and the trial finishes every method.
-func TestTrialRunsEveryMethodNextToATunnelNamedTrial(t *testing.T) {
+// A tunnel named like a test tunnel (left by an old version, or the owner's)
+// used to make every later trial fail. It cannot be told whose it is, so it
+// stays, and the trial finishes every method.
+func TestTrialRunsEveryMethodNextToTunnelsNamedLikeATest(t *testing.T) {
 	r := newRig(t)
 	iranEx := newStrict("iran")
-	iranEx.exists["trial"] = true
-	iranEx.running["trial"] = true
+	named := []string{"trial", "tr-0a6f0", "tr-0a6f05d"} // all versions' names
+	for _, name := range named {
+		iranEx.exists[name] = true
+		iranEx.running[name] = true
+	}
 	kharejEx := newStrict("kharej")
 	r.join("tehran", "10.0.0.1", iranEx)
 	r.join("frankfurt", "10.0.0.2", kharejEx)
@@ -76,10 +81,10 @@ func TestTrialRunsEveryMethodNextToATunnelNamedTrial(t *testing.T) {
 		t.Fatalf("methods failed after a leftover trial tunnel: %+v", got)
 	}
 	iranEx.mu.Lock()
-	left, kept := len(iranEx.exists), iranEx.exists["trial"]
+	left := slices.Sorted(maps.Keys(iranEx.exists))
 	iranEx.mu.Unlock()
-	if left != 1 || !kept {
-		t.Fatalf("%d tunnel(s) on iran, the one named trial kept: %v", left, kept)
+	if want := slices.Sorted(slices.Values(named)); !slices.Equal(left, want) {
+		t.Fatalf("iran has %v, want %v", left, want)
 	}
 	if ps := r.hub.Pairs(); len(ps) != 0 {
 		t.Fatalf("trial pair left in hub: %+v", ps)

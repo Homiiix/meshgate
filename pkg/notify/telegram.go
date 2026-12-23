@@ -13,10 +13,11 @@ import (
 	"log"
 	"mime/multipart"
 	"net/http"
-	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"meshgate/pkg/lazyre"
 )
 
 // APIBase is the Bot API endpoint; a variable so tests can point it elsewhere.
@@ -223,7 +224,7 @@ type Update struct {
 	Callback *Callback `json:"callback_query"`
 }
 
-var tgEmojiTagRE = regexp.MustCompile(`<tg-emoji\s+emoji-id="[^"]*">([^<]*)</tg-emoji>`)
+var tgEmojiTagRE = lazyre.New(`<tg-emoji\s+emoji-id="[^"]*">([^<]*)</tg-emoji>`)
 
 func hasCustomEmoji(text string, rows [][]Button) bool {
 	if strings.Contains(text, "<tg-emoji") {

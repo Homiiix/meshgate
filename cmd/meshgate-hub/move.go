@@ -6,15 +6,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
 	"meshgate/pkg/hub"
+	"meshgate/pkg/lazyre"
 )
 
 // cmdMove creates, shows or cancels a one-line move of this hub to a new
@@ -103,18 +104,27 @@ func cmdMove(o *opts, args []string) error {
 	return nil
 }
 
-var moveListenToken = regexp.MustCompile(`^[0-9a-f]{16,128}$`)
+var moveListenToken = lazyre.New(`^[0-9a-f]{16,128}$`)
 
 // moveListenFor bounds the throwaway listener (shorter in tests).
 var moveListenFor = 2 * time.Minute
 
 // moveListen answers the old hub's reachability check during a move: it
 // serves sha256(TOKEN) over TLS with a throwaway certificate on ADDR for two
-// minutes.
+// minutes. TOKEN comes from stdin, never the command line, which every
+// process on the server can read.
 // The move script runs it before MeshGate is installed here.
 func moveListen(args []string) int {
-	if len(args) != 2 || !moveListenToken.MatchString(args[1]) {
-		fmt.Fprintln(os.Stderr, "usage: meshgate-hub move-listen ADDR TOKEN")
+	var token string
+	switch len(args) {
+	case 1:
+		b, _ := io.ReadAll(io.LimitReader(os.Stdin, 257))
+		token = strings.TrimSpace(string(b))
+	case 2: // tests and older scripts
+		token = args[1]
+	}
+	if !moveListenToken.MatchString(token) {
+		fmt.Fprintln(os.Stderr, "usage: meshgate-hub move-listen ADDR < TOKEN_FILE")
 		return 2
 	}
 	cert, err := hub.SelfSignedCert(nil)
@@ -129,7 +139,7 @@ func moveListen(args []string) int {
 	}
 	// Serve only a hash of the token: anyone can read this listener, and
 	// the old hub hands out its settings only to whoever holds the token.
-	sum := sha256.Sum256([]byte(args[1]))
+	sum := sha256.Sum256([]byte(token))
 	answer := hex.EncodeToString(sum[:])
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /meshgate-move-check", func(w http.ResponseWriter, r *http.Request) {

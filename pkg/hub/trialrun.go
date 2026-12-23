@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +14,7 @@ import (
 
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
 // trialRun carries out one planned trial. Several workers set up and probe
@@ -313,7 +313,7 @@ func (w *trialWorker) attempt() (res TrialResult, stop error, again bool) {
 }
 
 // portRefused matches how a server says that a forwarded port cannot be used.
-var portRefused = regexp.MustCompile(`already forwarded by tunnel|address already in use|is in use by its service|is the tunnel port`)
+var portRefused = lazyre.New(`already forwarded by tunnel|address already in use|is in use by its service|is the tunnel port`)
 
 // measure deploys the pair, waits for it to work and measures its speed. stop:
 // the servers no longer fit the plan, so nothing else may be tried.
@@ -447,7 +447,14 @@ func (h *Hub) forwardedPorts(nodes ...string) map[int]bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	used := map[int]bool{}
+	specs := []PairSpec{}
 	for _, p := range h.st.Pairs {
+		specs = append(specs, p.PairSpec)
+	}
+	for c := range h.claims { // an edit under way may need the old ports back
+		specs = append(specs, c.spec)
+	}
+	for _, p := range specs {
 		if !slices.Contains(nodes, p.Iran) && !slices.Contains(nodes, p.Kharej) {
 			continue
 		}

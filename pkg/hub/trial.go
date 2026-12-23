@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -113,7 +114,19 @@ func (h *Hub) endTrial() {
 	h.endWork()
 }
 
-// waitTrial waits up to d for a running trial to finish its cleanup.
+// beginEdit registers a running edit, so that Close waits until the tunnel is
+// up again, with the new settings or the old ones. Pair with trialWG.Done.
+func (h *Hub) beginEdit() error {
+	h.tmu.Lock()
+	defer h.tmu.Unlock()
+	if h.trialShut {
+		return errHubClosing
+	}
+	h.trialWG.Add(1)
+	return nil
+}
+
+// waitTrial waits up to d for running edits and for a trial's cleanup.
 func (h *Hub) waitTrial(d time.Duration) {
 	done := make(chan struct{})
 	go func() { h.trialWG.Wait(); close(done) }()
@@ -123,28 +136,65 @@ func (h *Hub) waitTrial(d time.Duration) {
 	}
 }
 
-// waitTrialNodes waits up to trialReconnectWait for every server to be
-// connected to the hub.
+// waitTrialNodes waits up to reconnectWait for every server to be connected
+// to the hub.
 func (h *Hub) waitTrialNodes(ctx context.Context, ids ...string) error {
-	deadline := time.Now().Add(trialReconnectWait)
-	for {
-		off := h.firstOffline(ids)
-		if off == "" {
-			return nil
+	if h.waitOnline(ctx, ids...) {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	name := "a server"
+	if off := h.firstOffline(ids); off != "" {
+		name = off
+		if n, ok := h.node(off); ok {
+			name = n.Name
 		}
+	}
+	return fmt.Errorf("stopped: %s is offline (its connection to the hub dropped and it did not reconnect within %s); run the test again once it is online", name, reconnectWait)
+}
+
+// waitOnline waits up to reconnectWait for every server to be connected. A
+// server whose connection dropped usually reconnects within seconds.
+func (h *Hub) waitOnline(ctx context.Context, ids ...string) bool {
+	deadline := time.Now().Add(reconnectWait)
+	for h.firstOffline(ids) != "" {
 		if time.Now().After(deadline) {
-			name := off
-			if n, ok := h.node(off); ok {
-				name = n.Name
-			}
-			return fmt.Errorf("stopped: %s is offline (its connection to the hub dropped and it did not reconnect within %s); run the test again once it is online", name, trialReconnectWait)
+			return false
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return false
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
+	return true
+}
+
+// offlineNames names the servers that are not connected ("a is offline",
+// "a and b are offline"), or returns "" when all are.
+func (h *Hub) offlineNames(ids ...string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.offlineNamesLocked(ids...)
+}
+
+func (h *Hub) offlineNamesLocked(ids ...string) string {
+	var names []string
+	for _, id := range ids {
+		n, ok := h.st.Nodes[id]
+		if ok && h.firstOffline([]string{id}) != "" && !slices.Contains(names, n.Name) {
+			names = append(names, n.Name)
+		}
+	}
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		return names[0] + " is offline"
+	}
+	return strings.Join(names, " and ") + " are offline"
 }
 
 func (h *Hub) firstOffline(ids []string) string {
@@ -210,9 +260,9 @@ func (h *Hub) probeTrial(ctx context.Context, id string, plan *trialPlan) (Pair,
 // including a first-time add-on download.
 var trialInstallBudget = 3 * time.Minute // a variable for tests
 
-// trialReconnectWait is how long a trial waits for a server that lost its hub
-// connection (a variable for tests).
-var trialReconnectWait = 60 * time.Second
+// reconnectWait is how long a test or a restored edit waits for a server that
+// lost its hub connection (a variable for tests).
+var reconnectWait = 60 * time.Second
 
 func (h *Hub) resolveNode(s string) (string, error) {
 	var hits []string

@@ -46,6 +46,16 @@ tuntap_txq() {
     if [[ "${txq}" -gt 1000 ]]; then echo 1000; else echo "${txq}"; fi
 }
 
+# The kernel gives every one of the 256 possible queues of a multi_queue
+# TUN/TAP device its own default qdisc (about 7 MB of unreclaimable memory at
+# txqueuelen 1000), although the engine attaches only a few queues. A TUN
+# device never pushes back on its qdisc: packets go straight to the engine's
+# queue, so no qdisc is needed. Set before the device is up, or the default
+# ones are allocated first.
+tuntap_noqueue() {
+    tc qdisc replace dev "$1" root noqueue 2>/dev/null || true
+}
+
 # Wait for the xtables lock rather than losing rules during concurrent updates.
 iptables() { command iptables -w 10 "$@"; }
 
@@ -164,9 +174,13 @@ fw_apply() {
 }
 
 tune_dev() {
-    local d="$1" cpus mask q txq
+    local d="$1" cpus mask q txq tuntap=0
     txq="$(profile_txq)"
-    if [[ -e "/sys/class/net/${d}/tun_flags" ]]; then txq="$(tuntap_txq "${txq}")"; fi
+    if [[ -e "/sys/class/net/${d}/tun_flags" ]]; then
+        tuntap=1
+        txq="$(tuntap_txq "${txq}")"
+        tuntap_noqueue "${d}"
+    fi
     ip link set dev "${d}" mtu "${MTU}" txqueuelen "${txq}" up
     sysctl -qw "net.ipv4.conf.${d//./\/}.rp_filter=2" 2>/dev/null || true
     if [[ "${RATE_MBIT}" -gt 0 ]]; then
@@ -174,7 +188,7 @@ tune_dev() {
         [[ "${LANES}" -gt 1 ]] && rate=$(( (RATE_MBIT + LANES - 1) / LANES ))
         burst=$(( rate > 64 ? rate * 16 : 1024 ))
         tc qdisc replace dev "${d}" root tbf rate "${rate}mbit" burst "${burst}kbit" latency 50ms
-    else
+    elif [[ "${tuntap}" -eq 0 ]]; then
         tc qdisc del dev "${d}" root 2>/dev/null || true
     fi
     # Spread decapsulated/encapsulated packets over CPUs (RPS/XPS); masks above 32 CPUs need comma groups, so cap it.
@@ -359,6 +373,7 @@ cmd_up() {
                 local rev_local="172.31.${INDEX}.1" rev_remote="172.31.${INDEX}.2"
                 [[ "${ROLE}" == "kharej" ]] && { rev_local="172.31.${INDEX}.2"; rev_remote="172.31.${INDEX}.1"; }
                 ip tuntap add dev "${DEV}-r" mode tun multi_queue 2>/dev/null || ip tuntap add dev "${DEV}-r" mode tun
+                tuntap_noqueue "${DEV}-r"
                 ip link set dev "${DEV}-r" mtu 9000 txqueuelen "$(tuntap_txq "$(profile_txq)")" up
                 ip addr add "${rev_local}" peer "${rev_remote}/32" dev "${DEV}-r"
                 LOCAL_IP="${rev_local}"

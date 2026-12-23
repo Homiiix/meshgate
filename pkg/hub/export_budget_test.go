@@ -22,6 +22,18 @@ func SetRollbackBudget(d time.Duration) (restore func()) {
 	return func() { rollbackBudget = old }
 }
 
+// HasTunnelForTest exposes the check made before a create or import.
+func (h *Hub) HasTunnelForTest(ctx context.Context, node, name string) (bool, error) {
+	return h.hasTunnel(ctx, node, name)
+}
+
+// SetTestWindow shortens how long a fresh tunnel may take to answer.
+func SetTestWindow(d time.Duration) (restore func()) {
+	old := defaultTestWindow
+	defaultTestWindow = d
+	return func() { defaultTestWindow = old }
+}
+
 // SetUpdateResultWindow shortens how long the hub waits for an updated node
 // to come back on a new version.
 func SetUpdateResultWindow(d time.Duration) (restore func()) {
@@ -33,9 +45,9 @@ func SetUpdateResultWindow(d time.Duration) (restore func()) {
 // SetTrialReconnectWait shortens how long a trial waits for a server that
 // lost its hub connection.
 func SetTrialReconnectWait(d time.Duration) (restore func()) {
-	old := trialReconnectWait
-	trialReconnectWait = d
-	return func() { trialReconnectWait = old }
+	old := reconnectWait
+	reconnectWait = d
+	return func() { reconnectWait = old }
 }
 
 // SetTrialTimers shortens the live polling and leftover removal intervals.
@@ -129,6 +141,11 @@ func SetMoveSwitchTimeout(d time.Duration) (restore func()) {
 	old := moveSwitchTimeout
 	moveSwitchTimeout = d
 	return func() { moveSwitchTimeout = old }
+}
+
+// MoveScriptForTest returns the script a move command serves.
+func MoveScriptForTest(base, pin, cert, code, to, sums string, archs []string) string {
+	return moveScript(base, pin, cert, code, to, sums, archs)
 }
 
 // HoldWork stands for a change still running (a deploy, test or update).

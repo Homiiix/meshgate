@@ -28,6 +28,15 @@ func (r *devBatchReader) read(bufs [][]byte, sizes []int) (int, error) {
 	return 1, nil
 }
 
+func (r *devBatchReader) readPacked(arena []byte, pkts [][]byte) (int, error) {
+	n, err := r.dev.Read(arena)
+	if err != nil {
+		return 0, err
+	}
+	pkts[0] = arena[:n]
+	return 1, nil
+}
+
 type udpBatch struct{ conn *net.UDPConn }
 
 func newUDPBatch(conn *net.UDPConn) (*udpBatch, error) { return &udpBatch{conn: conn}, nil }

@@ -89,6 +89,34 @@ func Upstream(ctx context.Context, a Asset) ([]byte, error) {
 	return readLimited(resp.Body)
 }
 
+// UpstreamTo downloads a.URL into w and checks it against the pin without
+// holding it in memory. On error w holds unverified bytes.
+func UpstreamTo(ctx context.Context, a Asset, w io.Writer) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("GET %s: %s", a.URL, resp.Status)
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(w, h), io.LimitReader(resp.Body, MaxDownload+1))
+	switch {
+	case err != nil:
+		return err
+	case n > MaxDownload:
+		return fmt.Errorf("download larger than %d bytes", MaxDownload)
+	case hex.EncodeToString(h.Sum(nil)) != a.SHA256:
+		return ErrChecksum
+	}
+	return nil
+}
+
 func readLimited(r io.Reader) ([]byte, error) {
 	b, err := io.ReadAll(io.LimitReader(r, MaxDownload+1))
 	if err != nil {

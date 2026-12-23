@@ -7,10 +7,10 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"html"
-	"regexp"
 	"strings"
 	"sync"
 
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/version"
 )
 
@@ -281,11 +281,11 @@ func isJSIdent(c byte) bool {
 }
 
 var (
-	cssCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	cssHSpacesRe = regexp.MustCompile(`[ \t]+`)
-	cssPunctRe   = regexp.MustCompile(`[ \t]*([{};])[ \t]*`)
-	htmlNoteRe   = regexp.MustCompile(`(?s)<!--.*?-->`)
-	blankLinesRe = regexp.MustCompile(`\n[ \t]*\n+`)
+	cssCommentRe = lazyre.New(`(?s)/\*.*?\*/`)
+	cssHSpacesRe = lazyre.New(`[ \t]+`)
+	cssPunctRe   = lazyre.New(`[ \t]*([{};])[ \t]*`)
+	htmlNoteRe   = lazyre.New(`(?s)<!--.*?-->`)
+	blankLinesRe = lazyre.New(`\n[ \t]*\n+`)
 )
 
 func minifyCSS(src []byte) []byte {

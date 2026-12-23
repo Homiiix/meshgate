@@ -17,7 +17,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,6 +25,7 @@ import (
 
 	"meshgate/pkg/atomicfile"
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
 // One-line hub move. The owner names the new server's address and runs, on
@@ -114,7 +114,7 @@ func loadMoved(dir string) *Moved {
 	return &m
 }
 
-var moveHost = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
+var moveHost = lazyre.New(`^[a-zA-Z0-9]([a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?$`)
 
 // NormalizeMoveTarget turns what the owner typed (IP, name, either with a
 // port, or a dashboard URL) into HOST:PORT. The port defaults to 8443.
@@ -315,9 +315,16 @@ func (h *Hub) moveForState() *MoveView {
 
 // CancelMove withdraws a move command and resumes changes. A switch in
 // progress cannot be cancelled.
-func (h *Hub) CancelMove() error {
+func (h *Hub) CancelMove() error { return h.cancelMove(nil) }
+
+// cancelMove cancels move m, or whatever move is current when m is nil. A
+// script's abort names its own move, so it never cancels a newer one.
+func (h *Hub) cancelMove(m *moveRec) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if m != nil && h.move != m {
+		return nil // that move already ended
+	}
 	if h.move != nil && h.move.phase == moveSwitching {
 		return errors.New("servers are being moved right now; wait for the result")
 	}
@@ -408,7 +415,7 @@ func (h *Hub) serveMove(w http.ResponseWriter, r *http.Request) {
 			moveText(w, http.StatusForbidden, "This request does not belong to the running move.")
 			return
 		}
-		if err := h.CancelMove(); err != nil {
+		if err := h.cancelMove(m); err != nil {
 			moveText(w, http.StatusConflict, err.Error())
 			return
 		}
@@ -460,10 +467,10 @@ func (h *Hub) serveMoveScript(w http.ResponseWriter, m *moveRec, code string) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	fmt.Fprint(w, moveScript(h.hubBaseURL(), h.opt.SPKIPin, code, m.to, hex.EncodeToString(sum.Sum(nil)), archs))
+	fmt.Fprint(w, moveScript(h.hubBaseURL(), h.opt.SPKIPin, h.opt.CertSHA256, code, m.to, hex.EncodeToString(sum.Sum(nil)), archs))
 }
 
-var checkToken = regexp.MustCompile(`^[0-9a-f]{32,128}$`)
+var checkToken = lazyre.New(`^[0-9a-f]{32,128}$`)
 
 // checkAnswer is what the throwaway listener serves for a check token. It
 // serves only this hash, so reading it there does not give out the token
@@ -607,31 +614,41 @@ func (h *Hub) moveState(w http.ResponseWriter, r *http.Request, m *moveRec) {
 	_, _ = rand.Read(sb[:])
 	session := base64.RawURLEncoding.EncodeToString(sb[:])
 	ssum := sha256.Sum256([]byte(session))
+	status, msg := 0, ""
+	var sealed []byte
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	switch {
 	case h.move != m || m.phase != movePending:
-		moveText(w, http.StatusConflict, "This move already started; create a new move command.")
-		return
+		status, msg = http.StatusConflict, "This move already started; create a new move command."
 	case !checkToken.MatchString(check) || !sameSecret(check, m.check):
-		moveText(w, http.StatusForbidden, "The new address was not checked for this move; run the whole command again.")
-		return
+		status, msg = http.StatusForbidden, "The new address was not checked for this move; run the whole command again."
 	case h.inflight > 0 || updating:
-		moveText(w, http.StatusLocked, "Changes are still running on the old hub (deployments, tests or updates).")
+		status, msg = http.StatusLocked, "Changes are still running on the old hub (deployments, tests or updates)."
+	default:
+		// Under h.mu every save waits, so the snapshot is the state as paused.
+		var err error
+		if _, sealed, err = sealBackup(h.opt.Dir, pass); err != nil {
+			status, msg = http.StatusConflict, "The old hub cannot be copied right now: "+err.Error()+". Nothing changed; fix that and run the same command again."
+		} else {
+			m.phase, m.frozenAt, m.session = moveFrozen, time.Now(), hex.EncodeToString(ssum[:])
+		}
+	}
+	h.mu.Unlock()
+	if status != 0 {
+		moveText(w, status, msg)
 		return
 	}
-	// Under h.mu every save waits, so the snapshot is the state as paused.
-	_, sealed, err := sealBackup(h.opt.Dir, pass)
-	if err != nil {
-		moveText(w, http.StatusConflict, "The old hub cannot be copied right now: "+err.Error()+". Nothing changed; fix that and run the same command again.")
-		return
-	}
-	m.phase, m.frozenAt, m.session = moveFrozen, time.Now(), hex.EncodeToString(ssum[:])
+	// Sent after unlocking: a slow or stalled reader must not hold up the
+	// hub, and it gets a bounded time to read.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(moveStateWriteFor))
 	w.Header().Set(moveSessionH, session)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(sealed)
 }
+
+// moveStateWriteFor bounds sending the snapshot (the script allows 180 s).
+const moveStateWriteFor = 3 * time.Minute
 
 // MoveResult says what happened to each server during a switch.
 type MoveResult struct {
@@ -736,6 +753,9 @@ func (h *Hub) runSwitch(m *moveRec) {
 		why := err.Error()
 		if rerr := os.Remove(marker); rerr != nil && !os.IsNotExist(rerr) {
 			why += "; also remove " + marker + " before restarting this hub (" + rerr.Error() + ")"
+		} else if serr := atomicfile.SyncDir(h.opt.Dir); serr != nil {
+			// A removal lost to a power cut would retire this hub after all.
+			why += "; check that " + marker + " is gone before restarting this hub (" + serr.Error() + ")"
 		}
 		cancelled(why, res)
 		return
@@ -919,37 +939,82 @@ func (h *Hub) guard(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func moveScript(base, pin, code, to, sums string, archs []string) string {
+func moveScript(base, pin, cert, code, to, sums string, archs []string) string {
 	// Everything runs inside main(), so bash reads the whole script before
 	// running any of it (it arrives on stdin). Globals, not locals, hold what
 	// the EXIT trap needs. STAGE says what to undo when the script stops:
 	//   frozen     old hub paused: abort the move there
 	//   started    also stop the hub started here
 	//   switching, unknown, done   leave both hubs alone (servers may have moved)
-	//   cancelled  the old hub said nothing moved: stop the hub here
+	//   cancelled  the old hub said nothing moved (409), or no longer knew
+	//              the move after a restart (404): stop the hub here
+	// Secrets (check token, session, move code) never go on a command line,
+	// which every user on this server can read: they pass through files in
+	// the private directory $T.
 	return `#!/usr/bin/env bash
 # MeshGate: move a hub to this server. Generated by that hub.
 # Single use, valid for one hour.
 set -euo pipefail
 HUB=` + shQuote(base) + `
 PIN=` + shQuote(pin) + `
+CERT=` + shQuote(cert) + `
 CODE=` + shQuote(code) + `
 TO=` + shQuote(to) + `
 SUMS=` + shQuote(sums) + `
 ARCHS=` + shQuote(strings.Join(archs, " ")) + `
 PORT=` + movePort + `
 T="" B="" LP="" SESSION="" STAGE="" ONTO=0
+HUBRM='sudo systemctl disable --now meshgate-hub; sudo rm -rf /etc/meshgate-hub /usr/local/bin/meshgate-hub /etc/systemd/system/meshgate-hub.service /etc/systemd/system/meshgate-hub.service.d; sudo systemctl daemon-reload'
 die() { echo "✗ $*" >&2; exit 1; }
 say() { echo "▸ $*"; }
 
-# call STEP [curl options...]: one request to the old hub, pinned to its key.
+# call STEP HEADER [curl options...]: one request to the old hub, pinned to
+# its key. The URL (it holds the move code) and HEADER (secret, or "") go
+# through a curl config file in $T. Without $T (the EXIT trap removed it)
+# they go on the command line.
 call() {
-  local step="$1"
-  shift
-  curl -sS -k --pinnedpubkey "$PIN" --connect-timeout 15 "$@" "$HUB/move/$CODE$step"
+  local step="$1" header="$2"
+  shift 2
+  if [ -z "$T" ] || [ ! -d "$T" ]; then
+    curl -sS -k --pinnedpubkey "$PIN" --connect-timeout 15 ${header:+-H "$header"} "$@" "$HUB/move/$CODE$step"
+    return
+  fi
+  printf 'url = "%s"\n' "$HUB/move/$CODE$step" > "$T/call.rc"
+  if [ -n "$header" ]; then printf 'header = "%s"\n' "$header" >> "$T/call.rc"; fi
+  curl -sS -k --pinnedpubkey "$PIN" --connect-timeout 15 "$@" -K "$T/call.rc"
 }
 
 stop_here() { systemctl disable --now meshgate-hub >/dev/null 2>&1 || true; }
+
+# again: how to try once more on this server after a failed attempt. On one
+# of the hub's own servers only the hub copy goes: Uninstall there would also
+# remove its tunnels and its place in the hub.
+again() {
+  if [ "$ONTO" = 1 ]; then
+    echo "Your MeshGate and tunnels here were not touched. To try again, first remove only the stopped hub copy: $HUBRM"
+  else
+    echo "This server keeps a stopped copy of the hub; to try again here, first remove MeshGate: sudo meshgate, then Uninstall (remove the dashboard too)."
+  fi
+}
+
+# outcome CODE: what the old hub's answer to /switch means for this server.
+outcome() {
+  case "$1" in
+    200|410) STAGE=done ;;
+    409)
+      STAGE=cancelled
+      die "the move did not happen. The old hub keeps running. $(again)" ;;
+    404)
+      # The old hub restarted while paused. It records a move before any
+      # server acts on it (410 from then on), so nothing moved and it is in
+      # control again: the hub here must stop.
+      STAGE=cancelled
+      die "the old hub restarted during the move, so nothing moved and the old hub keeps control. $(again)" ;;
+    *)
+      STAGE=unknown
+      die "could not get the result from the old hub." ;;
+  esac
+}
 
 finish() {
   local rc=$?
@@ -961,7 +1026,7 @@ finish() {
       frozen|started)
         if [ "$STAGE" = started ]; then stop_here; fi
         # Let the old hub accept changes again at once instead of in 20 minutes.
-        call /abort -X POST -H "X-Move-Session: $SESSION" --max-time 30 -o /dev/null 2>/dev/null || true ;;
+        call /abort "X-Move-Session: $SESSION" -X POST --max-time 30 -o /dev/null 2>/dev/null || true ;;
       cancelled) stop_here ;;
       switching|unknown)
         echo "! The result of the move is not known. The hub here keeps running." >&2 || true
@@ -990,18 +1055,24 @@ main() {
     *) die "unsupported CPU $(uname -m)" ;;
   esac
   case " $ARCHS " in *" $A "*) ;; *) die "the old hub has no MeshGate build for $A (it has: $ARCHS)" ;; esac
-  local p st
+  local p went
+  if [ -f /etc/meshgate-hub/moved.json ]; then
+    # The retired copy an earlier move away from this server left behind.
+    went="$(sed -n 's/.*"to" *: *"\([^"]*\)".*/\1/p' /etc/meshgate-hub/moved.json | head -n 1)"
+    die "this server still has the retired copy of a MeshGate Hub${went:+ that moved to https://$went}. To make this server the hub again, remove only that copy, then run this command again (don't use 'meshgate-hub move -undo' here: it would bring back that old copy): $HUBRM"
+  fi
   for p in /etc/meshgate-hub /usr/local/bin/meshgate-hub /etc/systemd/system/meshgate-hub.service; do
     [ ! -e "$p" ] || die "this server already has a MeshGate Hub ($p). Run this on a new server or on one of this hub's servers."
   done
   if [ -e /etc/meshgate ] || [ -e /usr/local/bin/meshgate ]; then
     # One of this hub's own servers can take over the hub: only the hub is
-    # added, its MeshGate and tunnels stay as they are.
-    st="$(/usr/local/bin/meshgate node status 2>/dev/null || true)"
-    case "$st" in
-      *"wss://${HUB#https://}/v1/node"*) ONTO=1 ;;
-      *) die "this server has MeshGate but is not one of this hub's servers. Run this on a new server or on one of this hub's servers." ;;
-    esac
+    # added, its MeshGate and tunnels stay as they are. It is one of them
+    # when it pins this hub's certificate, whatever address it saved.
+    if grep -qiE "\"cert\" *: *\"$CERT\"" /etc/meshgate/node.json 2>/dev/null; then
+      ONTO=1
+    else
+      die "this server has MeshGate but is not one of this hub's servers. Run this on a new server or on one of this hub's servers."
+    fi
   fi
   T="$(mktemp -d)"
   trap finish EXIT
@@ -1009,7 +1080,7 @@ main() {
   umask 077
 
   say "Downloading MeshGate from the old hub..."
-  call /bundle.tar.gz -f --max-time 600 -o "$T/mg.tar.gz" || die "download from the old hub failed"
+  call /bundle.tar.gz "" -f --max-time 600 -o "$T/mg.tar.gz" || die "download from the old hub failed"
   tar --no-same-owner -xzf "$T/mg.tar.gz" -C "$T" || die "the package from the old hub is damaged; try again"
   B="$T/meshgate-offline"
   [ "$(sha256sum < "$B/SHA256SUMS" | cut -d' ' -f1)" = "$SUMS" ] || die "the package from the old hub changed or is damaged; run the command again"
@@ -1027,11 +1098,12 @@ main() {
   say "Checking that the old hub and your servers reach this server at $TO..."
   local R code i
   R="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
-  "$HB" move-listen ":$PORT" "$R" &
+  printf '%s' "$R" > "$T/r"
+  "$HB" move-listen ":$PORT" < "$T/r" &
   LP=$!
   sleep 1
   kill -0 "$LP" 2>/dev/null || die "TCP port $PORT is already in use on this server; free it and run the command again"
-  code="$(call /check -X POST --max-time 90 --data-binary "$R" -o "$T/check" -w '%{http_code}')" || true
+  code="$(call /check "" -X POST --max-time 90 --data-binary "@$T/r" -o "$T/check" -w '%{http_code}')" || true
   kill "$LP" 2>/dev/null || true
   wait "$LP" 2>/dev/null || true
   LP=""
@@ -1042,7 +1114,7 @@ main() {
   head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$T/pass"
   echo >> "$T/pass"
   for i in $(seq 1 60); do
-    code="$(call /state -X POST --max-time 180 -H "X-Move-Check: $R" --data-binary "@$T/pass" -D "$T/headers" -o "$T/hub.mgb" -w '%{http_code}')" || true
+    code="$(call /state "X-Move-Check: $R" -X POST --max-time 180 --data-binary "@$T/pass" -D "$T/headers" -o "$T/hub.mgb" -w '%{http_code}')" || true
     [ "$code" = 423 ] || break
     if [ "$i" = 1 ]; then say "Waiting for running changes on the old hub to finish..."; fi
     sleep 10
@@ -1058,7 +1130,7 @@ main() {
 
   say "Starting the hub on this server..."
   STAGE=started
-  systemctl enable --now meshgate-hub >/dev/null 2>&1 || die "the hub did not start here (journalctl -u meshgate-hub). The old hub keeps running."
+  systemctl enable --now meshgate-hub >/dev/null 2>&1 || die "the hub did not start here (journalctl -u meshgate-hub). The old hub keeps running. $(again)"
   for _ in $(seq 1 30); do
     [ -S /etc/meshgate-hub/admin.sock ] && break
     sleep 1
@@ -1068,24 +1140,27 @@ main() {
   STAGE=switching
   # The switch runs on the old hub on its own; asking again returns its result.
   for i in $(seq 1 20); do
-    code="$(call /switch -X POST --max-time 300 -H "X-Move-Session: $SESSION" -o "$T/switch" -w '%{http_code}')" || code=000
+    code="$(call /switch "X-Move-Session: $SESSION" -X POST --max-time 300 -o "$T/switch" -w '%{http_code}')" || code=000
     case "$code" in 200|404|409|410) break ;; esac
     sleep 5
   done
   cat "$T/switch" 2>/dev/null || true
-  case "$code" in
-    200|410) STAGE=done ;;
-    409)
-      STAGE=cancelled
-      die "the move did not happen. The old hub keeps running. This server keeps a stopped copy of the hub; to try again here, first remove MeshGate: sudo meshgate, then Uninstall (remove the dashboard too)." ;;
-    *)
-      STAGE=unknown
-      die "could not get the result from the old hub." ;;
-  esac
+  outcome "$code"
 
-  local tok pubip
+  local tok pubip st
   if [ "$ONTO" = 1 ]; then
-    say "This server's MeshGate now uses the hub here."
+    # This server's own MeshGate normally moved with the others. If it did
+    # not (no route to its own public address, say), point it here directly.
+    st="$(/usr/local/bin/meshgate node status 2>/dev/null || true)"
+    case "$st" in
+      *"wss://$TO/v1/node"*) say "This server's MeshGate now uses the hub here." ;;
+      *)
+        if /usr/local/bin/meshgate node repoint "127.0.0.1:$PORT" </dev/null >/dev/null 2>&1; then
+          say "This server's MeshGate now uses the hub here (through 127.0.0.1)."
+        else
+          echo "! This server's MeshGate did not switch to the hub here. Run: sudo meshgate node repoint 127.0.0.1:$PORT" >&2
+        fi ;;
+    esac
   elif tok="$(/usr/local/bin/meshgate-hub join -raw 2>/dev/null)" && [ "${tok#mgjoin1.}" != "$tok" ]; then
     pubip="$(/usr/local/bin/meshgate-hub info 2>/dev/null | sed -n 's#^dashboard: https://\([0-9.]*\):.*#\1#p' || true)"
     if /usr/local/bin/meshgate node join "$tok" -hub "wss://127.0.0.1:$PORT/v1/node" ${pubip:+-ip "$pubip"} </dev/null >/dev/null 2>&1; then

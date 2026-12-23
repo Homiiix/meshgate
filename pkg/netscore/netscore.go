@@ -8,10 +8,11 @@ import (
 	"math"
 	"net"
 	"os/exec"
-	"regexp"
 	"sort"
 	"strconv"
 	"time"
+
+	"meshgate/pkg/lazyre"
 )
 
 // Health scoring for a multi-exit tunnel.
@@ -48,8 +49,8 @@ func computeScore(rttMs, jitterMs, lossPct float64) float64 {
 
 var (
 	// Linux `ping -q` summary: "rtt min/avg/max/mdev = 12.3/14.1/40.2/3.4 ms".
-	reScoreRTT  = regexp.MustCompile(`=\s*[0-9.]+/([0-9.]+)/[0-9.]+/([0-9.]+)`)
-	reScoreLoss = regexp.MustCompile(`([0-9.]+)% packet loss`)
+	reScoreRTT  = lazyre.New(`=\s*[0-9.]+/([0-9.]+)/[0-9.]+/([0-9.]+)`)
+	reScoreLoss = lazyre.New(`([0-9.]+)% packet loss`)
 )
 
 // hostOf strips the port so ICMP has a bare host to ping; an address with no

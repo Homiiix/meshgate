@@ -40,7 +40,13 @@ HUB_RESTORED=0
 installer_exit() {
     local rc="$1" disk_version
     if ((rc != 0)); then
-        if [[ "$HUB_RESTORED" == 1 ]]; then
+        if [[ "$HUB_RESTORED" == 1 && "${ONTO_NODE:-0}" == 1 ]]; then
+            # A move onto one of the hub's own servers: the old hub keeps the
+            # settings, and Uninstall here would also remove this server's
+            # tunnels and its place in the hub.
+            warn "Installation incomplete. This server's MeshGate and tunnels were not touched; the old hub keeps running."
+            warn "To retry, remove only the hub copy: systemctl disable --now meshgate-hub; rm -rf /etc/meshgate-hub /usr/local/bin/meshgate-hub /etc/systemd/system/meshgate-hub.service /etc/systemd/system/meshgate-hub.service.d; systemctl daemon-reload"
+        elif [[ "$HUB_RESTORED" == 1 ]]; then
             warn "Installation incomplete. Keep this hub off and preserve /etc/meshgate-hub and the backup."
             if [[ -x /usr/local/bin/meshgate-hub && -f /etc/systemd/system/meshgate-hub.service.d/restore.conf ]]; then
                 warn "For software repair, fix the failure, confirm the hub is inactive and disabled, then rerun the same installer without --restore-hub or --hub."

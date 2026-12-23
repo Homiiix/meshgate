@@ -11,7 +11,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"meshgate/pkg/catalog"
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/localproxy"
 	"meshgate/pkg/tunnel"
 	"meshgate/pkg/version"
@@ -411,7 +411,7 @@ func isRefused(err error) bool {
 	return errors.Is(err, syscall.ECONNREFUSED)
 }
 
-var pingLoss = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)% packet loss`)
+var pingLoss = lazyre.New(`([0-9]+(?:\.[0-9]+)?)% packet loss`)
 
 func pingCheck(g, device, ip string) Check {
 	out, _ := tunnel.Run("ping", "-4", "-n", "-I", device, "-c", "3", "-i", "0.3", "-W", "2", "-q", ip)

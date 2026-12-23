@@ -68,6 +68,40 @@ func (r *devBatchReader) read(bufs [][]byte, sizes []int) (int, error) {
 	return 0, err
 }
 
+// readPacked is read for a TSO device: any packet may be a 64 KiB super-packet,
+// but most are not, so packets are laid one after another in arena instead of
+// each reserving 64 KiB. It stops when a full super-packet would no longer fit.
+func (r *devBatchReader) readPacked(arena []byte, pkts [][]byte) (int, error) {
+	n, off := 0, 0
+	var rerr error
+	err := r.rc.Read(func(fd uintptr) bool {
+		for n < len(pkts) && off+offloadPacket <= len(arena) {
+			m, err := syscall.Read(int(fd), arena[off:off+offloadPacket])
+			if err == syscall.EAGAIN {
+				return n > 0
+			}
+			if err == syscall.EINTR {
+				continue
+			}
+			if err != nil {
+				rerr = err
+				return true
+			}
+			pkts[n] = arena[off : off+m : off+m]
+			off += (m + 63) &^ 63
+			n++
+		}
+		return true
+	})
+	if n > 0 {
+		return n, nil
+	}
+	if rerr != nil {
+		return 0, rerr
+	}
+	return 0, err
+}
+
 type udpBatch struct {
 	rc    syscall.RawConn
 	hdrs  []mmsghdr

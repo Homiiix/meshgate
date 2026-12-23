@@ -15,7 +15,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -23,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/version"
 )
 
@@ -45,7 +45,7 @@ import (
 // githubBase serves release downloads (a variable for tests).
 var githubBase = "https://github.com"
 
-var releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+$`)
+var releaseVersion = lazyre.New(`^[0-9]+\.[0-9]+\.[0-9]+$`)
 
 // githubRelease is the release a new server installs from GitHub: the hub's
 // own version, so servers match the hub. "" when this hub runs a build that
@@ -76,8 +76,8 @@ func (h *Hub) bundleDir() string {
 
 // Never include a backup placed in the bundle directory in a join or update.
 // This is the release layout from scripts/build-release.sh, not a generic tar.
-var bundleFile = regexp.MustCompile(`^(SHA256SUMS|install\.sh|meshgate-kernel\.sh|LICENSE|NOTICE|OFFLINE\.txt|meshgate(-(engine|hub))?-linux-(amd64|arm64|armv7)|meshgate(@|-(engine@|agent|hub|panel|proxy|node|watchdog@))\.service)$`)
-var archFile = regexp.MustCompile(`^meshgate-linux-(amd64|arm64|armv7)$`)
+var bundleFile = lazyre.New(`^(SHA256SUMS|install\.sh|meshgate-kernel\.sh|LICENSE|NOTICE|OFFLINE\.txt|meshgate(-(engine|hub))?-linux-(amd64|arm64|armv7)|meshgate(@|-(engine@|agent|hub|panel|proxy|node|watchdog@))\.service)$`)
+var archFile = lazyre.New(`^meshgate-linux-(amd64|arm64|armv7)$`)
 
 // Check the opened file, not just its name: a backup can even be named
 // after a release asset, or replace a file between listing and streaming.
@@ -147,7 +147,7 @@ func (h *Hub) InstallCommand(token string) string {
 	return fmt.Sprintf("curl -fsSk --pinnedpubkey '%s' %s/install/%s | sudo bash", h.opt.SPKIPin, h.hubBaseURL(), j.Secret)
 }
 
-var secretRe = regexp.MustCompile(`^[A-Za-z0-9_-]{16,128}$`)
+var secretRe = lazyre.New(`^[A-Za-z0-9_-]{16,128}$`)
 
 // joinSecretUsable reports whether secret belongs to an unused, unexpired join
 // token, without consuming it (enrollment does that).

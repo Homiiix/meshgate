@@ -8,10 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"meshgate/pkg/lazyre"
 )
 
 // AutoRefreshMarker tags the Auto Refresh line in the crontab.
@@ -132,7 +133,7 @@ func RemoveCron(marker string) error {
 	return SetCron(marker, "", "")
 }
 
-var intervalRe = regexp.MustCompile(`^0 \*/(\d+) \* \* \*`)
+var intervalRe = lazyre.New(`^0 \*/(\d+) \* \* \*`)
 
 // dailyIntervalRe matches the form HourlySpec writes for anything over a day.
 //
@@ -142,7 +143,7 @@ var intervalRe = regexp.MustCompile(`^0 \*/(\d+) \* \* \*`)
 // panel all agreed it was off. An operator who set Auto Refresh to 48 hours saw
 // it turned off the moment they looked again, set it once more, and ended up
 // with the same job written twice over.
-var dailyIntervalRe = regexp.MustCompile(`^0 0 \*/(\d+) \* \*`)
+var dailyIntervalRe = lazyre.New(`^0 0 \*/(\d+) \* \*`)
 
 // GetIntervalHours returns the configured interval (in hours) for a marker, or
 // 0 if it is not scheduled.

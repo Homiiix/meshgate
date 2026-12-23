@@ -24,6 +24,41 @@
 
 - The `udp` transport now resends a packet after 100 ms instead of 30 ms. A queue that fills on a fast path no longer makes the download rate swing between runs; recovery from real packet loss is slower.
 
+## [2.10.1]
+
+### Changing a tunnel no longer costs you the working one
+
+- **A failed edit brings the old tunnel back.** If a server refuses the new settings, or the new tunnel passes no traffic while the old one did, the hub sets the previous settings up again and the tunnel shows why the edit was not applied. If the previous tunnel cannot be restored either, its settings are kept, so one **Redeploy** brings it back.
+- A port that another tunnel already forwards on the same Iran server is refused before anything is touched.
+- Edit, Redeploy and changing the backup method are refused while one of the tunnel's servers is offline. Before, the tunnel was removed from the server that was still online, while the hub said it kept running.
+- A normal restart or update of the hub waits (up to 90 seconds) for a running edit to end with a working tunnel.
+- Changing a tunnel clears the speed result of its previous method.
+
+### Nothing is left behind
+
+- If a server's connection drops during a deploy, the tunnel it may already have created is removed, or stays on record until it can be. Before, it could stay hidden on the server and hold its port, so Redeploy failed and Delete did not remove it. A tunnel that was on the server before the deploy is never removed this way.
+- A connection test no longer deletes a tunnel you created on a server yourself under the name `trial`.
+- A test tunnel that could not be removed is retried at the start of every test until it is gone. If it still runs on one of the servers being tested, the test stops and names it. Before, it was forgotten after two tries, and every method of every later test failed on its port.
+- Test tunnels no longer appear among your own tunnels while a test runs.
+
+### Moving the hub
+
+- A move onto one of the hub's own servers that does not go through no longer tells you to Uninstall MeshGate there. Uninstall would also remove that server's tunnels and its place in the hub. The command and the installer now name only the hub copy to remove.
+- If the old hub restarts while a move has changes paused, the hub started on the new server is stopped. The restarted old hub keeps control, and nothing moved. Before, the new hub kept running and the command said the result was unknown.
+- The move command keeps its check token and move code off command lines, which every user on the new server can read. A local user could otherwise have taken the hub's settings during the move.
+- A new server that reads the hub's settings slowly, or stops reading them, no longer holds up the old hub's dashboard and servers.
+- The record that a hub moved is now flushed to disk with its directory, so a power cut right after a move cannot bring the old hub back in control.
+- Moving the hub back to a server it moved away from now explains how to remove the retired copy there first, and warns against `move -undo`.
+- A server of this hub is recognised by the hub's pinned certificate, not by the address it saved, so a hub reached by a name or a second address can still move onto it. If that server's own MeshGate did not move with the others, the command points it at the hub directly.
+- A hub update cannot start while a move is pending, and a stale cancel never touches a newer move.
+
+### Less memory
+
+- Each tunnel with its own network interface (TUN/TAP) uses about 0.7 MB of kernel memory instead of 7 MB. Tunnels with a speed limit keep their limiter.
+- MeshGate's services start with less memory.
+- Packet tunnels (quic-v1, stealth-ws, stealth-tcp and similar) use smaller buffers under load. Servers on 2.10.0 and 2.10.1 work together.
+- The hub writes add-on downloads to disk while checking them instead of holding them in memory (about 70 MB for a 30 MB add-on), and the open dashboard needs less CPU on the hub.
+
 ## [2.10.0]
 
 ### Move the hub with one command

@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/version"
 )
 
@@ -28,7 +28,7 @@ const (
 // updateLog is where the installer's output goes; a variable for tests.
 var updateLog = "/var/log/meshgate-update.log"
 
-var repoSlug = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var repoSlug = lazyre.New(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // updateScript downloads the installer of slug and runs it, writing everything
 // to updateLog and ending with a line that says how it went.

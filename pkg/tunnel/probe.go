@@ -11,12 +11,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"meshgate/pkg/catalog"
+	"meshgate/pkg/lazyre"
 )
 
 const (
@@ -252,8 +252,8 @@ func measureL4Probe(name string, count int, timeout time.Duration) (rttMs, jitte
 }
 
 var (
-	pingLossRE = regexp.MustCompile(`([0-9.]+)% packet loss`)
-	pingRttRE  = regexp.MustCompile(`=\s*([0-9.]+)/([0-9.]+)/([0-9.]+)/([0-9.]+)\s*ms`)
+	pingLossRE = lazyre.New(`([0-9.]+)% packet loss`)
+	pingRttRE  = lazyre.New(`=\s*([0-9.]+)/([0-9.]+)/([0-9.]+)/([0-9.]+)\s*ms`)
 )
 
 // runPing runs ping until it ends or ctx does (a variable for tests).
@@ -264,7 +264,7 @@ var runPing = func(ctx context.Context, args ...string) (string, error) {
 	return string(out), err
 }
 
-var pingTimeRE = regexp.MustCompile(`(?m)^\d+ bytes from .* time=([0-9.]+) ms\s*$`)
+var pingTimeRE = lazyre.New(`(?m)^\d+ bytes from .* time=([0-9.]+) ms\s*$`)
 
 // TrialPing checks that the verified peer answers through tc itself and
 // measures count round trips there. OK means the peer answered; Samples can

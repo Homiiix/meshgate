@@ -17,7 +17,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,6 +25,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"meshgate/pkg/atomicfile"
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/version"
 )
 
@@ -59,7 +59,7 @@ func (s *snapshot) files() map[string]*[]byte {
 	return map[string]*[]byte{"cert.pem": &s.Cert, "key.pem": &s.Key, "hub.env": &s.Env, "acme/account.key": &s.Account, "acme/cert.pem": &s.Chain}
 }
 
-var backupVersion = regexp.MustCompile(`^v?[0-9][0-9A-Za-z.+_-]{0,79}$`)
+var backupVersion = lazyre.New(`^v?[0-9][0-9A-Za-z.+_-]{0,79}$`)
 
 func (s *snapshot) validate() (BackupInfo, error) {
 	var zero BackupInfo

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"math"
 	"net"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +18,7 @@ import (
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/crypto"
 	"meshgate/pkg/l4"
+	"meshgate/pkg/lazyre"
 	"meshgate/pkg/streamtls"
 )
 
@@ -35,9 +35,9 @@ const (
 )
 
 var (
-	nameRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	tokenRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	sniRe   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,252}[A-Za-z0-9])?$`)
+	nameRe  = lazyre.New(`^[a-z0-9][a-z0-9-]*$`)
+	tokenRe = lazyre.New(`^[0-9a-f]{64}$`)
+	sniRe   = lazyre.New(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,252}[A-Za-z0-9])?$`)
 )
 
 // Dev is the Linux interface name of a tunnel.

@@ -68,10 +68,16 @@ func printTunnels(s *apiState) {
 	}
 	t.print(os.Stdout)
 	for _, p := range s.Pairs {
-		if p.State == hub.StateFailed || p.State == hub.StateDegraded {
+		if hasProblem(p) {
 			fmt.Printf("  %s %s: %s\n", red("!"), p.Name, problem(p))
 		}
 	}
+}
+
+// hasProblem: the tunnel does not work, or it runs but the last change to it
+// was not applied.
+func hasProblem(p pairInfo) bool {
+	return p.State == hub.StateFailed || p.State == hub.StateDegraded || (p.State == hub.StateHealthy && p.LastError != "")
 }
 
 // problem is the plain-language cause and next step of a failed tunnel.
@@ -117,7 +123,7 @@ func showTunnel(s *apiState, p pairInfo) {
 	kv("Ports", strings.Join(p.Ports, ", "))
 	kv("Profile", p.Profile)
 	kv("State", stateColor(st)(st))
-	if p.State == hub.StateFailed || p.State == hub.StateDegraded {
+	if hasProblem(p) {
 		kv("Problem", problem(p))
 		if p.Hint != "" && p.LastError != "" && p.Hint != p.LastError {
 			kv("Details", gray(p.LastError))
@@ -157,11 +163,12 @@ func showTunnel(s *apiState, p pairInfo) {
 }
 
 // reportPair prints the outcome of a waited change; a tunnel that does not
-// end healthy (or stopped, when asked) is an error for the exit status.
+// end healthy (or stopped, when asked), or a change that was undone, is an
+// error for the exit status.
 func reportPair(s *apiState, p pairInfo, want string) error {
 	fmt.Println()
 	showTunnel(s, p)
-	if p.State == want {
+	if p.State == want && !hasProblem(p) {
 		return nil
 	}
 	return errQuiet

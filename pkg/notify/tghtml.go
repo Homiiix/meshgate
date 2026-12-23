@@ -2,8 +2,9 @@ package notify
 
 import (
 	"net/url"
-	"regexp"
 	"strings"
+
+	"meshgate/pkg/lazyre"
 )
 
 var (
@@ -16,8 +17,8 @@ var (
 		"tg-spoiler": true,
 		"blockquote": true,
 	}
-	tgAnchorHrefRe = regexp.MustCompile(`(?is)^a\s+href\s*=\s*(?:"([^"]*)"|'([^']*)')\s*$`)
-	tgEntityRe     = regexp.MustCompile(`^&(amp|lt|gt|quot);`)
+	tgAnchorHrefRe = lazyre.New(`(?is)^a\s+href\s*=\s*(?:"([^"]*)"|'([^']*)')\s*$`)
+	tgEntityRe     = lazyre.New(`^&(amp|lt|gt|quot);`)
 )
 
 // sanitizeTelegramHTML preserves Telegram-supported HTML formatting tags

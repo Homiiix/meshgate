@@ -6,15 +6,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
+
+	"meshgate/pkg/lazyre"
 )
 
 // DefaultUser is the dashboard login name until the owner picks another one
 // (also what hubs created before usernames existed use).
 const DefaultUser = "admin"
 
-var userRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,31}$`)
+var userRe = lazyre.New(`^[a-z0-9][a-z0-9._-]{2,31}$`)
 
 // NormalizeUser lowercases and validates a login name.
 func NormalizeUser(u string) (string, error) {

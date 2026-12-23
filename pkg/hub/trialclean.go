@@ -7,11 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"regexp"
 	"strings"
 	"time"
 
 	"meshgate/pkg/control"
+	"meshgate/pkg/lazyre"
 )
 
 // Test tunnels never outlive their trial if the hub can help it. Each one is
@@ -23,7 +23,7 @@ import (
 // suffixes (xgre-ip's "-x.N") its interfaces still fit Linux's 15 characters.
 // The legacy fixed name "trial" and the older 7-digit names are still
 // recognised, but never created. A name alone never allows a removal.
-var trialNameRe = regexp.MustCompile(`^tr-([0-9a-f]{5}|[0-9a-f]{7})$`)
+var trialNameRe = lazyre.New(`^tr-([0-9a-f]{5}|[0-9a-f]{7})$`)
 
 // trialPairName is the name every test tunnel had in old versions.
 const trialPairName = "trial"
@@ -248,7 +248,8 @@ func (h *Hub) clearOldTrials(ctx context.Context, iran, kharej string) (notes []
 			continue
 		}
 		if err := h.removeTrialPair(old.ID); err != nil && sides == 2 {
-			notes = append(notes, fmt.Sprintf("A test tunnel (%s) of an earlier test could not be removed: %v. Methods that conflict with it are not tried.", old.Method, err))
+			left, _ := h.Pair(old.ID) // by the name it has on the Tunnels page
+			notes = append(notes, fmt.Sprintf("Test tunnel %q (%s) of an earlier test could not be removed: %v. Methods that conflict with it are not tried.", left.Name, old.Method, err))
 		}
 	}
 	for _, node := range []string{iran, kharej} {
