@@ -5,9 +5,11 @@ import difflib
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess as sp
 import tempfile
+import threading
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -24,26 +26,39 @@ def args():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--hub", type=Path, required=True)
     p.add_argument("--node", type=Path, required=True)
+    p.add_argument("--kharej-node", type=Path, help="override node binary on Kharej for compatibility checks")
     p.add_argument("--engine", type=Path, required=True)
     p.add_argument("--assets", type=Path, default=HERE.parent.parent,
                    help="source tree for node's systemd units and kernel helper")
     p.add_argument("--out", type=Path, required=True, help="existing directory for private run logs")
-    p.add_argument("--profile", choices=("bare", "2g", "2g-80ms"), default="bare")
+    p.add_argument("--profile", choices=("bare", "2g", "2g-80ms", "100m"), default="bare")
     p.add_argument("--methods", default="gre,vxlan,geneve,wireguard,ipip,tcp,ws,udp",
                    help="comma-separated; empty leaves selection to the CLI")
     p.add_argument("--cpus", help="comma-separated Linux logical CPU IDs; limits affinity")
+    p.add_argument("--min-live", type=int, default=1, help="trial pairs with real units active before fault")
+    p.add_argument("--resources", action="store_true", help="sample main process RSS, threads and socket FDs")
+    p.add_argument("--owner", action="store_true", help="keep a real independent VXLAN path passing traffic")
+    p.add_argument("--allow-method-failures", action="store_true", help="offline default shortlist may contain unavailable methods")
+    p.add_argument("--reference-streams", type=int, default=4, help="iperf3 TCP stream count")
+    p.add_argument("--reference-gre-only", action="store_true", help="skip plain veth reference")
+    p.add_argument("--browser", type=Path, help="run this Playwright script instead of starting from CLI")
     p.add_argument("--timeout", type=int, default=900, help="trial timeout in seconds")
     p.add_argument("--scenario", choices=("normal", "stop", "ctrl-c", "hub-term", "hub-kill",
-                                         "node-restart", "fail-method", "leak", "reference"), default="normal")
+                                         "node-restart", "fail-method", "leak", "reference", "validate",
+                                         "refuse"), default="normal")
     p.add_argument("flags", nargs=argparse.REMAINDER, help="extra test arguments, after --")
     a = p.parse_args()
     if a.flags[:1] == ["--"]:
         a.flags.pop(0)
     if a.timeout <= 0:
         p.error("--timeout must be positive")
-    if a.scenario == "fail-method" and a.methods != "gre":
-        p.error("--scenario fail-method requires --methods gre")
-    for key in ("hub", "node", "engine", "assets", "out"):
+    if a.scenario == "fail-method" and "gre" not in a.methods.split(","):
+        p.error("--scenario fail-method requires gre in --methods")
+    if a.min_live < 1:
+        p.error("--min-live must be positive")
+    for key in ("hub", "node", "kharej_node", "engine", "assets", "out", "browser"):
+        if getattr(a, key) is None:
+            continue
         path = getattr(a, key).resolve(strict=True)
         if any(path.is_relative_to(base) for base in ("/etc", "/run", "/tmp", "/var", "/usr/local/lib", "/sys", "/proc")):
             p.error(f"--{key} must remain visible after sandbox mounts: {path}")
@@ -104,9 +119,12 @@ class Trial:
     def side(self, side, *cmd):
         return ["nsenter", "-t", str(self.keepers[side].pid), "-m", "-n", "--", "env",
                 f"PATH=/run/trial/bin:{PATH}", f"TRIAL_LOGS={self.logs / side}",
-                f"TRIAL_NODE={self.a.node}", f"TRIAL_ENGINE={self.a.engine}",
+                f"TRIAL_NODE={self.node_binary(side)}", f"TRIAL_ENGINE={self.a.engine}",
                 f"TRIAL_UNITS={self.a.assets / 'systemd'}", "MESHGATE_STORE=/etc/meshgate",
                 "MESHGATE_HUB_DIR=/etc/meshgate-hub", "CT_DIR=/etc/meshgate", *cmd]
+
+    def node_binary(self, side):
+        return (self.a.kharej_node or self.a.node) if side == "kharej" else self.a.node
 
     def call(self, side, *cmd, **kw):
         return run(self.side(side, *cmd), env=self.env, **kw)
@@ -151,7 +169,8 @@ class Trial:
             self.call(side, "ip", "link", "set", "underlay", "up")
             if self.a.profile != "bare":
                 self.call(side, "tc", "qdisc", "add", "dev", "underlay", "root", "handle", "1:",
-                          "tbf", "rate", "2gbit", "burst", "256kb", "latency", "100ms")
+                          "tbf", "rate", "100mbit" if self.a.profile == "100m" else "2gbit",
+                          "burst", "256kb", "latency", "100ms")
                 if self.a.profile == "2g-80ms":
                     self.call(side, "tc", "qdisc", "add", "dev", "underlay", "parent", "1:1",
                               "handle", "10:", "netem", "limit", "20000", "delay", "40ms")
@@ -182,7 +201,7 @@ class Trial:
         return None
 
     def node(self, side, suffix=""):
-        return self.spawn(self.side(side, self.a.node, "node", "run"), f"{side}/node{suffix}.log")
+        return self.spawn(self.side(side, self.node_binary(side), "node", "run"), f"{side}/node{suffix}.log")
 
     def online(self):
         def ready():
@@ -194,7 +213,7 @@ class Trial:
         nodes = {}
         for side, address in IP.items():
             token = self.cli("join", "-raw").strip()
-            self.call(side, self.a.node, "node", "join", token, "-name", side, "-ip", address, "-no-service")
+            self.call(side, self.node_binary(side), "node", "join", token, "-name", side, "-ip", address, "-no-service")
             self.call(side, "systemctl", "start", "meshgate-agent.service")
             nodes[side] = self.node(side)
         self.online()
@@ -262,20 +281,137 @@ class Trial:
     def status(self):
         return self.cli_json("test", "status", "-json") or {}
 
+    def unit_events(self, side):
+        for line in (self.logs / side / "events.tsv").read_text().splitlines():
+            fields = line.split("\t", 2)
+            if len(fields) != 3:
+                continue  # in-progress append while waiting for the trigger
+            stamp, event, unit = fields
+            if not (unit.startswith(("meshgate@tr-", "meshgate-engine@tr-", "meshgate@trial", "meshgate-engine@trial"))
+                    and unit.endswith(".service") and event in {"unit.start.end", "unit.stop.begin"}):
+                continue
+            name = unit.split("@", 1)[1][:-len(".service")]
+            yield stamp, side, name, event == "unit.start.end"
+
+    def live_pairs(self):
+        active = {side: set() for side in IP}
+        for _, side, name, started in sorted(e for side in IP for e in self.unit_events(side)):
+            if started:
+                active[side].add(name)
+            else:
+                active[side].discard(name)
+            yield len(active["iran"] & active["kharej"])
+
+    def sample_resources(self, stop, processes):
+        peaks = {name: {"rss_kib": 0, "threads": 0, "socket_fds": 0} for name in processes}
+        samples = 0
+        while not stop.is_set():
+            for name, process in processes.items():
+                proc = Path(f"/proc/{process.pid}")
+                try:
+                    status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
+                    sockets = 0
+                    for fd in (proc / "fd").iterdir():
+                        try:
+                            sockets += os.readlink(fd).startswith("socket:[")
+                        except FileNotFoundError:
+                            pass
+                    for key, value in (("rss_kib", int(status.get("VmRSS", "0").split()[0])),
+                                       ("threads", int(status["Threads"])), ("socket_fds", sockets)):
+                        peaks[name][key] = max(peaks[name][key], value)
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+            samples += 1
+            stop.wait(0.1)
+        (self.logs / "resources.json").write_text(json.dumps({"samples": samples, "peaks": peaks}) + "\n")
+
+    def validation(self):
+        bad = (("-methods", "nonexistent-qa", "unknown method", "valid methods:"),
+               ("-preset", "nonexistent-qa", "unknown preset", "valid presets:"))
+        for flag, value, error, valid in bad:
+            proc = sp.run(self.side("iran", self.a.hub, "test", "-iran", "iran", "-kharej", "kharej",
+                                    flag, value), env=self.env, capture_output=True, text=True, timeout=15)
+            message = proc.stdout + proc.stderr
+            self.check(proc.returncode == 1 and error in message and valid in message,
+                       f"CLI {flag} {value}", f"exit={proc.returncode}; {message.strip()}")
+        self.check(not self.status(), "invalid input did not start a job")
+
+    def owner(self):
+        self.cli("tunnel", "create", "qa-owner", "-iran", "iran", "-kharej", "kharej",
+                 "-method", "vxlan", "-ports", "41080")
+        [link] = json.loads(self.call("kharej", "ip", "-j", "link", "show", "type", "vxlan"))
+        [interface] = json.loads(self.call("kharej", "ip", "-j", "-4", "addr", "show", "dev", link["ifname"]))
+        [address] = interface["addr_info"]
+        self.owner_peer = address["local"]
+        self.spawn(self.side("kharej", "iperf3", "-s", "-B", self.owner_peer, "-p", "41080", "--forceflush"),
+                   "owner-server.log")
+        [iran] = json.loads(self.call("iran", "ip", "-j", "-4", "addr", "show", "dev", link["ifname"]))
+        [local] = iran["addr_info"]
+        # The private agent reconciles the owner bench and relay listeners
+        # asynchronously. Baseline those real sockets, don't ignore them.
+        def listeners(side, addr):
+            return {line.split()[3].rsplit(":", 1)[1] for line in self.call(side, "ss", "-H", "-ltn").splitlines()
+                    if line.split()[3].startswith(addr + ":")}
+        eventually(lambda: "7719" in listeners("iran", local["local"])
+                   and len(listeners("kharej", self.owner_peer)) >= 3, 10, "owner receiver and agent listeners")
+        self.owner_transfer(2)
+        self.owner_before = (self.logs / "owner-server.log").stat().st_size
+        return self.spawn(self.side("iran", "iperf3", "-c", self.owner_peer, "-p", "41080",
+                                    "-b", "1M", "-l", "16K", "-t", str(min(900, self.a.timeout + 30)), "-i", "1",
+                                    "--forceflush"), "owner-flow.log")
+
+    def owner_transfer(self, seconds):
+        data = json.loads(self.call("iran", "iperf3", "-c", self.owner_peer, "-p", "41080", "-b", "1M",
+                                    "-t", str(seconds), "-J"))
+        moved = data["end"]["sum_received"]["bytes"]
+        self.check(moved > 0, "owner tunnel receiver bytes", str(moved))
+
+    def browser(self):
+        cmd = self.side("iran", *(f"{name}={os.environ[name]}" for name in ("PLAYWRIGHT_PATH", "CHROMIUM_PATH")),
+                        "node", self.a.browser, f"https://{IP['iran']}:{HUB_PORT}", self.logs)
+        browser = self.spawn(cmd, "browser.log")
+        browser.wait(timeout=self.a.timeout)
+        print((self.logs / "browser.log").read_text(), end="", flush=True)
+        self.check(browser.returncode == 0, "real Playwright dashboard")
+
+    def refusal(self, cli):
+        hint = "meshgate-hub server update -all"
+        nodes = self.cli_json("servers", "-json")
+        blocked = {n["name"] for n in nodes if n.get("cannot_test")}
+        self.check(bool(blocked), "old servers are marked cannot_test", ",".join(sorted(blocked)))
+        req = json.dumps({n["name"]: n["id"] for n in nodes})
+        for path in ("/api/trial/estimate", "/api/trial", "/trial"):
+            output = self.call("iran", "curl", "--silent", "--show-error", "--unix-socket", "/etc/meshgate-hub/admin.sock",
+                               "-H", "Content-Type: application/json", "-d", req, "-w", "\n%{http_code}",
+                               f"http://localhost{path}")
+            body, code = output.rsplit("\n", 1)
+            self.check(code == "409" and hint in body, f"legacy {path}", f"HTTP {code}")
+        message = (self.logs / "cli.log.err").read_text()
+        self.check(cli.returncode == 1 and hint in message and not self.status()
+                   and not any(tuple(self.unit_events(side)) for side in IP),
+                   "legacy request refused before setup", f"exit={cli.returncode}; {message.strip()}")
+        # These sandbox hubs were built without an update bundle, so this
+        # proves selection/reachability without ever running an installer.
+        output = self.cli("server", "update", "-all", "-no-wait")
+        targeted = {name for name in IP if f"{name}: this hub has no update package" in output}
+        self.check(targeted == blocked and bool(targeted), "local update-all targeted only old nodes",
+                   ",".join(sorted(targeted)))
+
     def test(self, hub, nodes):
         scenario = self.a.scenario
         flags = ["-methods", self.a.methods] if self.a.methods else []
         started = time.monotonic()
         cli = self.spawn(self.side("iran", self.a.hub, "test", "-iran", "iran", "-kharej", "kharej",
                                    *flags, *self.a.flags), "cli.log", split=True)
-        if scenario not in {"normal", "fail-method"}:
+        if scenario not in {"normal", "fail-method", "refuse"}:
             # Trigger only after real tunnel units have started on both sides.
             def active():
                 if cli.poll() is not None:
                     raise RuntimeError("CLI exited before fault trigger; see cli.log")
-                return all(any(f"unit.start.end\t{prefix}@" in (self.logs / side / "events.tsv").read_text()
-                               for prefix in ("meshgate", "meshgate-engine")) for side in IP)
-            eventually(active, min(30, self.a.timeout), "both trial unit starts", 0.05)
+                live = list(self.live_pairs())
+                return live[-1] if live and live[-1] >= self.a.min_live else None
+            count = eventually(active, min(30, self.a.timeout), "live trial pairs on both nodes", 0.05)
+            self.check(True, "live tunnel pairs before intervention", str(count))
             if scenario == "stop":
                 self.check(self.status().get("running") is True, "trial active before stop")
                 self.cli("test", "stop")
@@ -301,6 +437,9 @@ class Trial:
                            "node killed and restarted")
         cli.wait(timeout=self.a.timeout)
         cli_elapsed = time.monotonic() - started
+        if scenario == "refuse":
+            self.refusal(cli)
+            return
         if scenario not in {"hub-term", "hub-kill"}:
             final = eventually(lambda: (v := self.status()) and not v["running"] and v,
                                self.a.timeout, "trial result")
@@ -310,19 +449,29 @@ class Trial:
                 rows = final.get("results") or []
                 expected = self.a.methods.split(",") if self.a.methods else None
                 found = [row["method"] for row in rows]
-                self.check(sorted(found) == sorted(expected) if expected is not None else bool(rows),
+                self.check(sorted(found) == sorted(expected) if expected is not None
+                           else len(set(found)) == final["total"] == len(found) > 0,
                            "trial result coverage", ",".join(found))
+                measured = 0
                 for row in rows:
                     speed = row.get("speed") or {}
-                    self.check(row["ok"] and not row.get("leftover") and speed.get("measured") is True
-                               and speed.get("up_mbps", 0) > 0 and speed.get("down_mbps", 0) > 0,
-                               f"method {row['method']}",
-                               f"{row['seconds']:.6f}s, {speed.get('up_mbps', '-')} / {speed.get('down_mbps', '-')} Mbps; "
-                               + (row.get("error") or speed.get("error") or ""))
+                    passed = (row["ok"] and speed.get("measured") is True
+                              and speed.get("up_mbps", 0) > 0 and speed.get("down_mbps", 0) > 0)
+                    measured += passed
+                    detail = (f"{row['seconds']:.6f}s, {speed.get('up_mbps', '-')} / {speed.get('down_mbps', '-')} Mbps; "
+                              + (row.get("error") or speed.get("error") or ""))
+                    if self.a.allow_method_failures and not passed and not row.get("leftover"):
+                        print(f"UNMEASURED method {row['method']}: {detail}", flush=True)
+                    else:
+                        self.check(not row.get("leftover") and passed, f"method {row['method']}", detail)
+                if self.a.allow_method_failures:
+                    self.check(measured > 0, "default trial completed with real transfers", f"{measured}/{len(rows)}")
             elif scenario == "fail-method":
-                rows = final.get("results") or []
-                ok = len(rows) == 1 and rows[0]["method"] == "gre" and not rows[0]["ok"] and not rows[0].get("leftover")
-                self.check(ok, "blocked GRE fails the probe", rows[0].get("error", "") if rows else "no results")
+                rows = {r["method"]: r for r in final.get("results") or []}
+                gre = rows.get("gre", {})
+                ok = sorted(rows) == sorted(self.a.methods.split(",")) and gre and not gre["ok"] and not any(
+                    r.get("leftover") or (name != "gre" and not r["ok"]) for name, r in rows.items())
+                self.check(ok, "blocked GRE fails while other methods complete", gre.get("error", ""))
             elif scenario == "stop":
                 rows = final.get("results") or []
                 finished_normally = len(rows) == final["total"] and all(
@@ -331,10 +480,16 @@ class Trial:
             else:
                 self.check(True, "trial ended after intervention", final.get("error", ""))
         (self.logs / "wall.json").write_text(json.dumps({"cli_seconds": cli_elapsed}) + "\n")
+        if self.a.min_live > 1:
+            peak = max(self.live_pairs(), default=0)
+            self.check(peak >= self.a.min_live, "peak simultaneous live trial pairs", str(peak))
         print(f"TIME CLI {cli_elapsed:.6f}s", flush=True)
 
     def reference(self):
-        for mode, target in (("veth", IP["kharej"]), ("gre", "198.51.100.2")):
+        profiles = [("gre", "198.51.100.2")]
+        if not self.a.reference_gre_only:
+            profiles.insert(0, ("veth", IP["kharej"]))
+        for mode, target in profiles:
             if mode == "gre":
                 for side, peer, addr in (("iran", "kharej", "198.51.100.1"),
                                          ("kharej", "iran", "198.51.100.2")):
@@ -344,7 +499,8 @@ class Trial:
             server = self.spawn(self.side("kharej", "iperf3", "-s", "-B", target), f"iperf-{mode}-server.log")
             eventually(lambda: ":5201 " in self.call("kharej", "ss", "-H", "-ltn"), 5, "iperf3 listener")
             for direction, flags in (("up", []), ("down", ["-R"])):
-                output = self.call("iran", "iperf3", "-c", target, "-P", "4", "-t", "5", "-J", *flags)
+                output = self.call("iran", "iperf3", "-c", target, "-P", str(self.a.reference_streams),
+                                   "-t", "5", "-J", *flags)
                 (self.logs / f"iperf-{mode}-{direction}.json").write_text(output)
                 rate = json.loads(output)["end"]["sum_received"]["bits_per_second"] / 1e6
                 self.check(rate > 0, f"iperf3 {mode} {direction}", f"{rate:.2f} Mbps receiver")
@@ -373,11 +529,37 @@ def main():
         if a.scenario == "fail-method":
             # GRE is IP protocol 47. The private /etc has no /etc/protocols.
             t.call("kharej", "iptables", "-I", "INPUT", "-p", "47", "-j", "DROP")
+        owner = t.owner() if a.owner else None
         before = t.snapshot()
+        stop = threading.Event()
+        sampler = None
+        if a.resources:
+            sampler = threading.Thread(target=t.sample_resources, args=(stop, {"hub": hub, **nodes}))
+            sampler.start()
         try:
-            t.test(hub, nodes)
+            if a.scenario == "validate":
+                t.validation()
+            elif a.browser:
+                t.browser()
+            else:
+                t.test(hub, nodes)
         finally:
-            t.leftovers(before)
+            stop.set()
+            if sampler:
+                sampler.join()
+            try:
+                t.leftovers(before)
+            finally:
+                if owner:
+                    with (t.logs / "owner-server.log").open("rb") as fd:
+                        fd.seek(t.owner_before)
+                        intervals = re.findall(rb"^\[\s*\d+\]\s+\d+\.\d+-\d+\.\d+\s+sec\s+([\d.]+)\s+\S*Bytes?\s+", fd.read(), re.M)
+                    samples = sum(float(n) > 0 for n in intervals)
+                    t.check(owner.poll() is None and samples == len(intervals) > 0, "owner stream survived trial",
+                            f"{samples}/{len(intervals)} positive receiver intervals")
+                    owner.terminate()
+                    owner.wait(timeout=5)
+                    t.owner_transfer(2)
         return int(t.failed)
     t.leftovers(before, settle=0)
     return int(t.failed)
