@@ -239,7 +239,8 @@ func (p *trialPlan) estimate() int {
 		probe = 10
 	}
 	plan := p.settings.Plan
-	speed := 2 * (plan.RampMS + plan.WindowMS + plan.StageMS*len(plan.Streams)) // both directions
+	// Both directions. Few methods need the settling time, and rarely all of it.
+	speed := 2 * (plan.RampMS + plan.WindowMS + plan.SettleMS/10 + plan.StageMS*len(plan.Streams))
 	pass := func(n, workers int) (ms int) {
 		if n == 0 {
 			return 0

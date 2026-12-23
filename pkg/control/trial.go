@@ -21,12 +21,13 @@ func TrialMode(mode string) (TrialSettings, error) {
 	switch mode {
 	case "quick":
 		// Tuned against docs/qa/baseline-v2.10.0.md, where a method costs
-		// about 6.5 s and Quick may take half: 2.2 s of speed test per method.
-		// The ramp covers slow start with 8 streams up to about 2 Gbit/s at
-		// 80 ms round trip (reads 1 to 10% low there; a 500 ms ramp read 25%
-		// low). 16 streams ramp faster but made WireGuard's rate unstable.
+		// about 6.5 s and Quick may take half. Most methods are steady within
+		// a second and end there. Slow start over a long path and the udp
+		// transport take longer; the settling time is as much as one method
+		// can use without taking Quick past half. 16 streams ramp faster but
+		// made WireGuard's rate unstable.
 		return TrialSettings{ProbeCount: 1,
-			Plan: SpeedPlan{RampMS: 600, WindowMS: 500, Streams: []int{8}}}, nil
+			Plan: SpeedPlan{RampMS: 200, WindowMS: 500, SettleMS: 3800, Streams: []int{8}}}, nil
 	case "deep":
 		return TrialSettings{ProbeCount: 10, Confirm: 3,
 			Plan: SpeedPlan{RampMS: 3000, WindowMS: 20000, StageMS: 2000, Streams: []int{4, 8, 16, 32}}}, nil
@@ -43,6 +44,9 @@ type SpeedPlan struct {
 	WindowMS int   `json:"window_ms"`
 	StageMS  int   `json:"stage_ms"`
 	Streams  []int `json:"streams"`
+	// SettleMS, if set, is how much longer a direction may take until the rate
+	// held steady for one window.
+	SettleMS int `json:"settle_ms,omitempty"`
 	// LegacyResponder: the Kharej server predates trial2 (see For).
 	LegacyResponder bool `json:"legacy_responder,omitempty"`
 }
@@ -52,6 +56,9 @@ func ValidateSpeedPlan(p SpeedPlan) error {
 	step := func(ms, lo, hi int) bool { return ms >= lo && ms <= hi && ms%100 == 0 }
 	if !step(p.RampMS, 0, 3000) || !step(p.WindowMS, 500, 20000) {
 		return errors.New("speed plan: ramp or window out of range")
+	}
+	if !step(p.SettleMS, 0, 6000) || p.RampMS+p.WindowMS+p.SettleMS > 23000 {
+		return errors.New("speed plan: settling time out of range")
 	}
 	if len(p.Streams) < 1 || len(p.Streams) > 4 {
 		return errors.New("speed plan: 1 to 4 stream counts are allowed")

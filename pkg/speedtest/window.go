@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"slices"
 	"sync"
@@ -49,21 +50,21 @@ func MeasureWindow(ctx context.Context, dial Dial, dir byte, p control.SpeedPlan
 	ms := func(n int) time.Duration { return time.Duration(n) * time.Millisecond }
 	// A lossy path can keep one of many streams from opening in time: try a
 	// fresh batch once before giving up.
-	batch := func(n int, discard, window time.Duration) ([]float64, int64, error) {
-		bins, moved, err := runBatch(ctx, dial, dir, n, discard, window, live)
+	batch := func(n int, discard, window, settle time.Duration) ([]float64, int64, error) {
+		bins, moved, err := runBatch(ctx, dial, dir, n, discard, window, settle, live)
 		if errors.Is(err, errOpen) {
-			bins, moved, err = runBatch(ctx, dial, dir, n, discard, window, live)
+			bins, moved, err = runBatch(ctx, dial, dir, n, discard, window, settle, live)
 		}
 		return bins, moved, err
 	}
 	streams, err := searchStreams(p.Streams, func(n int) (float64, error) {
-		bins, _, err := batch(n, stageDiscard, ms(p.StageMS)-stageDiscard)
+		bins, _, err := batch(n, stageDiscard, ms(p.StageMS)-stageDiscard, 0)
 		return mean(bins), err
 	})
 	if err != nil {
 		return WindowResult{}, err
 	}
-	bins, moved, err := batch(streams, ms(p.RampMS), ms(p.WindowMS))
+	bins, moved, err := batch(streams, ms(p.RampMS), ms(p.WindowMS), ms(p.SettleMS))
 	if bins == nil {
 		return WindowResult{}, err // nothing was measured, not even a zero
 	}
@@ -105,9 +106,11 @@ func searchStreams(counts []int, measure func(int) (float64, error)) (int, error
 }
 
 // runBatch opens n streams together, moves data for discard+window and returns
-// the window's 100 ms rates and confirmed bytes. Every stream is closed when
-// it returns.
-func runBatch(parent context.Context, dial Dial, dir byte, n int, discard, window time.Duration, live func(float64)) ([]float64, int64, error) {
+// the window's 100 ms rates and confirmed bytes. Until the rate is steady the
+// window moves on, by at most settle; a rate that never is steady is measured
+// over the second half of the whole time. Every stream is closed when it
+// returns.
+func runBatch(parent context.Context, dial Dial, dir byte, n int, discard, window, settle time.Duration, live func(float64)) ([]float64, int64, error) {
 	begin := time.Now()
 	ctx, cancel := context.WithDeadline(parent, begin.Add(batchLife))
 	var wg sync.WaitGroup
@@ -155,7 +158,21 @@ func runBatch(parent context.Context, dial Dial, dir byte, n int, discard, windo
 	tick := time.NewTicker(binWidth)
 	defer tick.Stop()
 	points := []point{{}}
-	for last := points[0]; last.at < discard+window; {
+	slowest := discard + window + settle
+	first := discard
+	for last := points[0]; ; {
+		if end := discard + window; last.at >= end {
+			if settle == 0 || steady(binsOf(points, first, int((end-first)/binWidth)), int(window/binWidth)) {
+				break
+			}
+			if end >= slowest {
+				discard = (end / 2).Truncate(binWidth)
+				window = end - discard
+				break
+			}
+			discard += binWidth
+			continue
+		}
 		select {
 		case <-tick.C:
 		case <-allLost:
@@ -175,6 +192,28 @@ func runBatch(parent context.Context, dial Dial, dir byte, n int, discard, windo
 		return bins, total, ErrStreamLost
 	}
 	return bins, total, nil
+}
+
+// steady reports whether the last n samples vary little (standard deviation
+// within 5% of their mean) and are not a dip: no earlier n were over 5% faster.
+func steady(bins []float64, n int) bool {
+	if len(bins) < n {
+		return false
+	}
+	last := bins[len(bins)-n:]
+	m, square := mean(last), 0.0
+	for _, b := range last {
+		square += (b - m) * (b - m)
+	}
+	if m <= 0 || math.Sqrt(square/float64(n)) > 0.05*m {
+		return false
+	}
+	for i := range len(bins) - n {
+		if m < 0.95*mean(bins[i:i+n]) {
+			return false
+		}
+	}
+	return true
 }
 
 // stream is one open connection of a batch, past its handshake.

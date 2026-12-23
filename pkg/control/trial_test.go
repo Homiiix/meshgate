@@ -22,7 +22,7 @@ func TestTrialModesAreValidPlans(t *testing.T) {
 			t.Errorf("%s: %v", mode, err)
 		}
 		// Handshake, ramp and window fit one connection's 27 s life.
-		if d := 3000 + s.Plan.RampMS + s.Plan.WindowMS; d > 27000 {
+		if d := 3000 + s.Plan.RampMS + s.Plan.WindowMS + s.Plan.SettleMS; d > 27000 {
 			t.Errorf("%s: final batch lasts %d ms", mode, d)
 		}
 		s.Plan.Streams[0] = 99 // callers own their copy
@@ -31,7 +31,7 @@ func TestTrialModesAreValidPlans(t *testing.T) {
 		}
 	}
 	quick, _ := TrialMode("quick")
-	if p := quick.Plan; 2*(p.RampMS+p.WindowMS) > 2500 || len(p.Streams) != 1 || quick.Confirm != 0 || quick.ProbeCount != 1 {
+	if p := quick.Plan; 2*(p.RampMS+p.WindowMS) > 2500 || p.RampMS+p.WindowMS+p.SettleMS > 4500 || len(p.Streams) != 1 || quick.Confirm != 0 || quick.ProbeCount != 1 {
 		t.Errorf("quick settings: %+v", quick)
 	}
 	deep, _ := TrialMode("deep")
@@ -54,23 +54,35 @@ func TestPlanBounds(t *testing.T) {
 			t.Errorf("%+v refused: %v", p, err)
 		}
 	}
+	settling := func(window, settle int) SpeedPlan {
+		p := one(0, window, 0, 8)
+		p.SettleMS = settle
+		return p
+	}
+	if err := ValidateSpeedPlan(settling(500, 6000)); err != nil {
+		t.Errorf("settling plan refused: %v", err)
+	}
 	for name, p := range map[string]SpeedPlan{
-		"no streams":          one(500, 1500, 0),
-		"too many candidates": one(500, 1500, 1000, 1, 2, 3, 4, 5),
-		"zero streams":        one(500, 1500, 0, 0),
-		"over 32 streams":     one(500, 1500, 0, 33),
-		"not increasing":      one(500, 1500, 1000, 8, 8),
-		"negative ramp":       one(-100, 1500, 0, 8),
-		"long ramp":           one(3100, 1500, 0, 8),
-		"short window":        one(500, 400, 0, 8),
-		"long window":         one(500, 20100, 0, 8),
-		"huge window":         one(500, math.MaxInt, 0, 8),
-		"not a 100 ms step":   one(550, 1500, 0, 8),
-		"window step":         one(500, 1550, 0, 8),
-		"stage without need":  one(500, 1500, 1000, 8),
-		"missing stage":       one(500, 1500, 0, 4, 8),
-		"long stage":          one(500, 1500, 2100, 4, 8),
-		"stage step":          one(500, 1500, 1050, 4, 8),
+		"negative settling":    settling(500, -100),
+		"long settling":        settling(500, 6100),
+		"settling step":        settling(500, 150),
+		"over a stream's life": settling(20000, 6000),
+		"no streams":           one(500, 1500, 0),
+		"too many candidates":  one(500, 1500, 1000, 1, 2, 3, 4, 5),
+		"zero streams":         one(500, 1500, 0, 0),
+		"over 32 streams":      one(500, 1500, 0, 33),
+		"not increasing":       one(500, 1500, 1000, 8, 8),
+		"negative ramp":        one(-100, 1500, 0, 8),
+		"long ramp":            one(3100, 1500, 0, 8),
+		"short window":         one(500, 400, 0, 8),
+		"long window":          one(500, 20100, 0, 8),
+		"huge window":          one(500, math.MaxInt, 0, 8),
+		"not a 100 ms step":    one(550, 1500, 0, 8),
+		"window step":          one(500, 1550, 0, 8),
+		"stage without need":   one(500, 1500, 1000, 8),
+		"missing stage":        one(500, 1500, 0, 4, 8),
+		"long stage":           one(500, 1500, 2100, 4, 8),
+		"stage step":           one(500, 1500, 1050, 4, 8),
 	} {
 		if err := ValidateSpeedPlan(p); err == nil {
 			t.Errorf("%s accepted: %+v", name, p)

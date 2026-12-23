@@ -69,6 +69,75 @@ func TestWindowStats(t *testing.T) {
 	}
 }
 
+func TestSteady(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		bins []float64
+		want bool
+	}{
+		{"flat", []float64{100, 101, 99, 100, 100}, true},
+		{"too few samples", []float64{100, 100, 100, 100}, false},
+		{"still rising", []float64{100, 120, 140, 160, 180}, false},
+		{"rose, then flat", []float64{10, 50, 90, 100, 101, 99, 100, 100}, true},
+		{"flat, but in a dip", []float64{200, 200, 200, 200, 200, 100, 100, 100, 100, 100}, false},
+		{"stalled", []float64{0, 0, 0, 0, 0}, false},
+	} {
+		if got := steady(c.bins, 5); got != c.want {
+			t.Errorf("%s: %v", c.name, got)
+		}
+	}
+}
+
+// With SettleMS a window starts over until the rate is steady: neither the
+// slow phase nor the change is in the result.
+func TestMeasureWindowWaitsForASteadyRate(t *testing.T) {
+	// Paced by the clock, so a late wakeup does not lower the rate.
+	pace := func(rateAt func(time.Duration) float64) Dial {
+		return fakeResponder(t, ctSpeedAck, func(c net.Conn, _ []byte) {
+			start, prev, due := time.Now(), time.Duration(0), 0.0
+			for {
+				time.Sleep(5 * time.Millisecond)
+				now := time.Since(start)
+				due += rateAt(now) * 1e6 / 8 * (now - prev).Seconds()
+				prev = now
+				n, err := c.Write(make([]byte, int(due)))
+				if err != nil {
+					return
+				}
+				due -= float64(n)
+			}
+		})
+	}
+	p := plan(0, 500, 1)
+	p.SettleMS = 2500
+	slowStart := pace(func(at time.Duration) float64 {
+		if at < 900*time.Millisecond {
+			return 20 + 60*at.Seconds()
+		}
+		return 200
+	})
+	begin := time.Now()
+	r, err := MeasureWindow(context.Background(), slowStart, 'D', p, nil)
+	if err != nil || !r.Complete || r.Mbps < 180 || r.Mbps > 220 {
+		t.Errorf("slow start: %+v %v", r, err)
+	}
+	if took := time.Since(begin); took > 2900*time.Millisecond {
+		t.Errorf("did not stop at a steady rate: %v", took)
+	}
+	// Never steady: the second half of the whole time, no longer than allowed.
+	swinging := pace(func(at time.Duration) float64 {
+		if at/(200*time.Millisecond)%2 == 0 {
+			return 50
+		}
+		return 150
+	})
+	begin = time.Now()
+	r, err = MeasureWindow(context.Background(), swinging, 'D', p, nil)
+	if took := time.Since(begin); err != nil || !r.Complete || r.Mbps < 75 || r.Mbps > 125 || took < 3*time.Second || took > 4*time.Second {
+		t.Errorf("swinging: %+v %v after %v", r, err, took)
+	}
+}
+
 // A late sampler neither invents an empty bin nor a double one.
 func TestWindowSpreadsADelayedSample(t *testing.T) {
 	all := at(800, 800, 800, 800, 800, 800)
