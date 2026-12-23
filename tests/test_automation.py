@@ -410,6 +410,65 @@ if [[ "$url" == *mode=json* ]]; then cp "$FIXTURE/metadata" "$2"; else cp "$FIXT
         self.assertNotEqual(result.returncode,0)
         self.assertIn('wireguard-tools',result.stderr)
         self.assertFalse(marker.exists())
+    def test_teardown_deletes_only_links_that_exist(self):
+        # Asking the kernel for a missing link costs a module lookup each time.
+        text=(ROOT/'scripts/meshgate-kernel.sh').read_text()
+        text=text[:text.index('\ncase "${1:-}" in')]
+        calls=self.d/'calls'
+        self.tool('ip', '''echo "$*" >> "$CALLS"
+if [[ "$*" == '-o link show' ]]; then
+    [[ -z "${BROKEN:-}" ]] || exit 1
+    echo '1: lo: <LOOPBACK> mtu 65536'
+    for d in mg-t1 mg-t1.2 mg-t1-x.16 mg-t1-6 mg-t10 mg-t1.17 other; do echo "7: $d@NONE: <UP> mtu 1400"; done
+    echo '9: mg-t1-r: <UP> mtu 1400'
+fi''')
+        code=text+'\nDEV=mg-t1 KIND=gre PORT=0 TUN_REMOTE4=10.77.1.2\nlinks_down\n'
+        def deleted(**env):
+            calls.write_text('')
+            result=subprocess.run(['bash','-c',code],env=dict(self.env,CALLS=str(calls),**env),capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            return [line.split()[-1] for line in calls.read_text().splitlines() if line.startswith('link del ')]
+        self.assertEqual(deleted(),['mg-t1','mg-t1-r','mg-t1.2','mg-t1-x.16','mg-t1-6'])
+        self.assertEqual(len(deleted(BROKEN='1')),36) # without a list, try them all
+    def test_firewall_teardown_is_one_step_per_table_and_only_ours(self):
+        # Deleting a rule can wait for the kernel each time; a batch waits once.
+        text=(ROOT/'scripts/meshgate-kernel.sh').read_text()
+        text=text[:text.index('\ncase "${1:-}" in')]
+        fw=self.d/'fw'; fw.mkdir()
+        mine=['-A OUTPUT -p gre -m comment --comment "meshgate:t1" -j CT --notrack',
+              '-A OUTPUT -p esp -m comment --comment meshgate:t1 -j CT --notrack']
+        others=['-A OUTPUT -p gre -m comment --comment "meshgate:t10" -j CT --notrack','-A INPUT -p tcp --dport 22 -j ACCEPT']
+        # As iptables(8): the called name or the first argument picks the tool.
+        body='''name=${0##*/}
+[[ $name == iptables ]] || { name=$1; shift; }
+echo "$name $*" >> "$FW/calls"
+[[ $name != iptables-restore || -z "${NO_RESTORE:-}" ]] || exit 1
+drop() { grep -qxF -- "$2" "$FW/$1"; grep -vxF -- "$2" "$FW/$1" > "$FW/new" || true; mv "$FW/new" "$FW/$1"; }
+if [[ $name == iptables-restore ]]; then
+    while read -r line; do case $line in \\**) t=${line#\\*} ;; -D*) drop "$t" "-A${line#-D}" ;; esac; done
+else
+    [[ $1 == -w ]] && shift 2
+    t=$2; shift 2
+    if [[ $1 == -S ]]; then sed 's/meshgate:t1 /"meshgate:t1" /' "$FW/$t"; else shift; drop "$t" "-A $*"; fi
+fi'''
+        def clear(**env):
+            for table in ('raw','filter','nat','mangle'):
+                rules=others+(mine if table in ('raw','nat') else [])
+                (fw/table).write_text(''.join(r.replace('"','')+'\n' for r in rules))
+            (fw/'calls').write_text('')
+            result=subprocess.run(['bash','-c',text+'\nNAME=t1\nfw_clear\n'],env=dict(self.env,FW=str(fw),**env),capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr)
+            for table in ('raw','filter','nat','mangle'):
+                self.assertEqual((fw/table).read_text().splitlines(),[r.replace('"','') for r in others],table)
+            calls=(fw/'calls').read_text().splitlines()
+            return sum(c.startswith('iptables-restore') for c in calls), sum(' -D ' in c for c in calls)
+        self.tool('xtables-nft-multi',body)
+        (self.bin/'iptables').symlink_to('xtables-nft-multi')
+        self.assertEqual(clear(),(2,0))
+        self.assertEqual(clear(NO_RESTORE='1'),(2,4)) # an old or failing restore: one by one
+        (self.bin/'iptables').unlink()
+        self.tool('iptables',body)
+        self.assertEqual(clear(),(0,4)) # no way to be sure which backend a restore would use
     def test_installer_does_not_require_wireguard_tools(self):
         text=(ROOT/'install.sh').read_text()
         start=text.index('missing=()')

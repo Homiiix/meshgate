@@ -95,18 +95,31 @@ is_l4() {
 
 fw_comment() { echo "meshgate:${NAME}"; }
 
+# Apply rules (iptables-restore lines on stdin) to a table in one step: all or
+# none. This goes through the binary behind iptables, so that both use the same
+# backend (nft or legacy); it fails where that is not possible.
+fw_batch() {
+    local bin
+    bin="$(readlink -f -- "$(type -P iptables)")"
+    [[ "${bin##*/}" == xtables-*multi ]] || return 1
+    { echo "*$1"; cat; echo COMMIT; } | "${bin}" iptables-restore -w 10 --noflush >/dev/null 2>&1
+}
+
 # Remove every iptables rule tagged with this tunnel's comment.
 fw_clear() {
-    local table rule tag failed=0
+    local table rule rules tag failed=0
     tag="$(fw_comment)"
     type -P iptables >/dev/null 2>&1 || return 0
     for table in raw filter nat mangle; do
+        rules="$(iptables -t "${table}" -S 2>/dev/null | grep -E -- "--comment \"?${tag}\"?( |$)" || true)"
+        [[ -n "${rules}" ]] || continue
+        rules="${rules//\"/}" # newer iptables quotes comments; ours contain no spaces
+        # Each deletion can wait for the kernel, so take them together if possible.
+        while read -r rule; do echo "${rule/#-A /-D }"; done <<< "${rules}" | fw_batch "${table}" && continue
         while read -r rule; do
-            [[ -n "${rule}" ]] || continue
-            rule="${rule//\"/}" # newer iptables quotes comments; ours contain no spaces
             # shellcheck disable=SC2086
             iptables -t "${table}" ${rule/#-A /-D } 2>/dev/null || failed=1
-        done < <(iptables -t "${table}" -S 2>/dev/null | grep -E -- "--comment \"?${tag}\"?( |$)" || true)
+        done <<< "${rules}"
     done
     [[ "${failed}" -eq 0 ]] || die "failed to remove firewall rules for ${NAME}"
 }
@@ -248,15 +261,19 @@ vti_up() {
 }
 
 links_down() {
-    local i
-    ip link del "${DEV}" 2>/dev/null || true
-    ip link del "${DEV}-r" 2>/dev/null || true
-    ip link del "${DEV}-x" 2>/dev/null || true
-    for ((i = 1; i <= 16; i++)); do
-        ip link del "${DEV}.${i}" 2>/dev/null || true
-        ip link del "${DEV}-x.${i}" 2>/dev/null || true
+    local i d devs present=""
+    devs=("${DEV}" "${DEV}-r" "${DEV}-x")
+    for ((i = 1; i <= 16; i++)); do devs+=("${DEV}.${i}" "${DEV}-x.${i}"); done
+    # Deleting a link that does not exist makes the kernel look for a module of
+    # that name, several milliseconds each. List once and skip what is not there.
+    if d="$(ip -o link show 2>/dev/null)" && [[ -n "${d}" ]]; then
+        present=" "
+        while read -r _ i _; do i="${i%:}"; present+="${i%%@*} "; done <<< "${d}"
+    fi
+    for d in "${devs[@]}" "${DEV}-6"; do
+        [[ -z "${present}" || "${present}" == *" ${d} "* ]] || continue
+        ip link del "${d}" 2>/dev/null || true
     done
-    ip link del "${DEV}-6" 2>/dev/null || true
     if [[ "${PORT:-0}" -gt 0 ]] && uses_fou; then
         ip fou del port "${PORT}" 2>/dev/null || true
     fi
