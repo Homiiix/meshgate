@@ -518,6 +518,16 @@ async function check(browser) {
   assert.deepEqual([sent.iran_ip, sent.kharej_ip], ['192.0.2.2', undefined]);
   await page.evaluate(() => openForm(S.pairs[0]));
   assert.equal(await $('#fIranIP').inputValue(), '192.0.2.2', 'an edit starts from the current IP');
+  // The server no longer lists the IP: only the owner may drop it.
+  state.nodes[0] = { ...state.nodes[0], ips: [{ ip: '192.0.2.1' }] };
+  await page.evaluate(() => load());
+  await page.evaluate(() => openForm(S.pairs[0]));
+  await $('#fPorts').fill('443, 8443');
+  await page.evaluate(() => load());
+  assert.equal(await page.evaluate(() => formSpec().iran_ip), '192.0.2.2', 'a missing IP is not silently dropped');
+  assert.match(await $('#fIranIP').innerText(), /no longer on this server/);
+  state.nodes[0] = { ...state.nodes[0], ips: [{ ip: '192.0.2.1' }, { ip: '192.0.2.2' }] };
+  await page.evaluate(() => load());
   await $('#fIran').selectOption('2');
   assert.equal(await $('#fIranIP').inputValue(), '', 'another server: the old IP is dropped');
   await page.evaluate(() => { closeForm(); setTab('testing'); });

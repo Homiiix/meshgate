@@ -125,3 +125,16 @@ func TestPinnedLinkIsRefusedByOlderVersions(t *testing.T) {
 		t.Error("a pinned link without its envelope was accepted")
 	}
 }
+
+func TestWildcardForwardHostHoldsEveryAddress(t *testing.T) {
+	for _, host := range []string{"0.0.0.0", "::"} {
+		o := catalog.TunnelConfig{Name: "a", Role: "iran", Method: "tcp", LocalIP: "192.0.2.1", RemoteIP: "198.51.100.1", Ports: []string{"443"}, ForwardHost: host}
+		if err := Normalize(&o, nil); err != nil {
+			t.Fatal(err)
+		}
+		b := pinned("b", "tcp", "192.0.2.2", "198.51.100.1", "443")
+		if err := Normalize(&b, []catalog.TunnelConfig{o}); err == nil {
+			t.Errorf("443 on one address was accepted next to %s:443", host)
+		}
+	}
+}

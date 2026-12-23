@@ -662,6 +662,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		QUICCongestion   *string `json:"quic_congestion"`
 		FECMode          *string `json:"fec_mode"`
 		FakeTCPHandshake *bool   `json:"faketcp_handshake"`
+		PinIPs           *bool   `json:"pin_ips"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid tunnel payload"})
@@ -688,6 +689,11 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if tc.RemoteAlternates == nil {
 		tc.RemoteAlternates = old.RemoteAlternates
+	}
+	// The hub chose the IPs; the panel page does not know about it.
+	tc.PinIPs = old.PinIPs
+	if req.PinIPs != nil {
+		tc.PinIPs = *req.PinIPs
 	}
 	tc.SendRealClientIP = old.SendRealClientIP
 	if req.SendRealClientIP != nil {

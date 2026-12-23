@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
 	"meshgate/pkg/hub"
 )
@@ -269,5 +270,62 @@ func TestTrialSkipsMethodsThatCannotKeepToIPs(t *testing.T) {
 	req.Methods, req.IranIP = []string{"gre"}, "203.0.113.1"
 	if _, err := r.hub.EstimateTrial(req); err == nil || !strings.Contains(err.Error(), "no address 203.0.113.1") {
 		t.Errorf("unknown IP: %v", err)
+	}
+}
+
+// A tunnel with one chosen IP stays on the main address it was set up with,
+// also when the owner makes another one the main address.
+func TestPortsAreHeldWhereTheTunnelRuns(t *testing.T) {
+	r, ie, _, iran, kharej := ipPair(t)
+	mk := func(name, ip, k string) hub.Pair {
+		p, err := r.hub.PutPair(hub.PairSpec{Name: name, Iran: iran, Kharej: kharej, Method: "tcp", Ports: []string{"443"}, IranIP: ip, KharejIP: k})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err = r.hub.Deploy(r.ctx, p.ID); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	mk("half", "", "198.51.100.2") // on 192.0.2.1
+	b := mk("b", "192.0.2.2", "")
+	if err := r.hub.SetNodeAddress(iran, "192.0.2.2"); err != nil {
+		t.Fatal(err)
+	}
+	s := b.PairSpec
+	s.IranIP = "192.0.2.1"
+	if _, err := r.hub.EditPair(r.ctx, b.ID, s); err == nil || !strings.Contains(err.Error(), "already forwarded") {
+		t.Errorf("443 twice on 192.0.2.1: %v", err)
+	}
+	if len(ie.removed) != 0 {
+		t.Errorf("removed before the port was checked: %v", ie.removed)
+	}
+}
+
+// forgetful was replaced by an older version after the hub asked: it makes
+// the tunnel but does not know that it has to keep to an IP.
+type forgetful struct{ *ipExec }
+
+func (f *forgetful) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
+	tc.PinIPs = false
+	return f.ipExec.Create(tc)
+}
+
+func TestTunnelThatIgnoresTheChoiceIsRemoved(t *testing.T) {
+	r := newRig(t)
+	ie := &forgetful{&ipExec{newExec("iran"), []string{"192.0.2.1", "192.0.2.2"}}}
+	ke := &ipExec{newExec("kharej"), []string{"198.51.100.1"}}
+	iran, kharej := r.join("teh", "192.0.2.1", ie), r.joinIPs("de", "198.51.100.1", ke)
+	for end := time.Now().Add(5 * time.Second); len(r.view(iran).IPs) == 0 && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+	}
+	p, err := r.hub.PutPair(hub.PairSpec{Name: "x", Iran: iran, Kharej: kharej, Method: "gre", IranIP: "192.0.2.2"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = r.hub.Deploy(r.ctx, p.ID); err == nil || !strings.Contains(err.Error(), "update") {
+		t.Errorf("%v", err)
+	}
+	if !slices.Contains(ie.removed, "x") || len(ke.imported) != 0 {
+		t.Errorf("removed %v, imported %d", ie.removed, len(ke.imported))
 	}
 }

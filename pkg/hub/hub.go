@@ -126,17 +126,20 @@ type PairSpec struct {
 // Pair is a PairSpec plus what the hub observed while realising it.
 type Pair struct {
 	PairSpec
-	ID           string              `json:"id"`
-	Revision     int                 `json:"revision"`
-	State        string              `json:"state"`
-	LastError    string              `json:"last_error,omitempty"`
-	IranTunnel   string              `json:"iran_tunnel,omitempty"`
-	KharejTunnel string              `json:"kharej_tunnel,omitempty"`
-	IranTest     *control.TestResult `json:"iran_test,omitempty"`
-	KharejTest   *control.TestResult `json:"kharej_test,omitempty"`
-	TestedAt     time.Time           `json:"tested_at,omitempty"`
-	Speed        *SpeedCheck         `json:"speed,omitempty"` // last throughput check (Test button)
-	Updated      time.Time           `json:"updated"`
+	ID           string `json:"id"`
+	Revision     int    `json:"revision"`
+	State        string `json:"state"`
+	LastError    string `json:"last_error,omitempty"`
+	IranTunnel   string `json:"iran_tunnel,omitempty"`
+	KharejTunnel string `json:"kharej_tunnel,omitempty"`
+	// IranBind is the only address of the Iran server on which IranTunnel
+	// offers its ports; empty: all of them.
+	IranBind   string              `json:"iran_bind,omitempty"`
+	IranTest   *control.TestResult `json:"iran_test,omitempty"`
+	KharejTest *control.TestResult `json:"kharej_test,omitempty"`
+	TestedAt   time.Time           `json:"tested_at,omitempty"`
+	Speed      *SpeedCheck         `json:"speed,omitempty"` // last throughput check (Test button)
+	Updated    time.Time           `json:"updated"`
 	// Trial: created by a test, so the hub removes it on its own. The recorded
 	// tunnel names are the sides that still have to be removed.
 	Trial bool `json:"trial,omitempty"`
@@ -631,7 +634,7 @@ func takeTurn(ctx context.Context, m *sync.Map, key string) (release func(), err
 func takesTurn(action string) bool {
 	switch action {
 	case control.ActTest, control.ActSpeed, control.ActSpeedLive, control.ActStatus, control.ActMetrics,
-		control.ActReach, control.ActRepoint:
+		control.ActReach, control.ActRepoint, control.ActAddresses:
 		return false
 	}
 	return true
@@ -1085,8 +1088,15 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 		_ = h.rollback(id, p.Iran, tc.Name, "", "")
 		return created, imported, false, fmt.Errorf("%s (iran) returned no setup link", iranN.Name)
 	}
+	if p.pinned() {
+		// A server that went back to an older version since it was asked.
+		if link, err := catalog.DecodeSetupLink(created.Link); err != nil || !link.PinIPs {
+			_ = h.rollback(id, p.Iran, created.Name, "", "")
+			return created, imported, false, fmt.Errorf("%s (iran): %w", iranN.Name, errOldPin)
+		}
+	}
 	_, _ = h.updatePair(id, func(q *Pair) {
-		q.IranTunnel = created.Name
+		q.IranTunnel, q.IranBind = created.Name, iranN.bind
 		if trial {
 			q.KharejTunnel = kharejTunnelName(created.Name)
 		}
@@ -1551,7 +1561,7 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 		h.conns[f.Node] = c
 		h.cmu.Unlock()
 		h.handlers.Go(func() { h.reconcileTrials(f.Node, c) })
-		h.handlers.Go(func() { _ = h.learnAddresses(context.Background(), f.Node) })
+		h.handlers.Go(func() { h.followAddresses(f.Node, c) })
 		h.readLoop(f.Node, n.PubKey, c)
 	default:
 		refuse("expected hello or enroll")

@@ -647,10 +647,12 @@ function setTab(t){
 $('quick').onclick=()=>{setTab('tunnels');if($('form').classList.contains('hide'))openForm(null);else $('fName').focus()};
 $('filter').oninput=renderTesting;
 const withIP=(name,ip)=>name+(ip?' '+ip:'');
-// The IPs of the server chosen in #sel, shown only when there is a choice.
+// The IPs of the server chosen in #sel, shown only when there is a choice. A
+// chosen IP stays until the owner changes it or the server, listed or not.
 function ipOpts(sel,want){
-  const box=$(sel+'IP'),ips=S.nodes.find(n=>n.id===$(sel).value)?.ips||[],value=want??box.value;
-  const list=value&&want&&!ips.some(a=>a.ip===value)?[...ips,{ip:value,label:'no longer on this server'}]:ips;
+  const box=$(sel+'IP'),server=$(sel).value,ips=S.nodes.find(n=>n.id===server)?.ips||[];
+  const value=want??(box.dataset.server===server?box.value:'');box.dataset.server=server;
+  const list=value&&!ips.some(a=>a.ip===value)?[...ips,{ip:value,label:'no longer on this server'}]:ips;
   const html='<option value="">Automatic</option>'+list.map(a=>`<option value="${esc(a.ip)}">${esc(a.ip+(a.label?` (${a.label})`:''))}</option>`).join('');
   if(box.dataset.html!==html){box.innerHTML=html;box.dataset.html=html}
   box.value=list.some(a=>a.ip===value)?value:'';
@@ -1143,7 +1145,7 @@ $('applyRec').onclick=()=>{
   chooseMethod(rec.method,rec.backup);$('formErr').textContent='';reviewForm();
 };
 $('comparePair').onclick=()=>{
-  const s=formSpec();setTab('testing');$('tIran').value=s.iran;$('tKharej').value=s.kharej;ipOpts('tIran',s.iran_ip);ipOpts('tKharej',s.kharej_ip);renderTesting();
+  const s=formSpec();setTab('testing');$('tIran').value=s.iran;$('tKharej').value=s.kharej;ipOpts('tIran',s.iran_ip||'');ipOpts('tKharej',s.kharej_ip||'');renderTesting();
 };
 $('form').oninput=()=>{$('formErr').textContent='';reviewForm()};
 $('form').onchange=refreshRoute;

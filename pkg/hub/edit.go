@@ -90,7 +90,7 @@ func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 		if o.ID == id || o.Iran != s.Iran || o.IranTunnel == "" || grouped[o.ID] {
 			continue
 		}
-		if other := h.iranBindLocked(o.PairSpec); bind != "" && other != "" && bind != other {
+		if bind != "" && o.IranBind != "" && bind != o.IranBind {
 			continue // the same port on another address
 		}
 		for _, a := range s.Ports {

@@ -105,7 +105,7 @@ func (n NodeRec) pick(ip string) (NodeIP, error) {
 		have = append(have, a.IP)
 	}
 	if len(all) == 0 {
-		return NodeIP{}, fmt.Errorf("%s has not reported its IPs: %w", n.Name, errOldPin)
+		return NodeIP{}, fmt.Errorf("%s has not reported an IP that a tunnel can be kept to; it must be online and up to date (meshgate-hub server update)", n.Name)
 	}
 	return NodeIP{}, fmt.Errorf("%s has no address %s that a tunnel can use; it has %s (add another one with: meshgate-hub server ip)", n.Name, ip, strings.Join(have, ", "))
 }
@@ -135,15 +135,19 @@ func (h *Hub) checkIPsLocked(s *PairSpec) error {
 			return fmt.Errorf("%s cannot be kept to chosen IPs; choose another method, or leave the IPs on automatic", m)
 		}
 	}
-	if _, err := h.st.Nodes[s.Iran].pick(s.IranIP); err != nil {
+	iran, kharej := h.st.Nodes[s.Iran], h.st.Nodes[s.Kharej]
+	if iran == nil || kharej == nil {
+		return errors.New("a server was removed")
+	}
+	if _, err := iran.pick(s.IranIP); err != nil {
 		return err
 	}
-	_, err := h.st.Nodes[s.Kharej].pick(s.KharejIP)
+	_, err := kharej.pick(s.KharejIP)
 	return err
 }
 
-// iranBindLocked is the only address of the Iran server on which a pair offers
-// its ports; "" means all of them.
+// iranBindLocked is the only address of the Iran server on which a pair would
+// offer its ports if it were set up now; "" means all of them.
 func (h *Hub) iranBindLocked(s PairSpec) string {
 	n := h.st.Nodes[s.Iran]
 	if !s.pinned() || n == nil {
@@ -154,6 +158,25 @@ func (h *Hub) iranBindLocked(s PairSpec) string {
 		return ""
 	}
 	return a.bindIP()
+}
+
+// followAddresses keeps a server's addresses up to date while it is connected.
+func (h *Hub) followAddresses(id string, c *conn) {
+	for {
+		err := h.learnAddresses(context.Background(), id)
+		wait := 5 * time.Minute
+		switch {
+		case errors.Is(err, errOldPin):
+			return
+		case err != nil:
+			wait = 30 * time.Second
+		}
+		select {
+		case <-c.done:
+			return
+		case <-time.After(wait):
+		}
+	}
 }
 
 // learnAddresses asks a connected server for its addresses and keeps them.

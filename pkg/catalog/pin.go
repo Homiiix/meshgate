@@ -28,5 +28,6 @@ func (tc TunnelConfig) ForwardBind() string {
 // one server meet: a port can be used twice only on two different addresses.
 func (tc TunnelConfig) SharesForwardAddress(o TunnelConfig) bool {
 	a, b := net.ParseIP(tc.ForwardBind()), net.ParseIP(o.ForwardBind())
-	return a == nil || b == nil || a.Equal(b)
+	every := func(ip net.IP) bool { return ip == nil || ip.IsUnspecified() }
+	return every(a) || every(b) || a.Equal(b)
 }
