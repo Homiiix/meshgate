@@ -21,8 +21,9 @@
 Tunnels between an **Iran** server and one or more **Kharej** (abroad) servers,
 managed from **one web dashboard**:
 
-- **Testing** builds every method between two servers, sends real traffic
-  through it, removes it again, and recommends the best one (with a backup).
+- **Testing** builds the methods you choose between two servers, sends real
+  traffic through each, removes it again, and recommends the best one (with a
+  backup).
 - **Tunnels** creates, edits and removes tunnels: kernel tunnels (GRE, GRETAP,
   IPIP, VXLAN, GENEVE, WireGuard, …), encrypted transports (TCP, WS/WSS, QUIC,
   KCP, ICMP, fake-TCP, …) and pinned add-ons (rathole, frp, gost, chisel,
@@ -88,9 +89,12 @@ that is already added updates it.
 
 ### 3. Create a tunnel
 
-1. **Testing** → choose the Iran and the Kharej server → **Start test**
-   (about 6 minutes for the shortlist). Methods that do not answer within 15
-   seconds are skipped.
+1. **Testing** → choose the Iran and the Kharej server, the methods (All, a
+   preset, or Custom), **Quick** or **Deep**, and how many to set up at once →
+   **Start test**. The default is the shortlist, Quick, and Auto concurrency;
+   the page shows an estimate before you start. Methods that do not answer
+   within 15 seconds are skipped. Presets, timings and how speed is measured:
+   [docs/testing.md](docs/testing.md).
 2. **Tunnels** → **New tunnel** → choose the servers, the method (or use the
    recommendation), and the ports to forward.
 3. Use **Edit** to change servers, ports or the method later, and **Test** to
@@ -121,10 +125,16 @@ before confirming. The commands below work in scripts.
 
 ```bash
 meshgate-hub methods -goal ports -encrypted       # built-in encrypted port forwards
-meshgate-hub methods -search wireguard -v          # search names and descriptions
+meshgate-hub methods -presets                    # groups that test -preset takes
+meshgate-hub methods -search wireguard -v        # search names and descriptions
 meshgate-hub status                              # servers, tunnels, running test
 meshgate-hub server add                          # line for a new server
-meshgate-hub test -iran tehran -kharej frankfurt # find the best method (Ctrl-C keeps it running)
+meshgate-hub test -iran tehran -kharej frankfurt # shortlist, Quick, Auto (Ctrl-C only stops watching)
+meshgate-hub test -iran tehran -kharej frankfurt -preset ports -concurrency 4
+meshgate-hub test -iran tehran -kharej frankfurt -methods gre,ipip -mode deep
+meshgate-hub test status                         # the running test, or the last one
+meshgate-hub test watch                          # follow a running test
+meshgate-hub test stop                           # stop; what is being tested is removed first
 meshgate-hub tunnel create web -iran tehran -kharej frankfurt -method best -ports 443
 meshgate-hub tunnels                             # state, latency, speed
 meshgate-hub tunnel test web                     # probe and measure again
@@ -132,6 +142,12 @@ meshgate-hub live -watch                         # traffic and server load
 meshgate-hub server update -all                  # every server to the hub's version
 meshgate-hub help                                # every command
 ```
+
+`test` takes one of `-methods`, `-preset` or `-all` (default: the shortlist),
+`-mode quick|deep` (default quick) and `-concurrency auto|1|2|3|4` (default
+auto; speed is always measured one method at a time). A custom list or a
+preset other than shortlist and all is reported as a partial test. Details and
+measured times: [docs/testing.md](docs/testing.md).
 
 Servers, tunnels and groups are found by name, id or a unique beginning of
 either. `-json` prints machine-readable output and `-yes` skips the confirmation
@@ -188,7 +204,8 @@ bash scripts/build-release.sh 2.3.0      # binaries, SHA256SUMS and offline bund
 ```
 
 More: [ARCHITECTURE](docs/ARCHITECTURE.md) · [GROUPS](docs/GROUPS.md) ·
-[CHANGELOG](CHANGELOG.md) · [CONTRIBUTING](CONTRIBUTING.md)
+[TESTING](docs/testing.md) · [CHANGELOG](CHANGELOG.md) ·
+[CONTRIBUTING](CONTRIBUTING.md)
 
 ## License
 

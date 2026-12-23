@@ -9,7 +9,7 @@
 
 تانل بین سرور **ایران** و یک یا چند سرور **خارج**، با مدیریت از **یک داشبورد وب**:
 
-- **Testing (تست):** همه‌ی روش‌ها را بین دو سرور می‌سازد، ترافیک واقعی از آن‌ها عبور می‌دهد، دوباره حذفشان می‌کند و بهترین روش (و یک روش پشتیبان) را پیشنهاد می‌دهد.
+- **Testing (تست):** روش‌هایی را که انتخاب می‌کنید بین دو سرور می‌سازد، از هر کدام ترافیک واقعی عبور می‌دهد، دوباره حذفشان می‌کند و بهترین روش (و یک روش پشتیبان) را پیشنهاد می‌دهد.
 - **Tunnels (تانل‌ها):** ساخت، ویرایش و حذف تانل؛ تانل‌های کرنل (GRE، GRETAP، IPIP، VXLAN، GENEVE، WireGuard و…)، انتقال‌های رمزنگاری‌شده (TCP، WS/WSS، QUIC، KCP، ICMP، fake-TCP و…) و افزونه‌ها (rathole، frp، gost، chisel، hysteria2، xray و…). چند تانل GRE روی همان دو سرور هم ممکن است.
 - **Groups (گروه‌ها):** چند تانل پشت یک پورت با جابه‌جایی خودکار در صورت قطعی.
 - **Live (زنده):** پهنای باند، پینگ، لاس و بار سرورها با نمودار.
@@ -54,7 +54,7 @@ curl -fsSk --pinnedpubkey 'sha256//…' https://<dashboard-ip>:8443/install/<cod
 
 ### ۳. ساخت تانل
 
-1. **Testing** ← سرور ایران و خارج را انتخاب کنید ← **Start test** (حدود ۶ دقیقه). روش‌هایی که تا ۱۵ ثانیه جواب ندهند رد می‌شوند.
+1. **Testing** ← سرور ایران و خارج را انتخاب کنید، روش‌ها (All، یک preset یا Custom)، حالت **Quick** یا **Deep** و تعداد روش‌های هم‌زمان را مشخص کنید ← **Start test**. پیش‌فرض shortlist، Quick و Auto است و صفحه پیش از شروع زمان تقریبی را نشان می‌دهد. روش‌هایی که تا ۱۵ ثانیه جواب ندهند رد می‌شوند. جزئیات، زمان‌ها و نحوه‌ی اندازه‌گیری سرعت: [راهنمای تست](docs/testing.md).
 2. **Tunnels** ← **New tunnel** ← سرورها، روش (یا روش پیشنهادی) و پورت‌ها.
 3. بعداً با **Edit** سرورها، پورت یا روش را عوض کنید و با **Test** دوباره بررسی کنید.
 
@@ -78,6 +78,30 @@ curl -fsSk --pinnedpubkey 'sha256//…' https://<dashboard-ip>:8443/install/<cod
 ```bash
 tar xzf meshgate-offline-amd64.tar.gz
 sudo bash meshgate-offline/install.sh
+```
+
+</div>
+
+## خط فرمان
+
+همه‌ی کارهای داشبورد از خط فرمان سرور اصلی هم انجام می‌شود (با دسترسی root). سرورها، تانل‌ها و گروه‌ها را می‌توانید با نام، شناسه یا بخش یکتای آن‌ها بدهید. `-json` خروجی ماشینی می‌دهد و `-yes` سؤال‌های تأیید را رد می‌کند.
+
+برای تست، از `-methods`، `-preset` و `-all` فقط یکی را بدهید (پیش‌فرض: shortlist). `-mode` حالت `quick` یا `deep` است و `-concurrency` تعیین می‌کند چند روش هم‌زمان ساخته شود (`auto` یا ۱ تا ۴)؛ سرعت همیشه یکی‌یکی اندازه‌گیری می‌شود. فهرست روش‌های انتخاب‌شده یا یک preset دیگر (به جز shortlist و all) در گزارش «partial test» نوشته می‌شود. جزئیات و زمان‌های اندازه‌گیری‌شده: [راهنمای تست](docs/testing.md).
+
+<div dir="ltr">
+
+```bash
+meshgate-hub methods -goal ports -encrypted
+meshgate-hub methods -presets
+meshgate-hub test -iran tehran -kharej frankfurt
+meshgate-hub test -iran tehran -kharej frankfurt -preset ports -concurrency 4
+meshgate-hub test -iran tehran -kharej frankfurt -methods gre,ipip -mode deep
+meshgate-hub test status
+meshgate-hub test watch
+meshgate-hub test stop
+meshgate-hub tunnel create web -iran tehran -kharej frankfurt -method best -ports 443
+meshgate-hub tunnels
+meshgate-hub server update -all
 ```
 
 </div>

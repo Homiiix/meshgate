@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased]
+
+### Testing
+
+- **Choose the methods.** `meshgate-hub test` now takes `-preset NAME` (`shortlist`, `all`, `kernel`, `encrypted`, `udp`, `ports`, `addons`), `-methods a,b` or `-all`; `meshgate-hub methods -presets` lists each preset and its methods. The dashboard has All, Preset and Custom with search. An unknown method or preset is refused before the test starts, with the list of valid names. The shortlist stays the default.
+- **Quick and Deep.** `-mode quick` (the default) compares methods with a short timed sample per direction (0.7 to 4.5 s) and ends as soon as the rate is steady. `-mode deep` searches 4, 8, 16 and 32 streams, measures 20 s per direction with 10 latency probes, and measures the best three methods again; a row shows the mean of both measurements, and is marked unstable when a direction changed by over 20%.
+- **Faster Quick tests.** In the isolated test network, Quick on the same eight methods at concurrency 4 took 36–45% of v2.10.0's time: median 20.5 s instead of 56.8 s on a 2 Gbit/s path, 22.9 s instead of 51.2 s unshaped, and 34.9 s instead of 81.1 s with about 80 ms added RTT. The estimate shown before a test says how long your selection should take.
+- **Speed above 1 Gbit/s.** The test now counts receiver-confirmed bytes over a timed window instead of moving a fixed 100 MiB. Each row shows the sustained speed (mean of the 100 ms samples without the top and bottom 10%) and the peak (the best second). On a shaped 2 Gbit/s path the readings stayed within 12.5% of an iperf3 reference, and an unshaped path read above 1 Gbit/s. There is no 1 Gbit/s cap.
+- **Concurrent setup.** `-concurrency auto|1|2|3|4` (dashboard: Concurrency) sets up several methods at once. Auto picks the lower of the two servers, by CPU cores and available memory, between 1 and 4. Speed is still measured one method at a time, so methods being tested do not split bandwidth between them. Methods that conflict on the wire (for example `xfrm-ipsec` and GRE) never run together, and each method being set up forwards its own port from the base test port up. With eight methods at concurrency 4, the hub finished about 11% faster than at concurrency 1, and the rates matched concurrency 1 within 0.4% (UDP upload excepted).
+- **"limited by test host".** When a server's CPU, one of its cores or its network card was at its limit during the measurement, the row and the recommendation say so: the method may be faster than measured. A speed curve that flattens with more streams is not flagged; that means the path is the limit.
+- **Partial test.** A custom `-methods` list or a preset other than shortlist and all is reported as a partial test, and the recommendation says it compared only the selected methods.
+- **The dashboard's Testing page** has the method picker, Quick/Deep, concurrency, the methods being tested with live rates, and an estimate before starting.
+- **Stopping and cleanup.** Ctrl-C in `meshgate-hub test` still only stops watching; `meshgate-hub test stop` stops the test and removes what is being tested first. Test tunnels are removed by identity, checked on the server, so a tunnel that is not the test's is never deleted. Leftovers from a stopped test, a hub restart or a server that was away are removed when that server reconnects, and before the next test starts.
+- **Older servers.** A test needs the hub and both servers to support it (the version number alone is not enough). Otherwise it is refused before anything is created, naming the server to update with `meshgate-hub server update -all`. Servers stay connected and their tunnels keep working. An older hub keeps its old test.
+
+### Fixes
+
+- A test of a `pck` method no longer leaves firewall rules behind after the tunnel is removed.
+- Removing a tunnel removes its firewall rules in one step and skips links that do not exist, so tests spend less time in removal.
+
+### Tunnels
+
+- The `udp` transport now resends a packet after 100 ms instead of 30 ms. A queue that fills on a fast path no longer makes the download rate swing between runs; recovery from real packet loss is slower.
+
 ## [2.10.0]
 
 ### Move the hub with one command
