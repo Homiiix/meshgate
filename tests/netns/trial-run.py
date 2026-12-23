@@ -339,6 +339,9 @@ class Trial:
     def owner(self):
         self.cli("tunnel", "create", "qa-owner", "-iran", "iran", "-kharej", "kharej",
                  "-method", "vxlan", "-ports", "41080")
+        return self.owner_flow()
+
+    def owner_flow(self):
         [link] = json.loads(self.call("kharej", "ip", "-j", "link", "show", "type", "vxlan"))
         [interface] = json.loads(self.call("kharej", "ip", "-j", "-4", "addr", "show", "dev", link["ifname"]))
         [address] = interface["addr_info"]
