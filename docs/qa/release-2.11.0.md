@@ -1,20 +1,24 @@
 # MeshGate 2.11.0 release QA
 
-**Release gate blocked:** the unmodified GRE integration fixture refuses this host's fresh namespace before either engine runs. The real GRE data-plane control passed with a scratch-only fixture adjustment; that does not waive the exact CI check.
+**Local QA gate passed.** The Round 1 GRE fixture blocker is cleared. UDP upload remains the only exception to the concurrency rate comparison.
 
-Tested product and documentation commit: `3b7e70ada8d0fe74a1c832ef6e45f6fd6f3aabd4`. The merge is `0a702413e1f04a66fd3ed4ad6608ccbdd78a2aeb`, with `56c48b9` as its second parent. All tests are local; no deployment, tag or push took place. The version and change-log heading were changed only in a scratch clone.
+Round 2 candidate: `9684c998ff4c6c0596557ffebbf3c30ba0c51310`. Round 1 tested the product and documentation at `3b7e70ada8d0fe74a1c832ef6e45f6fd6f3aabd4`. The merge is `0a702413e1f04a66fd3ed4ad6608ccbdd78a2aeb`, with `56c48b9` as its second parent. All tests are local; no deployment, tag or push took place. The version and changelog heading were changed only in scratch clones.
+
+Round 1 blocked release because the exact CI GRE fixture refused a fresh namespace before running either engine. Round 2 retested the independently reviewed GRE fix. The only changes after the Round 1 report commit `50e2666` are `tests/integration-gre.sh` and `tests/test_gre_fixture.py`; the product, trial harness used for the final Round 1 scenarios, release scripts and changelog are unchanged. The trial, edit and version-matrix evidence below is from Round 1. No timing batch was repeated or discarded for the fixture-only fix.
 
 ## Release gate
 
 | Card check | Verdict | Evidence |
 |---|---|---|
-| 1. Ancestry, formatting, build, vet, Go, race | PASS | Both ancestry checks returned 0; no staged/unmerged entries or tracked conflict markers; `gofmt -l .` empty. Build, vet, full Go suite and both race suites returned 0. Hub race tests took 361.265 s; CI's L4 race tests took 50.454 s. |
-| 2. Browser, Python, shell, kernel and GRE | FAIL on the unmodified GRE fixture | Hub and panel Chromium scripts returned 0; Python reported 37 tests in 8.475 s, OK. Both ShellCheck versions returned 0. Kernel matrix 47/47; opt-in IPsec passed reconnect and preflight in 14.43 s. Unmodified GRE exits were 1/1, not the expected old/current 42/0. A scratch-only guard adjustment gave 42/0 and verified the data plane but does not pass the unmodified CI command. |
-| 3. Earlier testing-upgrade criteria | FAIL on the standard-suite GRE rerun; trial harness passed | Eight earlier criteria passed, concurrency passed with the known UDP upload exception, and criterion 10 is blocked by the same GRE fixture failure as row 2. All 43 acceptance-harness cases (including 2.10.1 compatibility) exited 0; no timed batch was repeated. |
+| 1. Ancestry, formatting, build, vet, Go, race | PASS | Both ancestry checks returned 0; no unmerged entries or tracked conflict markers; `gofmt -l .` empty. Build, vet, full Go suite and both race suites returned 0 on both rounds; Round 2 Go results used the Go cache. Round 1 hub race took 361.265 s; CI's L4 race took 50.454 s. |
+| 2. Browser, Python, shell, kernel and GRE | PASS | Round 1 exact GRE exits 1/1 (failure); Round 2 exact old/current exits 42/0 (expected). Chromium replays and both ShellCheck versions succeeded. Python: `Ran 40 tests in 7.403s`, `OK`. Kernel matrix 47/47; both IPsec subtests passed in 13.87 s. |
+| 3. Earlier testing-upgrade criteria | PASS with known UDP upload exception | All 43 Round 1 acceptance-harness cases (including 2.10.1 compatibility) exited 0; no timed batch was repeated. Criterion 6 has the UDP upload exception. Criterion 10 uses the Round 2 standard suites. |
 | 4. Compatibility with 2.10.1 | PASS | Both mixed cases and both-old refused with the exact update hint. The 2.10.1 hub with both new nodes completed its default trial: 25 measured of 37 rows in 328.238 s, 18/18 node snapshots. |
 | 5. Safe edit and owner tunnel behavior | PASS | All five final netns scenarios exited 0; old tunnel restored and carried traffic, including during an active test and after hub SIGTERM. Offline edit/redeploy/backup refused unchanged. Local owner `trial` survived. |
-| 6. Scratch release dry run | PASS | `go test ./...` returned 0 as UID 65534, affinity exactly `0-3`; `pkg/hub` 303.483 s. ShellCheck 0.9.0 returned 0. Release build cross-compiled all nine binaries, produced all six offline archives, and passed the generated checksum manifest. Release notes extraction yielded 30 lines; built hub reported `meshgate-hub 2.11.0`. |
-| 7. Commit-history secret/IP scan | PASS | No sensitive findings in the initial 20 commits; command and classification below. The post-commit replay result is recorded in the QA handoff. |
+| 6. Scratch release dry run | PASS | Round 2 `go test ./...` returned 0 as UID 65534, affinity exactly `0-3`; `pkg/hub` 304.509 s (Round 1: 303.483 s). ShellCheck 0.9.0 returned 0. Release build cross-compiled nine binaries, produced six offline archives, and passed the generated checksum manifest. The 30 extracted release-note lines matched the full Unreleased body byte for byte; the built hub reported `meshgate-hub 2.11.0`. |
+| 7. Commit-history secret/IP scan | PASS | No sensitive findings in the 23 commits and 26,097 patch-stream lines at the Round 2 candidate. The post-report-commit scan is recorded in the QA handoff. |
+
+The merge and fixture-only follow-up were independently approved in `t_56ed439e` and `t_98539e2b`. The release documentation review is `t_c70a481d`. QA rechecked that the changelog from the 2.10.1 heading to EOF is byte-identical to `origin/main`.
 
 ## Reproduction
 
@@ -38,7 +42,17 @@ python3 -m unittest discover -s tests
 shellcheck install.sh scripts/*.sh tests/netns/trial-*.sh
 ```
 
-The local kernel matrix used `bash tests/netns/trial-kernel.sh "$qa/new/meshgate-engine" scripts/meshgate-kernel.sh "$qa/new/genpair"`. For the IPsec test, compile the hub test binary and use the fresh PID/network/mount sandbox and private runtime/configuration described in `pkg/hub/ipsec_netns_test.go`; run with `MESHGATE_TEST_NETNS=1` and `-test.run '^TestKernelIPsecSurvivesTestCleanup$'`. The GRE check uses the two engines and the 60 s namespace limit from `.github/workflows/ci.yml`. The first unmodified runs refused the extra, down, kernel VTI fallback devices on this host (exit 1 for both engines). An attempt to remove those fallbacks inside the fresh namespace also returned 1 for both. In a scratch copy of the GRE script, adding only `ip_vti0|ip6_vti0` to the down-device allowlist gave the expected old/current exit statuses 42/0. The guard still rejected unknown or up interfaces and the script, timeout, engine builds and direct/reverse probes were otherwise unchanged. The old engine passed direct GRE but failed reverse after idle; the current engine passed direct and reverse in both directions. No runner result is claimed for GitHub Actions.
+The local kernel matrix used `bash tests/netns/trial-kernel.sh "$qa/new/meshgate-engine" scripts/meshgate-kernel.sh "$qa/new/genpair"`. For the IPsec test, compile the hub test binary and use the fresh PID/network/mount sandbox and private runtime/configuration described in `pkg/hub/ipsec_netns_test.go`; run with `MESHGATE_TEST_NETNS=1` and `-test.run '^TestKernelIPsecSurvivesTestCleanup$'`.
+
+GRE used the 60 s timeout, empty environment and fresh PID/mount/network namespace from `.github/workflows/ci.yml` (as root, so no `sudo` wrapper). The legacy build used CI's `dbd4864` fallback, because the clone does not have the `v0.2.0` tag. Run this for both the legacy and current engine:
+
+```sh
+timeout 60 unshare --mount --net --pid --fork --mount-proc env -i \
+  PATH=/usr/sbin:/usr/bin:/sbin:/bin MESHGATE_TEST_NETNS=1 \
+  bash tests/integration-gre.sh "$engine" "$PWD/scripts/meshgate-kernel.sh"
+```
+
+Round 1: the fixture refused the extra down VTI fallbacks (1/1); attempting to remove them inside the namespace also returned 1/1. A scratch-only allowlist control gave 42/0. Round 2: the repository fixture accepts only the two exact additional fallback names, and only while down. The exact CI test now reports direct GRE success in both directions for both builds, the expected legacy reverse failure after idle (42), and current reverse success in both directions after idle (0). No runner result is claimed for GitHub Actions.
 
 ## Testing-upgrade re-acceptance
 
@@ -63,7 +77,7 @@ python3 tests/netns/trial-accept-report.py "$qa" flow
 | 7. Cleanup | PASS | All six D16 scenarios returned 0 and matched 18/18 node snapshots each. Continuous owner receive intervals, respectively: normal 38/38, stop 3/3, Ctrl-C 38/38, hub SIGTERM 8/8, node reconnect 33/33, failed GRE 28/28. Ports preset and both standalone PCK trials also returned 0 and matched node state. |
 | 8. Auto concurrency | PASS | Uncached `TestAutoConcurrency` passed; real trial chose C=4 and completed 4 rows in 7.693 s. |
 | 9. Legacy interoperability and refusal | PASS | Both legacy refs refused exactly the old nodes in all three pairings and completed the reverse default trial with new nodes. See the matrix below. |
-| 10. Standard regression suites | FAIL on the unmodified GRE fixture | The exact GRE fixture is blocked by local down VTI fallbacks (release gate row 2). The adjusted control passed; all other standard suites passed. |
+| 10. Standard regression suites | PASS | Round 1's test-only GRE blocker was retested on Round 2; exact old/current exits 42/0. All other standard suites passed. |
 
 ### Quick timing, matched accuracy and concurrency
 
@@ -128,7 +142,7 @@ The built hub implements the `version` subcommand, not `--version`. Checksums ve
 git log -p --full-history --diff-merges=first-parent --format=fuller origin/main..HEAD
 ```
 
-The patch stream was checked for IPv4/IPv6 literals (parsed as addresses), hostnames/URLs, personal paths, e-mail addresses, recognized credential prefixes, private-key delimiters and key/token assignments. The initial stream covered 20 commits and 25,684 lines. Address candidates were documentation, private or loopback fixtures. E-mail candidates were reserved author identities; hostname candidates were public source references, local fixtures or code identifiers. The one path-shaped value was a generic test-binary path, not a workstation path. Credential-shaped candidates were test data, identifiers, hashes or dynamic assignments. Candidate lines were reviewed privately; this is a text scan, not proof no secret exists. No matched values are pasted here.
+The patch stream was checked for IPv4/IPv6 literals (parsed as addresses), hostnames/URLs, personal paths, e-mail addresses, recognized credential prefixes, private-key delimiters and key/token assignments, including commit messages and metadata. Round 1's final scan covered 22 commits and 26,026 lines. The Round 2 candidate scan covered all 23 commits and 26,097 lines. Address candidates were documentation, private or loopback fixtures. E-mail candidates were reserved author identities; hostname candidates were public source references, local fixtures or code identifiers. The one path-shaped value was a generic test-binary path, not a workstation path. Credential-shaped candidates were test data, identifiers, hashes or dynamic assignments. The fixture follow-up added only code-identifier candidates and a commit hash. Candidate lines were reviewed privately; this is a text scan, not proof no secret exists. No matched values are pasted here.
 
 ## Limits
 
