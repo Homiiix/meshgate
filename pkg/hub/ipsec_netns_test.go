@@ -241,6 +241,26 @@ func (e *storeExec) Remove(name string) error {
 	return st.Delete(name)
 }
 
+// RemoveTest removes only the tunnel that the hub's test made.
+func (e *storeExec) RemoveTest(p control.RemoveTestPayload) (control.RemoveTestResult, error) {
+	st, err := catalog.LoadStore(e.dir)
+	if err != nil {
+		return control.RemoveTestResult{}, err
+	}
+	tc, ok := st.Find(p.Name)
+	switch {
+	case !ok:
+		return control.RemoveTestResult{}, nil
+	case tc.Method != p.Method || control.TestID(tc.Token) != p.ID:
+		return control.RemoveTestResult{Kept: "it is another tunnel"}, nil
+	}
+	return control.RemoveTestResult{}, st.Delete(p.Name)
+}
+
+func (e *storeExec) Metrics(context.Context, control.MetricsRequest) (control.NodeMetrics, error) {
+	return control.NodeMetrics{Host: control.HostMetrics{Caps: allCaps}}, nil
+}
+
 func (e *storeExec) Status(string) (out []control.TunnelStatus, err error) {
 	st, err := catalog.LoadStore(e.dir)
 	if err != nil {
