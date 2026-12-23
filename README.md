@@ -93,12 +93,16 @@ that is already added updates it.
    preset, or Custom), **Quick** or **Deep**, and how many to set up at once →
    **Start test**. The default is the shortlist, Quick, and Auto concurrency;
    the page shows an estimate before you start. Methods that do not answer
-   within 15 seconds are skipped. Presets, timings and how speed is measured:
-   [docs/testing.md](docs/testing.md).
+   within 15 seconds are skipped. The test needs this version on the hub and
+   both servers; an older server, including one on 2.10.1, is refused with
+   `meshgate-hub server update -all`. Presets, timings and how speed is
+   measured: [docs/testing.md](docs/testing.md).
 2. **Tunnels** → **New tunnel** → choose the servers, the method (or use the
    recommendation), and the ports to forward.
 3. Use **Edit** to change servers, ports or the method later, and **Test** to
-   re-check a tunnel.
+   re-check a tunnel. An edit that fails restores the previous tunnel; Edit,
+   Redeploy and changing the backup method are refused while one of the
+   tunnel's servers is offline.
 
 ## Day to day
 
@@ -107,7 +111,7 @@ that is already added updates it.
 | Move the hub to another server | **Overview → Move this hub to another server**: one command on the new server moves the hub and every server · [Move, backup and rollback](docs/hub-move.md) |
 | Change the dashboard login | `sudo meshgate-hub passwd` (or in `sudo meshgate` → Dashboard login) |
 | See what runs on a server | `sudo meshgate` → Status |
-| Update | Main server: run the install line again. Other servers: run a new **Add server** line |
+| Update | Hub first: run the install line again on the main server (or `meshgate-hub update`). Then the other servers: `meshgate-hub server update -all`, or a new **Add server** line |
 | Logs | `sudo meshgate` → Logs, or `journalctl -u meshgate-hub -u meshgate-node` |
 | Uninstall | `sudo meshgate` → Uninstall |
 

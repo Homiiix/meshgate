@@ -233,8 +233,10 @@ method outside the selection may be better. Shortlist and all are full tests.
   fails, when the hub stops, and when a server reconnects after a drop. If a
   server cannot be reached, its side cannot be removed until it reconnects;
   the hub then removes it. A test tunnel left by an interrupted test is
-  removed before the next test starts, and methods that conflict with it are
-  left out with a note.
+  removed before the next test starts. If it still cannot be removed, methods
+  that conflict with it are left out and the note names the tunnel and its
+  server; the rest of the test runs. If a test cannot remove the tunnel of a
+  method it just tried, the test stops and names it.
 
 ## Older servers
 
@@ -242,12 +244,12 @@ A test needs the hub, the Iran server and the Kharej server to run a MeshGate
 that can make and remove test tunnels safely. The hub asks each server; the
 version number alone is not enough.
 
-- **New hub, either server older:** the test is refused before anything is
-  created. The command names the server and says: `the MeshGate there is too
-  old to make and remove test tunnels safely; update your servers with:
-  meshgate-hub server update -all`. The servers stay connected and their
-  tunnels keep working. `server update -all` includes a server that cannot
-  test, even when its version number matches the hub's.
+- **New hub, either server older (including 2.10.1):** the test is refused
+  before anything is created. The command names the server and says: `the
+  MeshGate there is too old to make and remove test tunnels safely; update
+  your servers with: meshgate-hub server update -all`. The servers stay
+  connected and their tunnels keep working. `server update -all` includes a
+  server that cannot test, even when its version number matches the hub's.
 - **Older hub, new servers:** the old test still runs: a fixed 100 MiB transfer
   per direction. It has no presets, modes or concurrency. A newer
   `meshgate-hub` command stops with `the running hub is older than this
