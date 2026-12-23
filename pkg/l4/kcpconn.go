@@ -23,6 +23,12 @@ const (
 	kcpFastInterval    = 10
 	kcpIdleInterval    = 200
 	kcpIdleSwitchAfter = 5 * time.Second
+
+	// KCP's "nodelay" resends after 30 ms without an answer. A queue filling up
+	// on a fast path delays packets by more, and sending them again made the
+	// download rate swing. Without it the limit is 100 ms; most real losses are
+	// still noticed earlier, from the packets that follow.
+	kcpNoDelay = 0
 )
 
 var (
@@ -70,6 +76,7 @@ func newKCPConn(s *kcp.UDPSession) *kcpConn {
 		done:       make(chan struct{}),
 	}
 	c.lastData.Store(now.UnixNano())
+	s.SetNoDelay(kcpNoDelay, -1, -1, -1) // -1: as tuned
 	go c.keepalive()
 	return c
 }
@@ -79,7 +86,7 @@ func (c *kcpConn) active() {
 	c.tmu.Lock()
 	if c.slow {
 		c.slow = false
-		c.UDPSession.SetNoDelay(1, kcpFastInterval, 2, 1)
+		c.UDPSession.SetNoDelay(kcpNoDelay, kcpFastInterval, 2, 1)
 	}
 	c.tmu.Unlock()
 }
@@ -91,7 +98,7 @@ func (c *kcpConn) idleTick() {
 	c.tmu.Lock()
 	if !c.slow {
 		c.slow = true
-		c.UDPSession.SetNoDelay(1, kcpIdleInterval, 2, 1)
+		c.UDPSession.SetNoDelay(kcpNoDelay, kcpIdleInterval, 2, 1)
 	}
 	c.tmu.Unlock()
 }
