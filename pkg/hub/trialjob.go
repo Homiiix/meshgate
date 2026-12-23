@@ -83,6 +83,8 @@ type TrialView struct {
 	Running   bool            `json:"running"`
 	Iran      string          `json:"iran"`
 	Kharej    string          `json:"kharej"`
+	IranIP    string          `json:"iran_ip,omitempty"` // chosen addresses; empty: automatic
+	KharejIP  string          `json:"kharej_ip,omitempty"`
 	Total     int             `json:"total"`
 	Current   string          `json:"current,omitempty"` // the first of Active
 	Results   []ResultView    `json:"results"`
@@ -192,7 +194,7 @@ func (h *Hub) saveLastTrial(v *TrialView) {
 // viewOf builds the dashboard view; the caller holds h.tmu.
 func viewOf(j *trialJob) *TrialView {
 	p := j.plan
-	v := &TrialView{Running: j.running, Iran: p.req.Iran, Kharej: p.req.Kharej, Total: len(p.req.Methods),
+	v := &TrialView{Running: j.running, Iran: p.req.Iran, Kharej: p.req.Kharej, IranIP: p.req.IranIP, KharejIP: p.req.KharejIP, Total: len(p.req.Methods),
 		Error: j.err, Started: j.started, Finished: j.finished,
 		Selection: p.selection, Mode: p.req.Mode, Concurrency: p.concurrency, Partial: p.partial(), EstimateSeconds: p.seconds,
 		Notes: j.notes, Active: []TrialActive{}, Results: []ResultView{}}

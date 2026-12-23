@@ -62,10 +62,14 @@ type NodeRec struct {
 	PubKey   ed25519.PublicKey      `json:"pubkey"`
 	PublicIP string                 `json:"public_ip,omitempty"` // reported by the node or set by the owner
 	SeenIP   string                 `json:"seen_ip,omitempty"`   // source address of its last connection
+	LocalIPs []string               `json:"local_ips,omitempty"` // on its interfaces, as it reports them
+	IPs      []NodeIP               `json:"ips,omitempty"`       // added by the owner
 	Software string                 `json:"software,omitempty"`
 	Created  time.Time              `json:"created"`
 	LastSeen time.Time              `json:"last_seen"`
 	Tunnels  []control.TunnelStatus `json:"tunnels,omitempty"`
+
+	bind string // during a deploy: the server's own address of a pinned tunnel
 }
 
 // Address is the IP peers should use to reach this node.
@@ -81,6 +85,8 @@ type NodeView struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Address     string    `json:"address"`
+	IPs         []NodeIP  `json:"ips,omitempty"`       // that tunnels can choose
+	LocalIPs    []string  `json:"local_ips,omitempty"` // on its interfaces
 	Online      bool      `json:"online"`
 	LastSeen    time.Time `json:"last_seen"`
 	Software    string    `json:"software,omitempty"`
@@ -111,6 +117,10 @@ type PairSpec struct {
 	// BackupMethod is the automatic fallback (same mode as Method; see
 	// catalog.BackupCompatible). Empty: no fallback.
 	BackupMethod string `json:"backup_method,omitempty"`
+	// IranIP and KharejIP are the addresses the tunnel is kept to. Both empty:
+	// automatic, any address. One empty: that server's main address.
+	IranIP   string `json:"iran_ip,omitempty"`
+	KharejIP string `json:"kharej_ip,omitempty"`
 }
 
 // Pair is a PairSpec plus what the hub observed while realising it.
@@ -381,7 +391,7 @@ func (h *Hub) Nodes() []NodeView {
 	}
 	for _, n := range h.st.Nodes {
 		c, online := h.conns[n.ID]
-		v := NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), Online: online, LastSeen: n.LastSeen, Software: n.Software,
+		v := NodeView{ID: n.ID, Name: n.Name, Address: n.Address(), IPs: n.addresses(), LocalIPs: n.LocalIPs, Online: online, LastSeen: n.LastSeen, Software: n.Software,
 			CannotTest: online && c.tooOld()}
 		if u := h.updates[n.ID]; u != nil {
 			v.Updating, v.UpdateError = u.status(now)
@@ -513,6 +523,9 @@ func (h *Hub) validate(s *PairSpec, existingID string) error {
 	}
 	if len(s.Ports) > 0 && tunnel.IPv6Only(s.Method) {
 		return fmt.Errorf("%s carries only IPv6, so ports cannot be forwarded over it; use 6to4 instead", s.Method)
+	}
+	if err := h.checkIPsLocked(s); err != nil {
+		return err
 	}
 	for _, p := range h.st.Pairs {
 		if p.ID != existingID && p.Name == s.Name {
@@ -837,6 +850,20 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 	if off := h.offlineNames(p.Iran, p.Kharej); deployed && off != "" {
 		return refuse(fmt.Errorf("%s, so nothing was changed", off))
 	}
+	var iranIP, kharejIP NodeIP
+	if p.pinned() {
+		var err error
+		if iranIP, kharejIP, err = h.chosenIPs(ctx, p.PairSpec); err != nil && deployed {
+			return refuse(err)
+		}
+		if err != nil {
+			return h.fail(id, err)
+		}
+		// Only in these copies: this tunnel's ends, instead of the servers'
+		// main addresses.
+		iranN.PublicIP, iranN.bind = iranIP.IP, iranIP.bindIP()
+		kharejN.PublicIP, kharejN.bind = kharejIP.IP, kharejIP.bindIP()
+	}
 	trial := isTrialPairName(p.Name)
 	ictx := ctx
 	if trial && install > 0 {
@@ -887,7 +914,8 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 		return h.fail(id, fmt.Errorf("read used subnets from %s: %w", kharejN.Name, kharejErr))
 	}
 	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
-		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod}
+		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod,
+		LocalIP: iranN.bind, PinIPs: p.pinned()}
 	if activeTrial(p) {
 		tc.Token = p.testToken // everything else gets its secret from the server
 	}
@@ -1068,7 +1096,7 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 		_ = h.rollback(id, p.Iran, created.Name, "", "")
 		return created, imported, false, fmt.Errorf("%s (kharej): %w", kharejN.Name, err)
 	}
-	r, sent, err = call(p.Kharej, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address(), Fresh: activeTrial(p)})
+	r, sent, err = call(p.Kharej, control.ActImport, control.ImportPayload{Link: created.Link, RemoteIP: iranN.Address(), LocalIP: kharejN.bind, Fresh: activeTrial(p)})
 	if !sent {
 		_, _ = h.updatePair(id, func(q *Pair) { q.KharejTunnel = kharejWas })
 		_ = h.rollback(id, p.Iran, created.Name, "", "")
@@ -1523,6 +1551,7 @@ func (h *Hub) serveNode(w http.ResponseWriter, r *http.Request) {
 		h.conns[f.Node] = c
 		h.cmu.Unlock()
 		h.handlers.Go(func() { h.reconcileTrials(f.Node, c) })
+		h.handlers.Go(func() { _ = h.learnAddresses(context.Background(), f.Node) })
 		h.readLoop(f.Node, n.PubKey, c)
 	default:
 		refuse("expected hello or enroll")

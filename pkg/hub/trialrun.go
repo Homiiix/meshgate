@@ -282,7 +282,8 @@ func (w *trialWorker) attempt() (res TrialResult, stop error, again bool) {
 	}
 	// Each attempt uses a fresh short name, so a delayed removal can never
 	// make a following method fail with "tunnel name already exists".
-	p, err := h.putTrialPair(PairSpec{Iran: req.Iran, Kharej: req.Kharej, Method: w.method, Ports: ports, Profile: profile})
+	p, err := h.putTrialPair(PairSpec{Iran: req.Iran, Kharej: req.Kharej, Method: w.method, Ports: ports, Profile: profile,
+		IranIP: req.IranIP, KharejIP: req.KharejIP})
 	if err != nil {
 		res.Error = err.Error()
 		return res, nil, false

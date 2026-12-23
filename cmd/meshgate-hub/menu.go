@@ -424,6 +424,7 @@ func (m *menu) tunnelForm(p pairInfo) {
 	edit := p.ID != ""
 	s := p.PairSpec
 	original := p.PairSpec
+	var ok bool
 	fmt.Println(bold("\n1 · Route"))
 	fmt.Println(gray("Users connect to the Iran server; traffic exits through the Kharej server. Pick a short name and both servers."))
 	if edit {
@@ -457,7 +458,19 @@ func (m *menu) tunnelForm(p pairInfo) {
 			fmt.Println(yellow("Choose two different servers. Iran is the entry point; Kharej is the exit."))
 		}
 	}
-	route := m.s.nodeName(s.Iran) + " → " + m.s.nodeName(s.Kharej)
+	if s.Iran != p.Iran {
+		s.IranIP = ""
+	}
+	if s.Kharej != p.Kharej {
+		s.KharejIP = ""
+	}
+	if s.IranIP, ok = m.askIP("Iran", s.Iran, s.IranIP); !ok {
+		return
+	}
+	if s.KharejIP, ok = m.askIP("Kharej", s.Kharej, s.KharejIP); !ok {
+		return
+	}
+	route := withIP(m.s.nodeName(s.Iran), s.IranIP) + " → " + withIP(m.s.nodeName(s.Kharej), s.KharejIP)
 	fmt.Println(bold(route))
 	s.Method, s.BackupMethod = m.askMethod(s)
 	if s.Method == "" {
@@ -470,7 +483,6 @@ func (m *menu) tunnelForm(p pairInfo) {
 	}
 	fmt.Println(bold("\n3 · Ports & performance"))
 	fmt.Println(gray("Forward ports to let users on Iran reach services on Kharej. Use 443 for the same port, or 8443=443 to map Iran 8443 to Kharej 443. Leave none for a plain routed tunnel."))
-	var ok bool
 	s.Ports, ok = askForwards(mi, s.Ports)
 	if !ok {
 		return
@@ -508,6 +520,7 @@ func (m *menu) tunnelForm(p pairInfo) {
 	}
 	fields := [][3]string{
 		{"-iran", s.Iran, p.Iran}, {"-kharej", s.Kharej, p.Kharej}, {"-method", s.Method, p.Method},
+		{"-iran-ip", s.IranIP, p.IranIP}, {"-kharej-ip", s.KharejIP, p.KharejIP},
 		{"-ports", strings.Join(s.Ports, ","), strings.Join(p.Ports, ",")},
 		{"-profile", s.Profile, p.Profile}, {"-backup", s.BackupMethod, p.BackupMethod},
 	}
@@ -552,6 +565,41 @@ func (m *menu) tunnelForm(p pairInfo) {
 			return
 		}
 		m.run("tunnel", args...)
+	}
+}
+
+// askIP asks which IP of a server the tunnel is kept to, if there is a choice.
+func (m *menu) askIP(side, id, current string) (string, bool) {
+	var n hub.NodeView
+	for _, v := range m.s.Nodes {
+		if v.ID == id {
+			n = v
+		}
+	}
+	if len(n.IPs) < 2 && current == "" {
+		return "", true
+	}
+	fmt.Println(gray(n.Name + " has several IPs. auto uses any; a chosen IP carries this tunnel and its ports only."))
+	for i, ip := range nodeIPs(n) {
+		opt(strconv.Itoa(i+1), ip, "")
+	}
+	for {
+		v := strings.ToLower(ask(side+" IP (number, IP or auto; q cancels)", orDefault(current, "auto")))
+		if v == "q" {
+			return "", false
+		}
+		if autoIP(v) == "" {
+			return "", true
+		}
+		if i, err := strconv.Atoi(v); err == nil && i >= 1 && i <= len(n.IPs) {
+			return n.IPs[i-1].IP, true
+		}
+		for _, a := range n.IPs {
+			if a.IP == v {
+				return v, true
+			}
+		}
+		fmt.Println(yellow("Choose one of the IPs shown, or auto."))
 	}
 }
 

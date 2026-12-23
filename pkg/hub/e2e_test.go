@@ -64,6 +64,9 @@ func (f *fakeExec) Import(p control.ImportPayload) (control.TunnelResult, error)
 	if p.RemoteIP != "" {
 		tc.RemoteIP = p.RemoteIP
 	}
+	if p.LocalIP != "" {
+		tc.LocalIP = p.LocalIP
+	}
 	if f.role == "kharej" { // like tunnel.Import: the Kharej side mirrors "ir-" to "kh-"
 		tc.Name = tunnel.SanitizeName(tunnel.MirrorName(tc.Name, "kharej"))
 	}

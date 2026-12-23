@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.12.0]
+
+### Servers with several IPs: a tunnel on each
+
+- **Choose the IPs of a tunnel.** When a server has more than one public IP, the tunnel form shows **Iran IP** and **Kharej IP**. A tunnel with a chosen IP sends from and listens on exactly that IP on each server, and accepts packets only from the chosen IP of the other one. "Automatic" works as before, and existing tunnels do not change. On the command line: `-iran-ip` and `-kharej-ip` for `tunnel create`, `tunnel edit` and `test`; the guided menu asks when there is a choice.
+- **The same port on two Iran IPs.** The forwarded ports of such a tunnel are open on its Iran IP only, so one tunnel can serve 443 on the first IP and another one 443 on the second.
+- **Tests over chosen IPs**, to compare them. Methods that cannot be kept to an IP are skipped, and the test says which.
+- **Servers report their IPs by themselves.** `meshgate-hub server ip SERVER` lists them. A public IP that a NAT passes on to the server is added by hand: **Servers → IPs**, or `meshgate-hub server ip SERVER add PUBLIC=INTERNAL`.
+- **Not for every method.** Add-ons, WireGuard, GENEVE and the methods over IPv6 use any address of the server; choosing an IP for them is refused. Both servers need this version.
+- Before a running tunnel is changed, the hub checks that both servers still have the chosen IPs. The provider must accept packets from every IP; if it does not, the test after setup fails and the old settings come back.
+
+### Moving the hub
+
+- Cancelling a move no longer puts secrets on a command line, where other users of that server could read them.
+
 ## [2.11.0]
 
 ### Testing

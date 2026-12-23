@@ -122,6 +122,27 @@ func TestGuidedTunnelMenu(t *testing.T) {
 	}
 }
 
+func TestGuidedMenuChoosesIPs(t *testing.T) {
+	menuTerminal(t)
+	dir := cliHubIPs(t)
+	m := &menu{o: &opts{dir: dir}, c: newClient(dir)}
+	if !m.refresh() {
+		t.Fatal("load")
+	}
+	out := menuInput(t, "web\n2\n1\n9\n2\nauto\ngre\n443\n\n\ny\n", m.createTunnel)
+	want(t, 0, out, 0, "tehran has several IPs", "Choose one of the IPs shown", "tehran 192.0.2.11 → frankfurt", "healthy")
+	if !m.refresh() || len(m.s.Pairs) != 1 || m.s.Pairs[0].IranIP != "192.0.2.11" || m.s.Pairs[0].KharejIP != "" {
+		t.Fatalf("%+v\n%s", m.s.Pairs, out)
+	}
+	p := m.s.Pairs[0] // Enter keeps the IP; the servers trade places: it goes
+	out = menuInput(t, "\nn\n\n\n\n\n\n\n", func() { m.editTunnel(p) })
+	want(t, 0, out, 0, "Nothing changed")
+	out = menuInput(t, "\ny\n1\n2\n\n\n\n\n\n\ny\n", func() { m.editTunnel(p) })
+	if !m.refresh() || m.s.Pairs[0].IranIP != "" || m.s.Pairs[0].KharejIP != "" || m.s.Pairs[0].Iran != p.Kharej {
+		t.Fatalf("%+v\n%s", m.s.Pairs[0].PairSpec, out)
+	}
+}
+
 func TestGuidedEditRejectsStaleReview(t *testing.T) {
 	menuTerminal(t)
 	dir := cliHub(t)

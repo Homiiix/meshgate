@@ -47,6 +47,10 @@ type TrialRequest struct {
 	// PerTry is how long a running tunnel gets to answer (default 15 s).
 	// Installing (first-time tool downloads) has its own, longer budget.
 	PerTry int `json:"per_try_seconds,omitempty"`
+	// IranIP and KharejIP keep the test tunnels to these addresses, as in
+	// PairSpec.
+	IranIP   string `json:"iran_ip,omitempty"`
+	KharejIP string `json:"kharej_ip,omitempty"`
 }
 
 // Trial deploys, tests and removes each requested method between two servers

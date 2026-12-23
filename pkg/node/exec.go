@@ -57,6 +57,22 @@ func defaultLocalIP(tc catalog.TunnelConfig) string {
 	return loc
 }
 
+// onInterface is hostip.OnInterface; tests replace it.
+var onInterface = hostip.OnInterface
+
+// checkPinned: a tunnel can only be kept to an address this server has.
+func checkPinned(tc catalog.TunnelConfig) error {
+	if tc.PinIPs && !onInterface(tc.LocalIP) {
+		return fmt.Errorf("this server has no address %s on a network interface", tc.LocalIP)
+	}
+	return nil
+}
+
+// Addresses lists this server's IPv4 addresses.
+func (e *TunnelExecutor) Addresses() (control.AddressesResult, error) {
+	return control.AddressesResult{Local: hostip.Local4List()}, nil
+}
+
 func (e *TunnelExecutor) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -65,6 +81,9 @@ func (e *TunnelExecutor) Create(tc catalog.TunnelConfig) (control.TunnelResult, 
 	}
 	if strings.TrimSpace(tc.LocalIP) == "" {
 		tc.LocalIP = defaultLocalIP(tc)
+	}
+	if err := checkPinned(tc); err != nil {
+		return control.TunnelResult{}, err
 	}
 	if tc.MTU == 0 && !tc.InterfaceLess() {
 		if m, ok := catalog.LookupMethod(tc.Method); ok && !m.L4() {
@@ -104,6 +123,12 @@ func (e *TunnelExecutor) Import(p control.ImportPayload) (control.TunnelResult, 
 			return control.TunnelResult{}, fmt.Errorf("invalid peer address %q", p.RemoteIP)
 		}
 		tc.RemoteIP = p.RemoteIP
+	}
+	if p.LocalIP != "" {
+		tc.LocalIP = p.LocalIP
+	}
+	if err := checkPinned(tc); err != nil {
+		return control.TunnelResult{}, err
 	}
 	if p.Name != "" {
 		tc.Name = p.Name

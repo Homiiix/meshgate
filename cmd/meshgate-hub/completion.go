@@ -27,16 +27,16 @@ func cmdCompletion(args []string) error {
 }
 
 var subcommands = map[string][]string{
-	"server": {"add", "show", "rename", "address", "update", "remove"},
+	"server": {"add", "show", "rename", "address", "ip", "update", "remove"},
 	"tunnel": {"show", "create", "edit", "test", "start", "stop", "redeploy", "backup", "remove"},
 	"test":   {"status", "watch", "stop", "results"},
 	"group":  {"show", "create", "edit", "remove"},
 }
 
 var flagsOf = map[string][]string{
-	"tunnel create": {"-iran", "-kharej", "-method", "-ports", "-profile", "-backup", "-no-wait"},
-	"tunnel edit":   {"-name", "-iran", "-kharej", "-method", "-ports", "-profile", "-backup", "-no-wait"},
-	"test":          {"-iran", "-kharej", "-methods", "-preset", "-all", "-mode", "-concurrency", "-ports", "-per", "-detach"},
+	"tunnel create": {"-iran", "-kharej", "-iran-ip", "-kharej-ip", "-method", "-ports", "-profile", "-backup", "-no-wait"},
+	"tunnel edit":   {"-name", "-iran", "-kharej", "-iran-ip", "-kharej-ip", "-method", "-ports", "-profile", "-backup", "-no-wait"},
+	"test":          {"-iran", "-kharej", "-iran-ip", "-kharej-ip", "-methods", "-preset", "-all", "-mode", "-concurrency", "-ports", "-per", "-detach"},
 	"test results":  {"-iran", "-kharej"},
 	"group create":  {"-iran", "-port", "-members", "-policy", "-no-wait"},
 	"group edit":    {"-name", "-iran", "-port", "-members", "-policy", "-no-wait"},
@@ -113,6 +113,18 @@ func cmdComplete(o *opts, args []string) error {
 	switch prev {
 	case "-iran", "-kharej":
 		return out(servers)
+	case "-iran-ip", "-kharej-ip":
+		ips := []string{"auto"}
+		for i, a := range args[:len(args)-1] {
+			if a == strings.TrimSuffix(prev, "-ip") {
+				if n, err := s.node(args[i+1]); err == nil {
+					for _, ip := range n.IPs {
+						ips = append(ips, ip.IP)
+					}
+				}
+			}
+		}
+		return out(ips)
 	case "-method":
 		return out(append([]string{"best"}, methods...))
 	case "-backup":

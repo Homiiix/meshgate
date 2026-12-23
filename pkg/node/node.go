@@ -57,6 +57,12 @@ type SubnetReporter interface {
 	UsedSubnets() ([]int, error)
 }
 
+// AddressReporter is implemented by nodes that list their addresses and can
+// keep a tunnel to one of them.
+type AddressReporter interface {
+	Addresses() (control.AddressesResult, error)
+}
+
 // SpeedTester is implemented by nodes that measure a tunnel's throughput
 // (ActSpeed). Older nodes leave it unimplemented.
 type SpeedTester interface {
@@ -425,7 +431,7 @@ func session(ctx context.Context, dir string, id Identity, ex Executor, guard *c
 			continue
 		}
 		switch op.Action {
-		case control.ActTest, control.ActSpeed, control.ActStatus, control.ActSpeedLive:
+		case control.ActTest, control.ActSpeed, control.ActStatus, control.ActSpeedLive, control.ActAddresses:
 			// These change nothing on the server: they must not wait for a
 			// deploy of another tunnel.
 			probes.Go(func() { _ = send(execute(sctx, ex, op)) })
@@ -575,6 +581,16 @@ func execute(ctx context.Context, ex Executor, op control.Envelope) control.Repo
 			return fail(err)
 		}
 		result = control.SubnetsResult{Used: used}
+	case control.ActAddresses:
+		ax, ok := ex.(AddressReporter)
+		if !ok {
+			return fail(fmt.Errorf("unsupported action %q", op.Action))
+		}
+		res, err := ax.Addresses()
+		if err != nil {
+			return fail(err)
+		}
+		result = res
 	case control.ActUpdate:
 		ux, ok := ex.(Updater)
 		if !ok {

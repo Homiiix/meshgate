@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ Servers
   server show SERVER
   server rename SERVER NAME
   server address SERVER IP|auto  public address other servers use to reach it
+  server ip SERVER               IPs that tunnels can choose; also: add IP[=INTERNAL] [LABEL] | remove IP
   server update SERVER...|-all   update MeshGate on servers to the hub's version
   server remove SERVER
 
@@ -35,8 +37,10 @@ Tunnels
   tunnels                        list tunnels
   tunnel show TUNNEL
   tunnel create NAME -iran SERVER -kharej SERVER -method METHOD|best
+                 [-iran-ip IP] [-kharej-ip IP]   (servers with several IPs)
                  [-ports 443,8443=443] [-profile auto|eco|turbo|hyper] [-backup METHOD]
   tunnel edit TUNNEL [-name N] [-iran S] [-kharej S] [-method M] [-ports P|none]
+                 [-iran-ip IP|auto] [-kharej-ip IP|auto]
                  [-profile P] [-backup M|none]
   tunnel test TUNNEL             probe end to end and measure the speed
   tunnel start|stop TUNNEL
@@ -49,7 +53,8 @@ Tunnels
 
 Finding the best method
   test -iran SERVER -kharej SERVER [-methods a,b | -preset NAME | -all]
-                 [-mode quick|deep] [-concurrency auto|1|2|3|4] [-ports 40080] [-per 15] [-detach]
+                 [-iran-ip IP] [-kharej-ip IP] [-mode quick|deep] [-concurrency auto|1|2|3|4]
+                 [-ports 40080] [-per 15] [-detach]
   test status | watch | stop
   test results [-iran SERVER -kharej SERVER]
 
@@ -360,6 +365,96 @@ func cmdServers(o *opts, args []string) error {
 	return nil
 }
 
+func nodeIPs(n hub.NodeView) (out []string) {
+	for _, a := range n.IPs {
+		s := a.IP
+		if a.Local != "" {
+			s += "=" + a.Local
+		}
+		if a.Label != "" {
+			s += " (" + a.Label + ")"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// serverIP lists the IPs of a server that tunnels can choose, and adds what
+// the server cannot report itself: a public IP that a NAT passes on to it.
+func serverIP(c *client, o *opts, args []string) error {
+	const usage = "server ip SERVER [add IP[=INTERNAL-IP] [LABEL] | remove IP]"
+	pos, err := parse(flags(o, "server ip", usage), args, 1, 4)
+	if err != nil {
+		return err
+	}
+	s, err := c.state()
+	if err != nil {
+		return err
+	}
+	n, err := s.node(pos[0])
+	if err != nil {
+		return err
+	}
+	if len(pos) == 1 {
+		if o.json {
+			return printJSON(n.IPs)
+		}
+		if len(n.IPs) == 0 {
+			fmt.Printf("%s has not reported its IPs; it must be online and up to date (meshgate-hub server update %s).\n", n.Name, n.Name)
+			return nil
+		}
+		t := &table{}
+		t.row("IP", "ON THE SERVER", "LABEL", "SOURCE")
+		for _, a := range n.IPs {
+			source := "reported"
+			if a.Added {
+				source = "added"
+			}
+			t.row(a.IP, orDefault(a.Local, a.IP), a.Label, source)
+		}
+		t.print(os.Stdout)
+		return nil
+	}
+	list := []hub.NodeIP{}
+	for _, a := range n.IPs {
+		if a.Added {
+			list = append(list, a)
+		}
+	}
+	at := func(ip string) int {
+		return slices.IndexFunc(list, func(a hub.NodeIP) bool { return a.IP == ip })
+	}
+	done := ""
+	switch {
+	case pos[1] == "add" && len(pos) >= 3:
+		var a hub.NodeIP
+		a.IP, a.Local, _ = strings.Cut(pos[2], "=")
+		if len(pos) == 4 {
+			a.Label = pos[3]
+		}
+		if i := at(a.IP); i >= 0 {
+			list[i] = a
+		} else {
+			list = append(list, a)
+		}
+		done = "tunnels can now use " + a.IP
+	case pos[1] == "remove" && len(pos) == 3:
+		i := at(pos[2])
+		if i < 0 {
+			return fmt.Errorf("%s was not added to %s by hand; the server reports its own IPs itself", pos[2], n.Name)
+		}
+		list = slices.Delete(list, i, i+1)
+		done = pos[2] + " removed"
+	default:
+		return usageErr(usage)
+	}
+	if err := c.do("PUT", "/api/nodes/"+n.ID+"/ips", map[string]any{"ips": list}, nil, 30*time.Second); err != nil {
+		return err
+	}
+	fmt.Printf("%s %s: %s.\n", green("✓"), n.Name, done)
+	return nil
+}
+
 func cmdServer(o *opts, sub string, args []string) error {
 	c := newClient(o.dir)
 	switch sub {
@@ -402,6 +497,9 @@ func cmdServer(o *opts, sub string, args []string) error {
 		kv("Server", bold(n.Name))
 		kv("ID", n.ID)
 		kv("Address", n.Address)
+		if len(n.IPs) > 1 {
+			kv("IPs", strings.Join(nodeIPs(n), ", "))
+		}
 		kv("Status", stateColor(st)(st))
 		kv("Version", n.Software)
 		if !n.Online {
@@ -463,6 +561,8 @@ func cmdServer(o *opts, sub string, args []string) error {
 			fmt.Printf("%s %s: other servers now reach it at %s. Redeploy its tunnels to use it: meshgate-hub tunnel redeploy TUNNEL\n", green("✓"), n.Name, ip)
 		}
 		return nil
+	case "ip", "ips":
+		return serverIP(c, o, args)
 	case "update":
 		fs := flags(o, "server update", "server update SERVER... | -all [-no-wait]")
 		all := fs.Bool("all", false, "every online server that is not on the hub's version")

@@ -94,6 +94,11 @@ const (
 	// without verifying it (a throwaway listener answers) and returns what
 	// it read as a JSON string. Nothing changes on the node.
 	ActReach = "reach"
+
+	// ActAddresses lists the IPv4 addresses of this server (AddressesResult).
+	// A node that answers it can also keep a tunnel to one of them
+	// (TunnelConfig.PinIPs, ImportPayload.LocalIP). Read-only.
+	ActAddresses = "addresses"
 )
 
 var (

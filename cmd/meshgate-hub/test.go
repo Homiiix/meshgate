@@ -19,7 +19,8 @@ import (
 )
 
 const testUsage = "test -iran SERVER -kharej SERVER [-methods a,b | -preset NAME | -all]\n" +
-	"       [-mode quick|deep] [-concurrency auto|1|2|3|4] [-ports 40080] [-per 15] [-detach]\n" +
+	"       [-iran-ip IP] [-kharej-ip IP] [-mode quick|deep] [-concurrency auto|1|2|3|4]\n" +
+	"       [-ports 40080] [-per 15] [-detach]\n" +
 	"       meshgate-hub test status | watch | stop | results [-iran SERVER -kharej SERVER]"
 
 func cmdTest(o *opts, sub string, args []string) error {
@@ -84,6 +85,8 @@ func testStart(c *client, o *opts, args []string) error {
 	concurrency := fs.String("concurrency", "auto", "methods set up at once: auto (by the servers' size) or 1 to 4; speed is always measured one at a time")
 	ports := fs.String("ports", "40080", "port forwarded through each test tunnel (none: no port)")
 	per := fs.Int("per", 15, "seconds a running tunnel gets to answer (installing is not counted)")
+	iranIP := fs.String("iran-ip", "", "test over this IP of the Iran server (auto: any)")
+	kharejIP := fs.String("kharej-ip", "", "test over this IP of the Kharej server (auto: any)")
 	detach := fs.Bool("detach", false, "start it and return; follow with: meshgate-hub test watch")
 	if _, err := parse(fs, args, 0, 0); err != nil {
 		return err
@@ -91,7 +94,8 @@ func testStart(c *client, o *opts, args []string) error {
 	if *iran == "" || *kharej == "" {
 		return usageErr(testUsage)
 	}
-	req := hub.TrialRequest{Methods: splitList(*methods), Preset: *preset, Mode: *mode, Ports: splitPorts(*ports), PerTry: *per}
+	req := hub.TrialRequest{Methods: splitList(*methods), Preset: *preset, Mode: *mode, Ports: splitPorts(*ports), PerTry: *per,
+		IranIP: autoIP(*iranIP), KharejIP: autoIP(*kharejIP)}
 	if *all {
 		req.Scope = "all"
 	}
@@ -125,7 +129,7 @@ func testStart(c *client, o *opts, args []string) error {
 		// Such a hub can still run the test it knows, but must not be given
 		// (or silently skip) an option it does not know.
 		fs.Visit(func(f *flag.Flag) {
-			if f.Name == "preset" || f.Name == "mode" || f.Name == "concurrency" {
+			if f.Name == "preset" || f.Name == "mode" || f.Name == "concurrency" || f.Name == "iran-ip" || f.Name == "kharej-ip" {
 				req.Mode = ""
 			}
 		})
@@ -511,7 +515,7 @@ func printTrial(s *apiState, t *hub.TrialView) {
 		}
 		state += ")"
 	}
-	fmt.Printf("Test between %s (Iran) and %s (Kharej): %s, started %s\n", bold(s.nodeName(t.Iran)), bold(s.nodeName(t.Kharej)), state, ago(t.Started))
+	fmt.Printf("Test between %s (Iran) and %s (Kharej): %s, started %s\n", bold(withIP(s.nodeName(t.Iran), t.IranIP)), bold(withIP(s.nodeName(t.Kharej), t.KharejIP)), state, ago(t.Started))
 	if plan := planLine(t); plan != "" {
 		fmt.Println(plan)
 	}

@@ -457,7 +457,9 @@ sudo meshgate-hub info</pre>
   <div class="small mut" style="margin-bottom:10px">MeshGate sets up temporary tunnels in parallel, measures speed one tunnel at a time, then removes them. Your own tunnels are not touched.</div>
   <div class="grid">
     <label>Iran server<select id="tIran"></select></label>
+    <label class="hide">Iran IP<select id="tIranIP"></select></label>
     <label>Kharej server<select id="tKharej"></select></label>
+    <label class="hide">Kharej IP<select id="tKharejIP"></select></label>
     <label>Base test port<input id="tPort" value="40080" inputmode="numeric"></label>
     <label>Concurrency<select id="tConcurrency"><option value="0">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
   </div>
@@ -498,7 +500,9 @@ sudo meshgate-hub info</pre>
         <h3><span>1</span> Route</h3>
         <label>Tunnel name<input id="fName" placeholder="web" maxlength="10" autocapitalize="none" spellcheck="false"></label>
         <label>Iran server<select id="fIran"></select></label>
+        <label class="hide">Iran IP<select id="fIranIP"></select></label>
         <label>Kharej server<select id="fKharej"></select></label>
+        <label class="hide">Kharej IP<select id="fKharejIP"></select></label>
         <div class="row" id="methodRecommendation">
           <span id="recText"></span>
           <button class="g s hide" id="applyRec">Use recommendation</button>
@@ -642,6 +646,21 @@ function setTab(t){
 }
 $('quick').onclick=()=>{setTab('tunnels');if($('form').classList.contains('hide'))openForm(null);else $('fName').focus()};
 $('filter').oninput=renderTesting;
+const withIP=(name,ip)=>name+(ip?' '+ip:'');
+// The IPs of the server chosen in #sel, shown only when there is a choice.
+function ipOpts(sel,want){
+  const box=$(sel+'IP'),ips=S.nodes.find(n=>n.id===$(sel).value)?.ips||[],value=want??box.value;
+  const list=value&&want&&!ips.some(a=>a.ip===value)?[...ips,{ip:value,label:'no longer on this server'}]:ips;
+  const html='<option value="">Automatic</option>'+list.map(a=>`<option value="${esc(a.ip)}">${esc(a.ip+(a.label?` (${a.label})`:''))}</option>`).join('');
+  if(box.dataset.html!==html){box.innerHTML=html;box.dataset.html=html}
+  box.value=list.some(a=>a.ip===value)?value:'';
+  box.parentElement.classList.toggle('hide',list.length<2&&!box.value);
+}
+// Only what was chosen: without a choice the request is the same as before.
+function chosenIPs(form){
+  const iran_ip=$(form+'IranIP').value,kharej_ip=$(form+'KharejIP').value;
+  return {...(iran_ip?{iran_ip}:{}),...(kharej_ip?{kharej_ip}:{})};
+}
 function opts(sel){$(sel).innerHTML=S.nodes.map(n=>`<option value="${esc(n.id)}">${esc(n.name)}${n.online?"":" (offline)"}</option>`).join("")}
 function certText(){const c=S.cert||{};
   if(c.mode==="letsencrypt")return `<span class="small" style="color:var(--ok)">Let's Encrypt ✓</span><div class="small mut">renews itself · valid until ${esc(new Date(c.expires).toLocaleDateString())}</div>`;
@@ -835,8 +854,8 @@ function render(){
   const ago=t=>{const d=new Date(t).getTime();if(!d||d<1e11)return"";const s=Math.max(0,Math.round((Date.now()-d)/1000));return s<60?"just now":s<3600?Math.floor(s/60)+"m ago":s<86400?Math.floor(s/3600)+"h ago":Math.floor(s/86400)+"d ago"};
   $("nodes").innerHTML=S.nodes.map(n=>`<tr><td data-l="Name"><span><span class="dot ${n.online?"on":""}"></span><b>${esc(n.name)}</b></span></td>
    <td data-l="Connection"><span class="b ${n.online?"healthy":"failed"}">${n.online?"Connected":"Disconnected"}</span>${n.updating?' <span class="b deploying"><span class="spin"></span>Updating…</span>':""}${!n.online&&ago(n.last_seen)?`<div class="small mut">last seen ${ago(n.last_seen)}</div>`:""}${n.update_error?`<div class="err small">${esc(n.update_error)}</div>`:""}</td>
-   <td data-l="Address"><input aria-label="Peer address for ${esc(n.name)}" value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px"></td><td data-l="Version" class="mut small">${esc(n.software||"–")}${nodeOld(n)?' <span class="b degraded" title="Older than the hub version">older</span>':''}</td>
-   <td><div class="row" style="justify-content:flex-end"><button class="g s" data-rennode="${esc(n.id)}">Rename</button><button class="g s" data-updnode="${esc(n.id)}" ${!n.online||n.updating?"disabled":""}>${n.updating?"Updating…":"Update"}</button><button class="g s" data-delnode="${esc(n.id)}">Remove</button></div></td></tr>`).join("")||`<tr><td colspan=5 class="mut">Add both servers to get started: click “Add server”.</td></tr>`;
+   <td data-l="Address"><input aria-label="Peer address for ${esc(n.name)}" value="${esc(n.address)}" data-addr="${esc(n.id)}" style="max-width:180px">${(n.ips||[]).length>1?`<div class="small mut">${n.ips.map(a=>esc(a.ip+(a.local?` → ${a.local}`:"")+(a.label?` (${a.label})`:""))).join("<br>")}</div>`:""}</td><td data-l="Version" class="mut small">${esc(n.software||"–")}${nodeOld(n)?' <span class="b degraded" title="Older than the hub version">older</span>':''}</td>
+   <td><div class="row" style="justify-content:flex-end"><button class="g s" data-rennode="${esc(n.id)}">Rename</button>${n.ips?`<button class="g s" data-ipnode="${esc(n.id)}" title="Add public IPs that this server cannot see itself (NAT)">IPs</button>`:""}<button class="g s" data-updnode="${esc(n.id)}" ${!n.online||n.updating?"disabled":""}>${n.updating?"Updating…":"Update"}</button><button class="g s" data-delnode="${esc(n.id)}">Remove</button></div></td></tr>`).join("")||`<tr><td colspan=5 class="mut">Add both servers to get started: click “Add server”.</td></tr>`;
 }
 function renderPairs(){
   if(document.activeElement?.matches?.("#pairs input, #pairs select"))return;
@@ -844,7 +863,7 @@ function renderPairs(){
   $("pairs").innerHTML=S.pairs.filter(p=>!(isTrialPair(p)&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
    const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
    return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
-   <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
+   <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}${p.iran_ip||p.kharej_ip?`<div class="mut small">${esc(p.iran_ip||"main IP")} → ${esc(p.kharej_ip||"main IP")}</div>`:""}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
    <td data-l="Backup">${(m.backups||[]).length?`<select data-backup="${esc(p.id)}" ${busy?"disabled":""} style="max-width:130px">${bopts}</select>`:'<span class="mut small">n/a</span>'}</td>
    <td data-l="State"><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.hint||p.last_error)}</div>${p.hint_action?`<div class="small mut">→ ${esc(p.hint_action)}</div>`:""}`:""}</td><td data-l="Latency">${testCell(p)}</td>
    <td><div class="row"><button class="g s" ${busy||p.testing?"disabled":""} data-act="test" data-id="${esc(p.id)}">${p.testing?"Testing…":"Test"}</button><button class="g s" ${busy?"disabled":""} data-act="deploy" data-id="${esc(p.id)}" title="Rebuild on both servers with a new secret (rotates every key)">Redeploy</button>
@@ -929,7 +948,8 @@ function updateEstimate(){
   const checked=checkedTrials(),methods=custom?(S.trial_methods||[]).filter(n=>checked.has(n)):S.trial_presets?.[preset];
   $('tCount').textContent=`${checked.size} selected`;
   const iran=$('tIran').value,kharej=$('tKharej').value,port=$('tPort').value.trim();
-  const body={iran,kharej,ports:port?[port]:[],mode:$('tDeep').checked?'deep':'quick',concurrency:+$('tConcurrency').value,...(custom?{methods}:{preset})};
+  ipOpts('tIran');ipOpts('tKharej');
+  const body={iran,kharej,...chosenIPs('t'),ports:port?[port]:[],mode:$('tDeep').checked?'deep':'quick',concurrency:+$('tConcurrency').value,...(custom?{methods}:{preset})};
   const key=JSON.stringify([body,!!S.trial?.running,serverOptions]);
   if(key===estimateKey)return;
   estimateKey=key;clearTimeout(estimateTimer);estimateBody=body;
@@ -986,7 +1006,7 @@ function renderTesting(){
   const resultKey=JSON.stringify([t.iran,t.kharej,t.finished,t.running,t.partial,t.results,t.error,t.recommend,t.best,$('filter').value]);
   if(resultKey&&lastResult===resultKey)return;
   const okN=res.filter(r=>r.ok).length;
-  $("resHead").textContent=t.running?`Results so far (${okN}/${res.length} work)`:`Results · ${nodeName(t.iran)} → ${nodeName(t.kharej)} · ${okN}/${res.length} work · ${new Date(t.finished||t.started).toLocaleString()}`;
+  $("resHead").textContent=t.running?`Results so far (${okN}/${res.length} work)`:`Results · ${withIP(nodeName(t.iran),t.iran_ip)} → ${withIP(nodeName(t.kharej),t.kharej_ip)} · ${okN}/${res.length} work · ${new Date(t.finished||t.started).toLocaleString()}`;
   const query=$('filter').value.trim().toLowerCase();
   const rows=res.filter(r=>r.method.toLowerCase().includes(query)).sort((a,b)=>(!!b.ok-!!a.ok)||(spdCls(a.speed)-spdCls(b.speed))||(num(a.loss_pct)-num(b.loss_pct))||(spdMin(b.speed)-spdMin(a.speed))||(num(a.rtt_ms)-num(b.rtt_ms))||a.method.localeCompare(b.method));
   if(query)$('resHead').textContent=`Showing ${rows.length} of ${res.length} methods · ${rows.filter(r=>r.ok).length} working`;
@@ -1091,11 +1111,11 @@ $('fMethod').oninput=()=>{
 };
 function formSpec(){
   return {name:$('fName').value.trim(),iran:$('fIran').value,kharej:$('fKharej').value,method:selectedMethod(),
-    backup_method:$('fBackup').value,ports:$('fPorts').value.split(/[\s,]+/).filter(Boolean),profile:$('fProfile').value};
+    backup_method:$('fBackup').value,ports:$('fPorts').value.split(/[\s,]+/).filter(Boolean),profile:$('fProfile').value,...chosenIPs('f')};
 }
 function reviewForm(){
   const s=formSpec();
-  $('methodReview').innerHTML=`<b>${esc(s.name||'New tunnel')} · ${esc(nodeName(s.iran))} → ${esc(nodeName(s.kharej))}</b><br>`+
+  $('methodReview').innerHTML=`<b>${esc(s.name||'New tunnel')} · ${esc(withIP(nodeName(s.iran),s.iran_ip))} → ${esc(withIP(nodeName(s.kharej),s.kharej_ip))}</b><br>`+
     [s.method||'Choose a method',s.backup_method?'Backup: '+s.backup_method:'No backup',s.ports.join(', ')||'No ports',s.profile].map(esc).join(' · ');
 }
 function routeAdvice(){
@@ -1110,6 +1130,7 @@ function routeAdvice(){
   return {text:'No recommendation for this route yet.',compare:true};
 }
 function refreshRoute(){
+  ipOpts('fIran');ipOpts('fKharej');
   const rec=routeAdvice();
   $('recText').textContent=rec.text;
   $('applyRec').classList.toggle('hide',!rec.method);
@@ -1122,7 +1143,7 @@ $('applyRec').onclick=()=>{
   chooseMethod(rec.method,rec.backup);$('formErr').textContent='';reviewForm();
 };
 $('comparePair').onclick=()=>{
-  const s=formSpec();setTab('testing');$('tIran').value=s.iran;$('tKharej').value=s.kharej;renderTesting();
+  const s=formSpec();setTab('testing');$('tIran').value=s.iran;$('tKharej').value=s.kharej;ipOpts('tIran',s.iran_ip);ipOpts('tKharej',s.kharej_ip);renderTesting();
 };
 $('form').oninput=()=>{$('formErr').textContent='';reviewForm()};
 $('form').onchange=refreshRoute;
@@ -1149,6 +1170,7 @@ function openForm(p,preset){
   $('create').textContent=p?'Save & rebuild':'Create, deploy & test';$('fEditNote').classList.toggle('hide',!p);
   opts('fIran');opts('fKharej');
   $('fIran').value=spec.iran||S.nodes[0]?.id||'';$('fKharej').value=spec.kharej||S.nodes[1]?.id||'';
+  ipOpts('fIran',spec.iran_ip||'');ipOpts('fKharej',spec.kharej_ip||'');
   $('fName').value=spec.name||'';$('fPorts').value=(spec.ports||[]).join(', ');$('fProfile').value=spec.profile||'auto';
   $('form').classList.remove('hide');fillMethods();chooseMethod(spec.method,spec.backup_method);refreshRoute();
   $('fName').focus();
@@ -1167,7 +1189,7 @@ $("gSave").onclick=async()=>{$("gErr").textContent="";
     return {pair:id,target:parseInt(document.querySelector(`[data-gt="${id}"]`).value,10)||0,weight:parseInt(document.querySelector(`[data-gw="${id}"]`).value,10)||1}});
   const body={name:$("gName").value,iran:$("gIran").value,port:parseInt($("gPort").value,10)||0,policy:$("gPolicy").value,members};
   try{await api(gEdit?"PUT":"POST",gEdit?`/api/groups/${gEdit}`:"/api/groups",body);$("gForm").classList.add("hide");load()}catch(e){$("gErr").textContent=e.message}};
-$("tIran").onchange=$("tKharej").onchange=()=>renderTesting();
+$("tIran").onchange=$("tKharej").onchange=$("tIranIP").onchange=$("tKharejIP").onchange=()=>renderTesting();
 $('tScope').onchange=$('tPreset').onchange=$('tModes').onchange=$('tChoices').onchange=$('tConcurrency').onchange=$('tPort').oninput=updateEstimate;
 $('tSearch').oninput=filterTrials;
 $('tSelect').onclick=$('tClear').onclick=e=>{
@@ -1189,6 +1211,8 @@ function validateForm(s){
   if(!method)return 'Choose a tunnel method.';
   if($('fMethod').querySelector('.hide :checked'))return 'The selected method is filtered out. Choose a match or clear filters.';
   if(s.backup_method&&!method.backups?.includes(s.backup_method))return 'Choose a compatible backup.';
+  const free=(s.iran_ip||s.kharej_ip)&&[s.method,s.backup_method].find(n=>n&&!M(n).pins_ips);
+  if(free)return `${free} cannot be kept to chosen IPs. Choose another method, or set both IPs to Automatic.`;
   if(method.family==='Add-on'&&!s.ports.length)return 'Add a port to forward with this add-on.';
   const seen=new Set();
   for(const entry of s.ports){
@@ -1215,7 +1239,7 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
   try{if(b.dataset.use){const t=currentTrial();if(!t||t.running)return;
       const draft=formSpec(),resume=!$('form').classList.contains('hide')&&!fEdit&&draft.iran===t.iran&&draft.kharej===t.kharej;
       if(!resume&&!$('form').classList.contains('hide')&&!confirm('Replace your open tunnel form with this result?'))return;
-      setTab('tunnels');openForm(null,{...(resume?draft:{}),iran:t.iran,kharej:t.kharej,method:b.dataset.use,backup_method:b.dataset.usebackup});return}
+      setTab('tunnels');openForm(null,{...(resume?draft:{}),iran:t.iran,kharej:t.kharej,iran_ip:t.iran_ip,kharej_ip:t.kharej_ip,method:b.dataset.use,backup_method:b.dataset.usebackup});return}
   if(b.dataset.edit){const p=S.pairs.find(p=>p.id===b.dataset.edit);
     if(p&&($('form').classList.contains('hide')||confirm('Discard the open form and edit this tunnel?')))openForm(p);return}
   if(b.dataset.goto){setTab(b.dataset.goto);b.closest(".toast")&&b.closest(".toast").remove();return}
@@ -1226,6 +1250,12 @@ document.addEventListener("click",async e=>{const b=e.target.closest("button");i
   else if(b.dataset.rennode){const n=S.nodes.find(x=>x.id===b.dataset.rennode);if(!n)return;
     const v=prompt("Server name",n.name);if(v===null)return;const name=v.trim();if(!name||name===n.name)return;
     try{await api("PUT",`/api/nodes/${n.id}`,{name});toast(`Server renamed to <b>${esc(name)}</b>`);load()}catch(err){alert(err.message)}}
+  else if(b.dataset.ipnode){const n=S.nodes.find(x=>x.id===b.dataset.ipnode);if(!n)return;
+    const old=(n.ips||[]).filter(a=>a.added).map(a=>a.ip+(a.local?'='+a.local:'')+(a.label?' '+a.label:'')).join(', ');
+    const v=prompt(`${n.name} reports the IPs on its network interfaces itself.\n\nAdd others here, separated by commas: IP, or PUBLIC=INTERNAL behind a NAT. A label can follow.\nExample: 203.0.113.7=10.0.0.5 second line`,old);
+    if(v===null||v.trim()===old)return;
+    const ips=v.split(',').map(x=>x.trim()).filter(Boolean).map(x=>{const [addr,...label]=x.split(/\s+/),[ip,local]=addr.split('=');return {ip,local:local||'',label:label.join(' ')}});
+    try{await api("PUT",`/api/nodes/${n.id}/ips`,{ips});toast(`IPs of <b>${esc(n.name)}</b> saved`);load()}catch(err){alert(err.message)}}
   else if(b.dataset.updnode){const n=S.nodes.find(x=>x.id===b.dataset.updnode);if(!n)return;
     if(!confirm(`Update MeshGate on ${n.name}? MeshGate services restart on that server; traffic may pause for a few seconds.`))return;
     try{await api("POST",`/api/nodes/${n.id}/update`);toast(`Updating MeshGate on <b>${esc(n.name)}</b>…`);setTimeout(load,400)}catch(err){alert(err.message)}}

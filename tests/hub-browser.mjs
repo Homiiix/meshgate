@@ -491,6 +491,41 @@ async function check(browser) {
   assert.equal(await focus(), 'methodSearch', 'focused method removed');
   assert.deepEqual(await chosen(), []);
 
+  // Servers with several IPs: each tunnel can choose its own.
+  state.methods = methods.map(m => ({ ...m, pins_ips: !['wireguard', 'frp'].includes(m.name) }));
+  state.nodes = [{ ...nodes[0], ips: [{ ip: '192.0.2.1' }, { ip: '192.0.2.2', label: '<b>two</b>' }] },
+    { ...nodes[1], ips: [{ ip: '198.51.100.1' }] }, nodes[2]];
+  state.pairs = [{ ...pairs[0], iran_ip: '192.0.2.2' }, pairs[1]];
+  await page.evaluate(() => { closeForm(); return load(); });
+  assert.match(await $('#pairs').innerText(), /192\.0\.2\.2 → main IP/);
+  await $('#newT').click();
+  assert.ok(await $('#fIranIP').isVisible(), 'two IPs: a choice');
+  assert.ok(await $('#fKharejIP').isHidden(), 'one IP: nothing to choose');
+  assert.deepEqual(await $('#fIranIP option').allInnerTexts(), ['Automatic', '192.0.2.1', '192.0.2.2 (<b>two</b>)']);
+  await $('#fName').fill('second');
+  await $('#fIranIP').selectOption('192.0.2.2');
+  assert.match(await $('#methodReview').innerText(), /192\.0\.2\.2/);
+  await $('#fMethod input[value=wireguard]').check();
+  await $('#create').click();
+  assert.match(await $('#formErr').innerText(), /wireguard cannot be kept to chosen IPs/);
+  await $('#fMethod input[value=tcp]').check();
+  await page.evaluate(() => load());
+  assert.equal(await $('#fIranIP').inputValue(), '192.0.2.2', 'a refresh keeps the choice');
+  const before = requests.length;
+  await $('#create').click();
+  await $('#form').waitFor({ state: 'hidden' });
+  const sent = JSON.parse(requests.slice(before).find(([m, u]) => m === 'POST' && u.endsWith('/api/pairs'))[2]);
+  assert.deepEqual([sent.iran_ip, sent.kharej_ip], ['192.0.2.2', undefined]);
+  await page.evaluate(() => openForm(S.pairs[0]));
+  assert.equal(await $('#fIranIP').inputValue(), '192.0.2.2', 'an edit starts from the current IP');
+  await $('#fIran').selectOption('2');
+  assert.equal(await $('#fIranIP').inputValue(), '', 'another server: the old IP is dropped');
+  await page.evaluate(() => { closeForm(); setTab('testing'); });
+  await $('#tIran').selectOption('0');
+  await $('#tIranIP').selectOption('192.0.2.2');
+  await page.waitForFunction(() => approvedBody?.iran_ip === '192.0.2.2');
+  assert.equal(estimates.at(-1)[1].iran_ip, '192.0.2.2');
+
   // After a move the old hub only points the way.
   moved = { error: 'this hub moved to https://javascript:alert(1)', moved_to: 'javascript:alert(1)' };
   await page.evaluate(() => load().catch(() => {}));

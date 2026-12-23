@@ -35,6 +35,7 @@ type fakeServer struct {
 	mu      sync.Mutex
 	role    string
 	running map[string]bool
+	ips     []string // reported addresses; nil: only its main one
 }
 
 func (f *fakeServer) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
@@ -94,6 +95,10 @@ func (f *fakeServer) Test(ctx context.Context, name string) (control.TestResult,
 	return control.TestResult{Name: name, OK: f.running[name], RTTms: 42}, nil
 }
 
+func (f *fakeServer) Addresses() (control.AddressesResult, error) {
+	return control.AddressesResult{Local: f.ips}, nil
+}
+
 func (f *fakeServer) RemoveTest(p control.RemoveTestPayload) (control.RemoveTestResult, error) {
 	return control.RemoveTestResult{}, f.Remove(p.Name)
 }
@@ -117,6 +122,24 @@ func (o oldServer) Update(context.Context) error {
 // cliHub runs a hub with two joined fake servers and its admin socket; it
 // returns the state directory the CLI talks to.
 func cliHub(t *testing.T) string { return cliHubWith(t, "") }
+
+// cliHubIPs is cliHub where both servers have a second address.
+func cliHubIPs(t *testing.T) string {
+	secondIP = map[string]string{"iran": "192.0.2.11", "kharej": "198.51.100.12"}
+	defer func() { secondIP = nil }()
+	dir := cliHub(t)
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		s, err := newClient(dir).state()
+		if err == nil && len(s.Nodes[0].IPs) == 2 && len(s.Nodes[1].IPs) == 2 {
+			return dir
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the hub never learned the IPs: %v", err)
+		}
+	}
+}
+
+var secondIP map[string]string // by role, while cliHubIPs starts the servers
 
 // cliHubWith is cliHub where the named server is an oldServer.
 func cliHubWith(t *testing.T, old string) string {
@@ -163,7 +186,10 @@ func cliHubWith(t *testing.T, old string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		current := &fakeServer{role: n.role, running: map[string]bool{}}
+		current := &fakeServer{role: n.role, running: map[string]bool{}, ips: []string{n.ip}}
+		if ip := secondIP[n.role]; ip != "" {
+			current.ips = append(current.ips, ip)
+		}
 		if n.name == old {
 			octx, stop := context.WithCancel(ctx)
 			go node.Run(octx, nd, oldServer{current, func() { stop(); go node.Run(ctx, nd, current) }})
@@ -216,6 +242,33 @@ func want(t *testing.T, code int, out string, wantCode int, parts ...string) {
 			t.Fatalf("output lacks %q:\n%s", p, out)
 		}
 	}
+}
+
+func TestCLIChoosesIPs(t *testing.T) {
+	dir := cliHubIPs(t)
+	code, out := mg(t, dir, "server", "ip", "frankfurt")
+	want(t, code, out, 0, "198.51.100.12", "reported")
+	code, out = mg(t, dir, "server", "ip", "tehran", "add", "203.0.113.7=10.0.0.1", "second line")
+	want(t, code, out, 0, "tunnels can now use 203.0.113.7")
+	code, out = mg(t, dir, "server", "ip", "tehran")
+	want(t, code, out, 0, "192.0.2.11", "203.0.113.7", "second line", "added")
+
+	code, out = mg(t, dir, "tunnel", "create", "one", "-iran", "tehran", "-kharej", "frank", "-method", "gre", "-ports", "443", "-iran-ip", "192.0.2.11")
+	want(t, code, out, 0, "tehran 192.0.2.11", "healthy")
+	code, out = mg(t, dir, "tunnel", "create", "two", "-iran", "tehran", "-kharej", "frank", "-method", "tcp", "-ports", "443", "-iran-ip", "203.0.113.7", "-kharej-ip", "198.51.100.12")
+	want(t, code, out, 0, "tehran 203.0.113.7", "frankfurt 198.51.100.12", "healthy")
+	code, out = mg(t, dir, "server", "ip", "tehran", "remove", "203.0.113.7")
+	want(t, code, out, 1, `used by tunnel "two"`)
+
+	code, out = mg(t, dir, "tunnel", "edit", "two", "-iran-ip", "auto", "-kharej-ip", "auto", "-ports", "8443")
+	want(t, code, out, 0, "healthy")
+	if strings.Contains(out, "203.0.113.7") {
+		t.Errorf("still kept to the IP:\n%s", out)
+	}
+	code, out = mg(t, dir, "server", "ip", "tehran", "remove", "203.0.113.7")
+	want(t, code, out, 0, "removed")
+	code, out = mg(t, dir, "tunnel", "create", "three", "-iran", "tehran", "-kharej", "frank", "-method", "wireguard", "-iran-ip", "192.0.2.11")
+	want(t, code, out, 1, "cannot be kept to chosen IPs")
 }
 
 func TestCLIManagesServersAndTunnels(t *testing.T) {

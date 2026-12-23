@@ -352,7 +352,10 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		return err
 	}
 
-	if tc.PathCount() > 1 {
+	if tc.PinIPs && !catalog.PinsIPs(m.Name) {
+		return fmt.Errorf("%s cannot be kept to chosen IPs: it uses any address of the server", m.Name)
+	}
+	if tc.PathCount() > 1 || tc.PinIPs {
 		if err := normalizePaths(tc, m.IPv6Underlay); err != nil {
 			return err
 		}
@@ -584,6 +587,7 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	}
 
 	for _, o := range others {
+		samePorts := tc.SharesForwardAddress(o)
 		if o.Name == tc.Name {
 			return fmt.Errorf("a tunnel named %q already exists", tc.Name)
 		}
@@ -598,7 +602,7 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 		}
 		for _, p := range tc.Ports {
 			for _, q := range o.Ports {
-				if strings.SplitN(p, "=", 2)[0] == strings.SplitN(q, "=", 2)[0] {
+				if samePorts && strings.SplitN(p, "=", 2)[0] == strings.SplitN(q, "=", 2)[0] {
 					return fmt.Errorf("port %s is already forwarded by tunnel %q", strings.SplitN(p, "=", 2)[0], o.Name)
 				}
 			}

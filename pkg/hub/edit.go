@@ -85,9 +85,13 @@ func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 	if grouped[id] {
 		return nil
 	}
+	bind := h.iranBindLocked(s)
 	for _, o := range h.st.Pairs {
 		if o.ID == id || o.Iran != s.Iran || o.IranTunnel == "" || grouped[o.ID] {
 			continue
+		}
+		if other := h.iranBindLocked(o.PairSpec); bind != "" && other != "" && bind != other {
+			continue // the same port on another address
 		}
 		for _, a := range s.Ports {
 			for _, b := range o.Ports {
@@ -102,7 +106,8 @@ func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 
 func sameSpec(a, b PairSpec) bool {
 	return a.Name == b.Name && a.Iran == b.Iran && a.Kharej == b.Kharej && a.Method == b.Method &&
-		a.Profile == b.Profile && a.BackupMethod == b.BackupMethod && slices.Equal(a.Ports, b.Ports)
+		a.Profile == b.Profile && a.BackupMethod == b.BackupMethod &&
+		a.IranIP == b.IranIP && a.KharejIP == b.KharejIP && slices.Equal(a.Ports, b.Ports)
 }
 
 // editNotApplied starts the message of an edit that was undone.
@@ -160,7 +165,11 @@ func (h *Hub) editPair(ctx context.Context, id string, s PairSpec) (p Pair, rebu
 		defer release()
 	}
 	// That may have taken minutes.
-	if old, err = h.checkEdit(id, &s); err != nil {
+	old, err = h.checkEdit(id, &s)
+	if err == nil && s.pinned() {
+		_, _, err = h.chosenIPs(ctx, s) // before the running tunnel goes
+	}
+	if err != nil {
 		err = fmt.Errorf(editNotApplied+"%w", err)
 		q, _ := h.updatePair(id, func(q *Pair) { q.LastError = err.Error() })
 		return q, false, err

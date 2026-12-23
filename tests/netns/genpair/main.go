@@ -32,11 +32,22 @@ func main() {
 	ports := flag.String("ports", "", "forwarded ports for L4/add-on methods, e.g. \"2053=8443 443\"")
 	sni := flag.String("sni", "", "SNI for methods that take one (xray-reality)")
 	greKeyed := flag.Bool("gre-keyed", false, "key a plain GRE as when another keyless GRE joins the same servers")
+	pin := flag.Bool("pin", false, "keep the tunnel to exactly the two underlay addresses")
+	listPin := flag.Bool("list-pin", false, "print every method that can be pinned and forwards IPv4 ports, then exit")
+	profile := flag.String("profile", "", "performance profile")
 	prefetch := flag.Bool("prefetch", false, "download and verify add-on binaries into each side's store (needs internet)")
 	flag.Parse()
 	if *list {
 		for _, m := range catalog.Methods {
 			if !m.L4() {
+				fmt.Println(m.Name)
+			}
+		}
+		return
+	}
+	if *listPin {
+		for _, m := range catalog.Methods {
+			if catalog.PinsIPs(m.Name) && !tunnel.IPv6Only(m.Name) {
 				fmt.Println(m.Name)
 			}
 		}
@@ -60,7 +71,7 @@ func main() {
 		fail(err)
 	}
 	tc := catalog.TunnelConfig{Name: "t1", Role: "iran", Method: m.Name, LocalIP: *iranIP, RemoteIP: *kharejIP, MTU: 1400, Reverse: *reverse,
-		Ports: strings.Fields(*ports), SNI: *sni, GREKeyed: *greKeyed}
+		Ports: strings.Fields(*ports), SNI: *sni, GREKeyed: *greKeyed, PinIPs: *pin, Profile: *profile}
 	if err := tunnel.Save(ist, &tc); err != nil {
 		fail(fmt.Errorf("iran save: %w", err))
 	}

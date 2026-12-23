@@ -219,7 +219,8 @@ func (h *Hub) serverRefuses(ctx context.Context, method, iran, kharej string) st
 		peer, _ := h.node(side[1])
 		var users []wireUser
 		for _, t := range local {
-			if !reaches(t, peer.Address()) {
+			// By any of its addresses: this method may use another one.
+			if !reaches(t, peer.Address()) && !slices.ContainsFunc(peer.addresses(), func(a NodeIP) bool { return reaches(t, a.IP) }) {
 				continue
 			}
 			_, lost := h.testRecord(side[0], t.Name)

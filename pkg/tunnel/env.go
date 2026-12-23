@@ -34,7 +34,7 @@ func Env(tc catalog.TunnelConfig) string {
 	put("KIND", tc.Method)
 	put("LOCAL_IP", tc.LocalIP)
 	put("REMOTE_IP", tc.RemoteIP)
-	if tc.PathCount() > 1 {
+	if tc.PathCount() > 1 || tc.PinIPs {
 		put("MULTIPATH", 1)
 	}
 	put("TUN_LOCAL4", tc.TunLocal4)
@@ -72,7 +72,7 @@ func Env(tc catalog.TunnelConfig) string {
 		put("ADDON", 1)
 	}
 	put("FORWARDS", strings.Join(tc.Ports, " "))
-	put("FORWARD_HOST", tc.ForwardHost)
+	put("FORWARD_HOST", tc.ForwardBind())
 	if tc.FECMode != "" {
 		put("FEC_MODE", tc.FECMode)
 	}

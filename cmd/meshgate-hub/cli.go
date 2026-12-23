@@ -145,6 +145,7 @@ type methodInfo struct {
 	Encrypted bool     `json:"encrypted"`
 	Backups   []string `json:"backups,omitempty"`
 	Groupable bool     `json:"groupable,omitempty"`
+	PinsIPs   bool     `json:"pins_ips,omitempty"`
 }
 
 func (c *client) state() (*apiState, error) {

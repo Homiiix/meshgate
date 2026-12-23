@@ -65,6 +65,7 @@ curl -fsSk --pinnedpubkey 'sha256//…' https://<dashboard-ip>:8443/install/<cod
 | انتقال هاب به سرور دیگر و پشتیبان‌گیری | **Overview → Move this hub to another server**: یک دستور روی سرور جدید، هاب و همه سرورها را منتقل می‌کند · [راهنمای پشتیبان رمزگذاری‌شده، بازیابی و بازگشت](docs/hub-move.md) |
 | تغییر نام کاربری و رمز داشبورد | `sudo meshgate-hub passwd` |
 | دیدن وضعیت یک سرور | `sudo meshgate` ← Status |
+| سرور با چند IP | در فرم تونل **Iran IP** و **Kharej IP** را انتخاب کنید (یا `-iran-ip` و `-kharej-ip`). پورت‌های آن تونل فقط روی همان IP ایران باز می‌شوند، پس دو تونل می‌توانند هر دو 443 را بدهند. پشت NAT، آی‌پی عمومی را در **Servers → IPs** اضافه کنید. افزونه‌ها، WireGuard، GENEVE و روش‌های IPv6 این انتخاب را ندارند |
 | به‌روزرسانی | اول سرور اصلی: دوباره همان دستور نصب (یا `meshgate-hub update`). سپس سرورهای دیگر: `meshgate-hub server update -all` یا یک خط جدید از **Add server** |
 | لاگ‌ها | `sudo meshgate` ← Logs |
 | حذف | `sudo meshgate` ← Uninstall |

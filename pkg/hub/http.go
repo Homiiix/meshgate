@@ -87,6 +87,7 @@ func (s *web) apiRoutes(mux *http.ServeMux, signedIn func(http.HandlerFunc) http
 	mux.HandleFunc("POST /api/hub/update", auth(s.startHubUpdate))
 	mux.HandleFunc("POST /api/join", auth(s.join))
 	mux.HandleFunc("PUT /api/nodes/{id}", auth(s.putNode))
+	mux.HandleFunc("PUT /api/nodes/{id}/ips", auth(s.putNodeIPs))
 	mux.HandleFunc("POST /api/nodes/update-all", auth(s.updateAllNodes))
 	mux.HandleFunc("POST /api/nodes/{id}/update", auth(s.updateNode))
 	mux.HandleFunc("DELETE /api/nodes/{id}", auth(s.deleteNode))
@@ -343,6 +344,7 @@ type methodView struct {
 	Encrypted bool     `json:"encrypted"`
 	Backups   []string `json:"backups,omitempty"`   // valid automatic fallback methods
 	Groupable bool     `json:"groupable,omitempty"` // may be a group member (built-in port forward)
+	PinsIPs   bool     `json:"pins_ips,omitempty"`  // can be kept to chosen IPs
 }
 
 // methodsJSON is the encoded method list. The catalog is fixed at build time,
@@ -357,7 +359,7 @@ func methodViews() []methodView {
 	for _, m := range catalog.Methods {
 		if !m.Legacy {
 			v := methodView{Name: m.Name, Title: m.Title, Family: string(m.Family), Summary: m.Summary, Encrypted: catalog.AdviceFor(m.Name).Encrypted,
-				Groupable: m.L4() && !m.Addon()}
+				Groupable: m.L4() && !m.Addon(), PinsIPs: catalog.PinsIPs(m.Name)}
 			for _, b := range catalog.Methods {
 				if !b.Legacy && catalog.BackupCompatible(m.Name, b.Name) {
 					v.Backups = append(v.Backups, b.Name)
@@ -418,6 +420,26 @@ func (s *web) putNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.h.UpdateNode(r.PathValue("id"), req.Name, req.Address); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// putNodeIPs replaces the addresses that the owner added to a server.
+func (s *web) putNodeIPs(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IPs *[]NodeIP `json:"ips"`
+	}
+	if err := decode(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.IPs == nil {
+		writeErr(w, http.StatusBadRequest, errors.New("nothing to change"))
+		return
+	}
+	if err := s.h.SetNodeIPs(r.PathValue("id"), *req.IPs); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

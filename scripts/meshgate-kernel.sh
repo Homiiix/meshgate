@@ -141,6 +141,7 @@ fw_apply() {
         return 0
     }
     local tag d entry src dst p
+    local -a to=(-m addrtype --dst-type LOCAL)
     tag="$(fw_comment)"
     if [[ "${LOCAL_IP}" != *:* && "${REMOTE_IP}" != *:* && "${REMOTE_IP}" != "0.0.0.0" ]]; then
         # Skip conntrack only for the raw tunnel protocols. Untracking every packet of the
@@ -160,11 +161,13 @@ fw_apply() {
 
     [[ "${ROLE}" == "iran" && -n "${FORWARDS}" && -n "${TUN_REMOTE4:-}" ]] || return 0
     sysctl -qw net.ipv4.ip_forward=1
+    # A tunnel kept to one address of this server offers its ports there only.
+    [[ -z "${FORWARD_HOST:-}" ]] || to=(-d "${FORWARD_HOST}/32")
     for entry in ${FORWARDS}; do
         src="${entry%%=*}"
         dst="${entry#*=}"
         for p in tcp udp; do
-            iptables -t nat -A PREROUTING -p "${p}" --dport "${src}" -m addrtype --dst-type LOCAL \
+            iptables -t nat -A PREROUTING -p "${p}" --dport "${src}" "${to[@]}" \
                 -m comment --comment "${tag}" -j DNAT --to-destination "${TUN_REMOTE4}:${dst}"
         done
     done

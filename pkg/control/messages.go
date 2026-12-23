@@ -73,6 +73,9 @@ type ImportPayload struct {
 	Link     string `json:"link"`
 	Name     string `json:"name,omitempty"`
 	RemoteIP string `json:"remote_ip,omitempty"`
+	// LocalIP, when set, replaces this server's own address in the link: the
+	// address behind the public one that the peer uses.
+	LocalIP string `json:"local_ip,omitempty"`
 	// Fresh refuses the import if a tunnel with this name exists, instead of
 	// replacing it. Older nodes ignore it.
 	Fresh bool `json:"fresh,omitempty"`
@@ -133,6 +136,12 @@ type TunnelStatus struct {
 	// tunnel and another one would disturb each other. Older nodes send none.
 	BackupMethod string   `json:"backup_method,omitempty"`
 	Peers        []string `json:"peers,omitempty"` // addresses of the far end
+}
+
+// AddressesResult lists the IPv4 addresses on a node's network interfaces,
+// the one it reaches the internet from first.
+type AddressesResult struct {
+	Local []string `json:"local"`
 }
 
 // SubnetsResult lists the 10.77.N subnet indices in use on a node.

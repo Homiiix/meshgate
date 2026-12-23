@@ -65,10 +65,13 @@ type trialPlan struct {
 	concurrency int
 	notes       []string
 	seconds     int
+	skipped     []string // methods of the preset that cannot be kept to the chosen IPs
 }
 
 // partial: only some methods were compared, by choice.
-func (p *trialPlan) partial() bool { return p.selection != "shortlist" && p.selection != "all" }
+func (p *trialPlan) partial() bool {
+	return p.selection != "shortlist" && p.selection != "all" || len(p.skipped) > 0
+}
 
 // checkTrial validates a request and resolves its servers and methods without
 // changing anything.
@@ -99,7 +102,35 @@ func (h *Hub) checkTrial(req TrialRequest) (*trialPlan, error) {
 	if p.req.Iran == p.req.Kharej {
 		return nil, errors.New("pick two different servers")
 	}
-	return p, nil
+	return p, h.checkTrialIPs(p)
+}
+
+// checkTrialIPs checks the chosen addresses. A preset is tested without the
+// methods that cannot be kept to them; one asked for by name is refused.
+func (h *Hub) checkTrialIPs(p *trialPlan) error {
+	s := PairSpec{Iran: p.req.Iran, Kharej: p.req.Kharej, IranIP: p.req.IranIP, KharejIP: p.req.KharejIP}
+	if s.pinned() && p.selection != "custom" {
+		var fit []string
+		for _, m := range p.req.Methods {
+			if catalog.PinsIPs(m) {
+				fit = append(fit, m)
+			} else {
+				p.skipped = append(p.skipped, m)
+			}
+		}
+		if p.req.Methods = fit; len(fit) == 0 {
+			return fmt.Errorf("no method of preset %q can be kept to chosen IPs; choose another one, or leave the IPs on automatic", p.selection)
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, s.Method = range p.req.Methods {
+		if err := h.checkIPsLocked(&s); err != nil {
+			return err
+		}
+	}
+	p.req.IranIP, p.req.KharejIP = s.IranIP, s.KharejIP
+	return nil
 }
 
 // selectTrial returns the methods a request asks for and what they are called.
@@ -184,6 +215,9 @@ func (h *Hub) fitTrial(ctx context.Context, p *trialPlan) error {
 	}
 
 	p.notes = []string{}
+	if len(p.skipped) > 0 {
+		p.notes = append(p.notes, "Skipped, cannot be kept to chosen IPs: "+strings.Join(p.skipped, ", ")+".")
+	}
 	p.concurrency = p.req.Concurrency
 	if p.concurrency == 0 {
 		p.concurrency = autoConcurrency(hosts[0], hosts[1])

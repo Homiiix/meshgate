@@ -329,14 +329,16 @@ type TunnelConfig struct {
 	// Alternates are paired by position. An omitted side reuses its primary IP.
 	LocalAlternates  []string `json:"local_alternates,omitempty"`
 	RemoteAlternates []string `json:"remote_alternates,omitempty"`
-	TunLocal4        string   `json:"tun_local4"`
-	TunRemote4       string   `json:"tun_remote4"`
-	CarrierLocal6    string   `json:"carrier_local6,omitempty"`
-	CarrierRemote6   string   `json:"carrier_remote6,omitempty"`
-	Port             int      `json:"port"`
-	MTU              int      `json:"mtu"`
-	Token            string   `json:"token"`
-	GREKey           uint32   `json:"gre_key,omitempty"`
+	// PinIPs keeps the tunnel to LocalIP and RemoteIP, see PinsIPs.
+	PinIPs         bool   `json:"pin_ips,omitempty"`
+	TunLocal4      string `json:"tun_local4"`
+	TunRemote4     string `json:"tun_remote4"`
+	CarrierLocal6  string `json:"carrier_local6,omitempty"`
+	CarrierRemote6 string `json:"carrier_remote6,omitempty"`
+	Port           int    `json:"port"`
+	MTU            int    `json:"mtu"`
+	Token          string `json:"token"`
+	GREKey         uint32 `json:"gre_key,omitempty"`
 	// GREKeyed: this plain GRE uses a key (Index*16) because another keyless
 	// GRE already joins the same two servers. Set at create, carried in the link.
 	GREKeyed    bool     `json:"gre_keyed,omitempty"`
@@ -520,7 +522,12 @@ func EncodeSetupLink(tc TunnelConfig) (string, error) {
 		peer.StreamTLS = true
 	}
 	var data any = peer
-	if peer.PathCount() > 1 {
+	if peer.PinIPs {
+		// An older importer would use any address of its server.
+		data = struct {
+			PinnedV1 TunnelConfig `json:"pinned_v1"`
+		}{peer}
+	} else if peer.PathCount() > 1 {
 		// An older importer must not silently configure only the primary path.
 		data = struct {
 			MultiPathV1 TunnelConfig `json:"multipath_v1"`
@@ -566,12 +573,18 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 		TransportV1 *TunnelConfig `json:"transport_v1"`
 		TransportV2 *TunnelConfig `json:"transport_v2"`
 		MultiPathV1 *TunnelConfig `json:"multipath_v1"`
+		PinnedV1    *TunnelConfig `json:"pinned_v1"`
 	}
 	if err := json.Unmarshal(raw, &payload); err != nil {
 		return TunnelConfig{}, fmt.Errorf("corrupt setup link: %w", err)
 	}
 	tc := payload.TunnelConfig
 	switch {
+	case payload.PinnedV1 != nil:
+		if payload.TransportV1 != nil || payload.TransportV2 != nil || payload.StreamV1 != nil || payload.MultiPathV1 != nil || tc.Name != "" || tc.Method != "" || tc.Token != "" || !payload.PinnedV1.PinIPs {
+			return TunnelConfig{}, errors.New("invalid pinned address setup link")
+		}
+		tc = *payload.PinnedV1
 	case payload.MultiPathV1 != nil:
 		if payload.TransportV1 != nil || payload.TransportV2 != nil || payload.StreamV1 != nil || tc.Name != "" || tc.Method != "" || tc.Token != "" || payload.MultiPathV1.PathCount() <= 1 {
 			return TunnelConfig{}, errors.New("invalid multipath setup link")
@@ -601,13 +614,16 @@ func DecodeSetupLink(link string) (TunnelConfig, error) {
 	if m, _ := LookupMethod(tc.Method); m.Name == MethodQUICDatagram && !tc.StreamTLS {
 		return TunnelConfig{}, errors.New("QUIC DATAGRAM setup link requires pinned TLS")
 	}
-	if tc.PathCount() > 1 && payload.MultiPathV1 == nil {
+	if tc.PinIPs && payload.PinnedV1 == nil {
+		return TunnelConfig{}, errors.New("pinned address setup link is missing its version envelope")
+	}
+	if tc.PathCount() > 1 && payload.MultiPathV1 == nil && payload.PinnedV1 == nil {
 		return TunnelConfig{}, errors.New("multipath setup link is missing its version envelope")
 	}
-	if tc.SendRealClientIP && payload.TransportV2 == nil && payload.MultiPathV1 == nil {
+	if tc.SendRealClientIP && payload.TransportV2 == nil && payload.MultiPathV1 == nil && payload.PinnedV1 == nil {
 		return TunnelConfig{}, errors.New("client address setup link is missing its transport v2 envelope")
 	}
-	if tc.requiresTransportSetupV1() && payload.TransportV1 == nil && payload.TransportV2 == nil && payload.MultiPathV1 == nil {
+	if tc.requiresTransportSetupV1() && payload.TransportV1 == nil && payload.TransportV2 == nil && payload.MultiPathV1 == nil && payload.PinnedV1 == nil {
 		return TunnelConfig{}, errors.New("setup link is missing its transport version envelope")
 	}
 	if tc.Name == "" || tc.Method == "" || tc.Token == "" {
