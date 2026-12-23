@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"meshgate/pkg/catalog"
+	"meshgate/pkg/pck"
 	"meshgate/pkg/streamtls"
 )
 
@@ -352,6 +353,9 @@ func remove(st *catalog.Store, name string) error {
 	if err := kernelDown(name); err != nil {
 		return err
 	}
+	if usesPCK(tc.Method) || usesPCK(tc.BackupMethod) {
+		cleanPCKRules(tc.Token) // left if the engine was killed
+	}
 	// Another process may have saved a tunnel while this one went down.
 	if now, err := catalog.LoadStore(st.Dir); err == nil {
 		*st = *now
@@ -373,6 +377,13 @@ func remove(st *catalog.Store, name string) error {
 	ClearLiveProfile(name)
 	return nil
 }
+
+// cleanPCKRules is pck.CleanupPckGuards; tests replace it.
+var cleanPCKRules = pck.CleanupPckGuards
+
+// usesPCK: the engine sends hand-built TCP segments and guards them with
+// firewall rules of its own, which the kernel helper does not know.
+func usesPCK(method string) bool { return method == "pck" || method == "faketcp" }
 
 func kernelDown(name string) error {
 	if _, err := os.Stat(KernelHelper); err != nil {

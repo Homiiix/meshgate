@@ -201,7 +201,7 @@ func dialAndHandshake(ctx context.Context, cfg *Config, guard *PeerGuard, runID 
 	}
 
 	handshake := func(conn net.Conn, id [runIDLen]byte, legacy bool) (*sessionAuth, error) {
-		stop := context.AfterFunc(ctx, func() { abortCarrier(conn) })
+		stop := closeOnDone(ctx, func() { abortCarrier(conn) })
 		var auth *sessionAuth
 		var err error
 		if legacy {
@@ -450,6 +450,19 @@ func (c *client) poolWorker(ctx context.Context, burst bool) {
 	}
 }
 
+// closeOnDone calls end when ctx ends. The returned function, to be called once,
+// prevents that or waits until end is over: the engine exits when its workers
+// return, and the last pck carrier to close still removes its firewall rules.
+func closeOnDone(ctx context.Context, end func()) (stop func()) {
+	done := make(chan struct{})
+	cancel := context.AfterFunc(ctx, func() { defer close(done); end() })
+	return func() {
+		if !cancel() {
+			<-done
+		}
+	}
+}
+
 func (c *client) muxWorker(ctx context.Context) {
 	for ctx.Err() == nil {
 		if c.muxWorkers.Load() > int32(c.cfg.targetConns()) {
@@ -466,7 +479,7 @@ func (c *client) muxWorker(ctx context.Context) {
 			continue
 		}
 		c.st.Links.Add(1)
-		stop := context.AfterFunc(ctx, func() { sess.Close() })
+		stop := closeOnDone(ctx, func() { sess.Close() })
 		retire := make(chan struct{})
 		go func() {
 			// Retire a surplus session once its last stream has finished:

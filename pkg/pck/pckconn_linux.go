@@ -124,6 +124,7 @@ type pckConn struct {
 	done  chan struct{}
 
 	closed                      atomic.Bool
+	closing                     sync.Once
 	relinking                   atomic.Bool
 	linkMu                      sync.RWMutex
 	readDeadline, writeDeadline time.Time // protected by linkMu
@@ -976,9 +977,14 @@ func (c *pckConn) accept(frame []byte) ([]byte, *net.UDPAddr, bool) {
 }
 
 func (c *pckConn) Close() error {
-	if c.closed.Swap(true) {
-		return nil
-	}
+	// A second caller waits: the process may exit when its Close returns, with
+	// the firewall rules only half removed.
+	c.closing.Do(c.close)
+	return nil
+}
+
+func (c *pckConn) close() {
+	c.closed.Store(true)
 	if c.done != nil {
 		close(c.done)
 	}
@@ -997,7 +1003,6 @@ func (c *pckConn) Close() error {
 	if c.holdsPort {
 		releasePckClientPort(c.tunnelID, c.local)
 	}
-	return nil
 }
 
 func (c *pckConn) closeSockets() {
