@@ -9,7 +9,7 @@
 - **Tests over chosen IPs**, to compare them. Methods that cannot be kept to an IP are skipped, and the test says which.
 - **Servers report their IPs by themselves.** `meshgate-hub server ip SERVER` lists them. A public IP that a NAT passes on to the server is added by hand: **Servers → IPs**, or `meshgate-hub server ip SERVER add PUBLIC=INTERNAL`.
 - **Not for every method.** Add-ons, WireGuard, GENEVE and the methods over IPv6 use any address of the server; choosing an IP for them is refused. Both servers need this version.
-- Before a running tunnel is changed, the hub checks that both servers still have the chosen IPs. The provider must accept packets from every IP; if it does not, the test after setup fails and the old settings come back.
+- Before a running tunnel is changed, the hub checks that both servers still have the chosen IPs. The provider must accept packets from every IP; if it does not, the test after setup fails (after an edit, the old settings then come back).
 
 ### Moving the hub
 
