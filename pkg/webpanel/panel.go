@@ -663,6 +663,7 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		FECMode          *string `json:"fec_mode"`
 		FakeTCPHandshake *bool   `json:"faketcp_handshake"`
 		PinIPs           *bool   `json:"pin_ips"`
+		PortIP           *string `json:"port_ip"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid tunnel payload"})
@@ -694,6 +695,10 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	tc.PinIPs = old.PinIPs
 	if req.PinIPs != nil {
 		tc.PinIPs = *req.PinIPs
+	}
+	tc.PortIP = old.PortIP
+	if req.PortIP != nil {
+		tc.PortIP = *req.PortIP
 	}
 	tc.SendRealClientIP = old.SendRealClientIP
 	if req.SendRealClientIP != nil {

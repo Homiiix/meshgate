@@ -107,7 +107,7 @@ func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 func sameSpec(a, b PairSpec) bool {
 	return a.Name == b.Name && a.Iran == b.Iran && a.Kharej == b.Kharej && a.Method == b.Method &&
 		a.Profile == b.Profile && a.BackupMethod == b.BackupMethod &&
-		a.IranIP == b.IranIP && a.KharejIP == b.KharejIP && slices.Equal(a.Ports, b.Ports)
+		a.IranIP == b.IranIP && a.KharejIP == b.KharejIP && a.PortIP == b.PortIP && slices.Equal(a.Ports, b.Ports)
 }
 
 // editNotApplied starts the message of an edit that was undone.
@@ -166,8 +166,8 @@ func (h *Hub) editPair(ctx context.Context, id string, s PairSpec) (p Pair, rebu
 	}
 	// That may have taken minutes.
 	old, err = h.checkEdit(id, &s)
-	if err == nil && s.pinned() {
-		_, _, err = h.chosenIPs(ctx, s) // before the running tunnel goes
+	if err == nil && s.choosesIPs() {
+		_, err = h.chosenIPs(ctx, s) // before the running tunnel goes
 	}
 	if err != nil {
 		err = fmt.Errorf(editNotApplied+"%w", err)
@@ -268,7 +268,16 @@ func (h *Hub) restorePair(ctx context.Context, old Pair, cause error) (Pair, err
 	switch {
 	case err == nil:
 		err = fmt.Errorf(editNotApplied+"%w; the previous settings are running again", cause)
-	case p.State != StateDegraded || errors.Is(err, errNotRedeployed):
+	case errors.Is(err, errNotRedeployed):
+		// Refused before anything was removed, so what the edit set up is still
+		// there. It is why we are here: it does not work.
+		if left, ok := h.Pair(old.ID); ok {
+			if errs := h.teardown(ctx, left); len(errs) > 0 {
+				err = fmt.Errorf("%w; the tunnel of this edit could not be removed: %w", err, errors.Join(errs...))
+			}
+		}
+		return giveUp(err)
+	case p.State != StateDegraded:
 		return giveUp(err)
 	default:
 		err = fmt.Errorf(editNotApplied+"%w; the previous settings are back, but: %v", cause, err)

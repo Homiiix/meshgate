@@ -65,12 +65,15 @@ func checkPinned(tc catalog.TunnelConfig) error {
 	if tc.PinIPs && !onInterface(tc.LocalIP) {
 		return fmt.Errorf("this server has no address %s on a network interface", tc.LocalIP)
 	}
+	if tc.Role == "iran" && tc.PortIP != "" && !onInterface(tc.PortIP) {
+		return fmt.Errorf("this server has no address %s on a network interface", tc.PortIP)
+	}
 	return nil
 }
 
 // Addresses lists this server's IPv4 addresses.
 func (e *TunnelExecutor) Addresses() (control.AddressesResult, error) {
-	return control.AddressesResult{Local: hostip.Local4List()}, nil
+	return control.AddressesResult{Local: hostip.Local4List(), PortIP: true}, nil
 }
 
 func (e *TunnelExecutor) Create(tc catalog.TunnelConfig) (control.TunnelResult, error) {
@@ -103,7 +106,7 @@ func (e *TunnelExecutor) Create(tc catalog.TunnelConfig) (control.TunnelResult, 
 	if err != nil {
 		return control.TunnelResult{}, err
 	}
-	res := control.TunnelResult{Name: tc.Name, Link: link, Started: true}
+	res := control.TunnelResult{Name: tc.Name, Link: link, Started: true, PortIP: tc.PortIP}
 	started := time.Now()
 	if err := tunnel.Apply(tc); err != nil {
 		res.Started, res.StartError = false, startFailure(tc, err, started)

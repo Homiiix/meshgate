@@ -459,15 +459,15 @@ func (m *menu) tunnelForm(p pairInfo) {
 		}
 	}
 	if s.Iran != p.Iran {
-		s.IranIP = ""
+		s.IranIP, s.PortIP = "", ""
 	}
 	if s.Kharej != p.Kharej {
 		s.KharejIP = ""
 	}
-	if s.IranIP, ok = m.askIP("Iran", s.Iran, s.IranIP); !ok {
+	if s.IranIP, ok = m.askIP("Iran", s.Iran, s.IranIP, tunnelIPHint); !ok {
 		return
 	}
-	if s.KharejIP, ok = m.askIP("Kharej", s.Kharej, s.KharejIP); !ok {
+	if s.KharejIP, ok = m.askIP("Kharej", s.Kharej, s.KharejIP, tunnelIPHint); !ok {
 		return
 	}
 	route := withIP(m.s.nodeName(s.Iran), s.IranIP) + " → " + withIP(m.s.nodeName(s.Kharej), s.KharejIP)
@@ -485,6 +485,11 @@ func (m *menu) tunnelForm(p pairInfo) {
 	fmt.Println(gray("Forward ports to let users on Iran reach services on Kharej. Use 443 for the same port, or 8443=443 to map Iran 8443 to Kharej 443. Leave none for a plain routed tunnel."))
 	s.Ports, ok = askForwards(mi, s.Ports)
 	if !ok {
+		return
+	}
+	if len(s.Ports) == 0 || !catalog.PortsOnIP(s.Method) {
+		s.PortIP = ""
+	} else if s.PortIP, ok = m.askIP("Users'", s.Iran, s.PortIP, portIPHint); !ok {
 		return
 	}
 	fmt.Println(bold("\nProfile"))
@@ -520,7 +525,7 @@ func (m *menu) tunnelForm(p pairInfo) {
 	}
 	fields := [][3]string{
 		{"-iran", s.Iran, p.Iran}, {"-kharej", s.Kharej, p.Kharej}, {"-method", s.Method, p.Method},
-		{"-iran-ip", s.IranIP, p.IranIP}, {"-kharej-ip", s.KharejIP, p.KharejIP},
+		{"-iran-ip", s.IranIP, p.IranIP}, {"-kharej-ip", s.KharejIP, p.KharejIP}, {"-port-ip", s.PortIP, p.PortIP},
 		{"-ports", strings.Join(s.Ports, ","), strings.Join(p.Ports, ",")},
 		{"-profile", s.Profile, p.Profile}, {"-backup", s.BackupMethod, p.BackupMethod},
 	}
@@ -548,7 +553,7 @@ func (m *menu) tunnelForm(p pairInfo) {
 	fmt.Println(bold("\nReview · " + s.Name + " · " + route))
 	kv("Method", s.Method)
 	kv("Backup", orDefault(s.BackupMethod, "none"))
-	kv("Ports", orDefault(strings.Join(s.Ports, ", "), "none"))
+	kv("Ports", orDefault(portsOn(s), "none"))
 	kv("Profile", s.Profile)
 	if edit {
 		fmt.Println(gray("Saving removes the old tunnel and creates it again with new keys; traffic pauses briefly."))
@@ -568,8 +573,13 @@ func (m *menu) tunnelForm(p pairInfo) {
 	}
 }
 
-// askIP asks which IP of a server the tunnel is kept to, if there is a choice.
-func (m *menu) askIP(side, id, current string) (string, bool) {
+const (
+	tunnelIPHint = " has several IPs. auto uses any; a chosen IP carries this tunnel, and its ports unless you give them another one."
+	portIPHint   = " can offer these ports on one IP. auto: the Iran IP you chose for the tunnel, or every IP."
+)
+
+// askIP asks for one of a server's IPs, if there is a choice.
+func (m *menu) askIP(side, id, current, hint string) (string, bool) {
 	var n hub.NodeView
 	for _, v := range m.s.Nodes {
 		if v.ID == id {
@@ -579,7 +589,7 @@ func (m *menu) askIP(side, id, current string) (string, bool) {
 	if len(n.IPs) < 2 && current == "" {
 		return "", true
 	}
-	fmt.Println(gray(n.Name + " has several IPs. auto uses any; a chosen IP carries this tunnel and its ports only."))
+	fmt.Println(gray(n.Name + hint))
 	for i, ip := range nodeIPs(n) {
 		opt(strconv.Itoa(i+1), ip, "")
 	}

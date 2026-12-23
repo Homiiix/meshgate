@@ -37,10 +37,10 @@ Tunnels
   tunnels                        list tunnels
   tunnel show TUNNEL
   tunnel create NAME -iran SERVER -kharej SERVER -method METHOD|best
-                 [-iran-ip IP] [-kharej-ip IP]   (servers with several IPs)
+                 [-iran-ip IP] [-kharej-ip IP] [-port-ip IP]   (servers with several IPs)
                  [-ports 443,8443=443] [-profile auto|eco|turbo|hyper] [-backup METHOD]
   tunnel edit TUNNEL [-name N] [-iran S] [-kharej S] [-method M] [-ports P|none]
-                 [-iran-ip IP|auto] [-kharej-ip IP|auto]
+                 [-iran-ip IP|auto] [-kharej-ip IP|auto] [-port-ip IP|auto]
                  [-profile P] [-backup M|none]
   tunnel test TUNNEL             probe end to end and measure the speed
   tunnel start|stop TUNNEL

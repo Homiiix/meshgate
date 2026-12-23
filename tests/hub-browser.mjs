@@ -495,9 +495,10 @@ async function check(browser) {
   state.methods = methods.map(m => ({ ...m, pins_ips: !['wireguard', 'frp'].includes(m.name) }));
   state.nodes = [{ ...nodes[0], ips: [{ ip: '192.0.2.1' }, { ip: '192.0.2.2', label: '<b>two</b>' }] },
     { ...nodes[1], ips: [{ ip: '198.51.100.1' }] }, nodes[2]];
-  state.pairs = [{ ...pairs[0], iran_ip: '192.0.2.2' }, pairs[1]];
+  state.pairs = [{ ...pairs[0], iran_ip: '192.0.2.2', ports: ['443'], port_ip: '192.0.2.1' }, pairs[1]];
   await page.evaluate(() => { closeForm(); return load(); });
   assert.match(await $('#pairs').innerText(), /192\.0\.2\.2 → main IP/);
+  assert.match(await $('#pairs').innerText(), /ports 443 on 192\.0\.2\.1/);
   await $('#newT').click();
   assert.ok(await $('#fIranIP').isVisible(), 'two IPs: a choice');
   assert.ok(await $('#fKharejIP').isHidden(), 'one IP: nothing to choose');
@@ -505,6 +506,8 @@ async function check(browser) {
   await $('#fName').fill('second');
   await $('#fIranIP').selectOption('192.0.2.2');
   assert.match(await $('#methodReview').innerText(), /192\.0\.2\.2/);
+  await $('#fPortIP').selectOption('192.0.2.1');
+  assert.match(await $('#methodReview').innerText(), /users connect to 192\.0\.2\.1/);
   await $('#fMethod input[value=wireguard]').check();
   await $('#create').click();
   assert.match(await $('#formErr').innerText(), /wireguard cannot be kept to chosen IPs/);
@@ -515,9 +518,10 @@ async function check(browser) {
   await $('#create').click();
   await $('#form').waitFor({ state: 'hidden' });
   const sent = JSON.parse(requests.slice(before).find(([m, u]) => m === 'POST' && u.endsWith('/api/pairs'))[2]);
-  assert.deepEqual([sent.iran_ip, sent.kharej_ip], ['192.0.2.2', undefined]);
+  assert.deepEqual([sent.iran_ip, sent.kharej_ip, sent.port_ip], ['192.0.2.2', undefined, '192.0.2.1']);
   await page.evaluate(() => openForm(S.pairs[0]));
   assert.equal(await $('#fIranIP').inputValue(), '192.0.2.2', 'an edit starts from the current IP');
+  assert.equal(await $('#fPortIP').inputValue(), '192.0.2.1', 'and from the current IP for users');
   // The server no longer lists the IP: only the owner may drop it.
   state.nodes[0] = { ...state.nodes[0], ips: [{ ip: '192.0.2.1' }] };
   await page.evaluate(() => load());
@@ -530,6 +534,7 @@ async function check(browser) {
   await page.evaluate(() => load());
   await $('#fIran').selectOption('2');
   assert.equal(await $('#fIranIP').inputValue(), '', 'another server: the old IP is dropped');
+  assert.equal(await page.evaluate(() => formSpec().port_ip), undefined, 'and so is the one for users');
   await page.evaluate(() => { closeForm(); setTab('testing'); });
   await $('#tIran').selectOption('0');
   await $('#tIranIP').selectOption('192.0.2.2');

@@ -330,7 +330,10 @@ type TunnelConfig struct {
 	LocalAlternates  []string `json:"local_alternates,omitempty"`
 	RemoteAlternates []string `json:"remote_alternates,omitempty"`
 	// PinIPs keeps the tunnel to LocalIP and RemoteIP, see PinsIPs.
-	PinIPs         bool   `json:"pin_ips,omitempty"`
+	PinIPs bool `json:"pin_ips,omitempty"`
+	// PortIP is the only address of the Iran server that offers the forwarded
+	// ports. Empty: LocalIP of a pinned tunnel, else every address.
+	PortIP         string `json:"port_ip,omitempty"`
 	TunLocal4      string `json:"tun_local4"`
 	TunRemote4     string `json:"tun_remote4"`
 	CarrierLocal6  string `json:"carrier_local6,omitempty"`
@@ -503,6 +506,7 @@ func PeerConfig(tc TunnelConfig) TunnelConfig {
 	p := tc
 	p.Role = PeerRole(tc.Role)
 	p.LocalIP, p.RemoteIP = tc.RemoteIP, tc.LocalIP
+	p.PortIP = "" // an address of the Iran server only
 	p.LocalAlternates = append([]string(nil), tc.RemoteAlternates...)
 	p.RemoteAlternates = append([]string(nil), tc.LocalAlternates...)
 	p.TunLocal4, p.TunRemote4 = tc.TunRemote4, tc.TunLocal4

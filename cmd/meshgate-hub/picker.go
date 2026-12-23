@@ -55,7 +55,7 @@ type methodFilter struct {
 func samePairSpec(a, b hub.PairSpec) bool {
 	return a.Name == b.Name && a.Iran == b.Iran && a.Kharej == b.Kharej && a.Method == b.Method &&
 		a.Profile == b.Profile && a.BackupMethod == b.BackupMethod &&
-		a.IranIP == b.IranIP && a.KharejIP == b.KharejIP && slices.Equal(a.Ports, b.Ports)
+		a.IranIP == b.IranIP && a.KharejIP == b.KharejIP && a.PortIP == b.PortIP && slices.Equal(a.Ports, b.Ports)
 }
 
 func (f methodFilter) apply(methods []methodInfo) []methodInfo {

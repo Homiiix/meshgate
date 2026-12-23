@@ -524,6 +524,7 @@ sudo meshgate-hub info</pre>
         <h3><span>3</span> Forwarding &amp; backup</h3>
         <label>Forward ports<input id="fPorts" placeholder="443, 2053=8443" aria-describedby="portTip"></label>
         <div id="portTip" class="small mut">443 keeps the same port. 2053=8443 sends Iran port 2053 to Kharej port 8443.</div>
+        <label class="hide">Users connect to<select id="fPortIP" title="Automatic: the Iran IP chosen for the tunnel, or every IP of the Iran server"></select></label>
         <div class="grid">
           <label>Automatic backup<select id="fBackup"></select></label>
           <label>Profile<select id="fProfile"><option>auto</option><option>eco</option><option>turbo</option><option>hyper</option></select></label>
@@ -649,8 +650,8 @@ $('filter').oninput=renderTesting;
 const withIP=(name,ip)=>name+(ip?' '+ip:'');
 // The IPs of the server chosen in #sel, shown only when there is a choice. A
 // chosen IP stays until the owner changes it or the server, listed or not.
-function ipOpts(sel,want){
-  const box=$(sel+'IP'),server=$(sel).value,ips=S.nodes.find(n=>n.id===server)?.ips||[];
+function ipOpts(sel,want,box=$(sel+'IP')){
+  const server=$(sel).value,ips=S.nodes.find(n=>n.id===server)?.ips||[];
   const value=want??(box.dataset.server===server?box.value:'');box.dataset.server=server;
   const list=value&&!ips.some(a=>a.ip===value)?[...ips,{ip:value,label:'no longer on this server'}]:ips;
   const html='<option value="">Automatic</option>'+list.map(a=>`<option value="${esc(a.ip)}">${esc(a.ip+(a.label?` (${a.label})`:''))}</option>`).join('');
@@ -864,7 +865,7 @@ function renderPairs(){
   const trialRunning=S.trial&&S.trial.running;
   $("pairs").innerHTML=S.pairs.filter(p=>!(isTrialPair(p)&&trialRunning)).map(p=>{const t=p.iran_test,rtt=t&&t.ok?`${num(t.rtt_ms).toFixed(1)} ms`:"–",busy=p.state==="deploying",m=M(p.method);
    const bopts=['<option value="">none</option>'].concat((m.backups||[]).map(b=>`<option ${b===p.backup_method?"selected":""}>${esc(b)}</option>`)).join("");
-   return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", "))}</div>`:""}</td>
+   return `<tr><td data-l="Tunnel"><b>${esc(p.name)}</b>${p.ports&&p.ports.length?`<div class="mut small">ports ${esc(p.ports.join(", ")+(p.port_ip?` on ${p.port_ip}`:""))}</div>`:""}</td>
    <td data-l="Servers">${esc(nodeName(p.iran))} → ${esc(nodeName(p.kharej))}${p.iran_ip||p.kharej_ip?`<div class="mut small">${esc(p.iran_ip||"main IP")} → ${esc(p.kharej_ip||"main IP")}</div>`:""}</td><td data-l="Method">${esc(p.method)} ${lock(p.method)}<div>${fam(m.family)}</div></td>
    <td data-l="Backup">${(m.backups||[]).length?`<select data-backup="${esc(p.id)}" ${busy?"disabled":""} style="max-width:130px">${bopts}</select>`:'<span class="mut small">n/a</span>'}</td>
    <td data-l="State"><span class="b ${esc(p.state)}">${esc(p.state)}</span>${p.last_error?`<div class="err">${esc(p.hint||p.last_error)}</div>${p.hint_action?`<div class="small mut">→ ${esc(p.hint_action)}</div>`:""}`:""}</td><td data-l="Latency">${testCell(p)}</td>
@@ -1113,12 +1114,13 @@ $('fMethod').oninput=()=>{
 };
 function formSpec(){
   return {name:$('fName').value.trim(),iran:$('fIran').value,kharej:$('fKharej').value,method:selectedMethod(),
-    backup_method:$('fBackup').value,ports:$('fPorts').value.split(/[\s,]+/).filter(Boolean),profile:$('fProfile').value,...chosenIPs('f')};
+    backup_method:$('fBackup').value,ports:$('fPorts').value.split(/[\s,]+/).filter(Boolean),profile:$('fProfile').value,...chosenIPs('f'),
+    ...($('fPortIP').value?{port_ip:$('fPortIP').value}:{})};
 }
 function reviewForm(){
   const s=formSpec();
   $('methodReview').innerHTML=`<b>${esc(s.name||'New tunnel')} · ${esc(withIP(nodeName(s.iran),s.iran_ip))} → ${esc(withIP(nodeName(s.kharej),s.kharej_ip))}</b><br>`+
-    [s.method||'Choose a method',s.backup_method?'Backup: '+s.backup_method:'No backup',s.ports.join(', ')||'No ports',s.profile].map(esc).join(' · ');
+    [s.method||'Choose a method',s.backup_method?'Backup: '+s.backup_method:'No backup',(s.ports.join(', ')||'No ports')+(s.port_ip?` · users connect to ${s.port_ip}`:''),s.profile].map(esc).join(' · ');
 }
 function routeAdvice(){
   const {iran,kharej}=formSpec();
@@ -1132,7 +1134,7 @@ function routeAdvice(){
   return {text:'No recommendation for this route yet.',compare:true};
 }
 function refreshRoute(){
-  ipOpts('fIran');ipOpts('fKharej');
+  ipOpts('fIran');ipOpts('fKharej');ipOpts('fIran',undefined,$('fPortIP'));
   const rec=routeAdvice();
   $('recText').textContent=rec.text;
   $('applyRec').classList.toggle('hide',!rec.method);
@@ -1172,7 +1174,7 @@ function openForm(p,preset){
   $('create').textContent=p?'Save & rebuild':'Create, deploy & test';$('fEditNote').classList.toggle('hide',!p);
   opts('fIran');opts('fKharej');
   $('fIran').value=spec.iran||S.nodes[0]?.id||'';$('fKharej').value=spec.kharej||S.nodes[1]?.id||'';
-  ipOpts('fIran',spec.iran_ip||'');ipOpts('fKharej',spec.kharej_ip||'');
+  ipOpts('fIran',spec.iran_ip||'');ipOpts('fKharej',spec.kharej_ip||'');ipOpts('fIran',spec.port_ip||'',$('fPortIP'));
   $('fName').value=spec.name||'';$('fPorts').value=(spec.ports||[]).join(', ');$('fProfile').value=spec.profile||'auto';
   $('form').classList.remove('hide');fillMethods();chooseMethod(spec.method,spec.backup_method);refreshRoute();
   $('fName').focus();
@@ -1213,6 +1215,8 @@ function validateForm(s){
   if(!method)return 'Choose a tunnel method.';
   if($('fMethod').querySelector('.hide :checked'))return 'The selected method is filtered out. Choose a match or clear filters.';
   if(s.backup_method&&!method.backups?.includes(s.backup_method))return 'Choose a compatible backup.';
+  const addon=s.port_ip&&[s.method,s.backup_method].find(n=>n&&M(n).family==='Add-on');
+  if(addon)return `${addon} offers its ports on every IP. Choose another method, or set “Users connect to” to Automatic.`;
   const free=(s.iran_ip||s.kharej_ip)&&[s.method,s.backup_method].find(n=>n&&!M(n).pins_ips);
   if(free)return `${free} cannot be kept to chosen IPs. Choose another method, or set both IPs to Automatic.`;
   if(method.family==='Add-on'&&!s.ports.length)return 'Add a port to forward with this add-on.';

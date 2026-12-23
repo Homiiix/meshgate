@@ -32,6 +32,11 @@ fi
 methods=("$@")
 [[ ${#methods[@]} -gt 0 ]] || mapfile -t methods < <("$genpair" -list-pin)
 
+# With genpair's -port-ip 192.0.2.1 users connect to the FIRST Iran address and
+# the tunnel still runs between the second ones.
+open=192.0.2.11 closed=192.0.2.1
+[[ " ${options[*]} " != *" -port-ip 192.0.2.1 "* ]] || { open=192.0.2.1 closed=192.0.2.11; }
+
 root="$(mktemp -d)"
 pids=()
 mkdir -p /run/netns
@@ -123,10 +128,10 @@ for m in "${methods[@]}"; do
         sleep 2
     fi
     if [[ $ok == 1 ]]; then
-        if ! out="$(ip netns exec user python3 "$root/user.py" 192.0.2.11 8 2>&1)"; then
+        if ! out="$(ip netns exec user python3 "$root/user.py" "$open" 8 2>&1)"; then
             ok=0 detail="port on the chosen address: $out"
             [[ $ENGINE == 1 ]] && detail+=" (engine: $(tail -n1 "$work/iran.engine.log"))"
-        elif ip netns exec user python3 "$root/user.py" 192.0.2.1 1 >/dev/null 2>&1; then
+        elif ip netns exec user python3 "$root/user.py" "$closed" 1 >/dev/null 2>&1; then
             ok=0 detail="the port is open on the other address too"
         fi
     fi

@@ -47,7 +47,7 @@ func (f *fakeServer) Create(tc catalog.TunnelConfig) (control.TunnelResult, erro
 	tc.Token = "tok"
 	f.running[tc.Name] = true
 	link, err := catalog.EncodeSetupLink(tc)
-	return control.TunnelResult{Name: tc.Name, Link: link, Started: true}, err
+	return control.TunnelResult{Name: tc.Name, Link: link, Started: true, PortIP: tc.PortIP}, err
 }
 
 func (f *fakeServer) Import(p control.ImportPayload) (control.TunnelResult, error) {
@@ -96,7 +96,7 @@ func (f *fakeServer) Test(ctx context.Context, name string) (control.TestResult,
 }
 
 func (f *fakeServer) Addresses() (control.AddressesResult, error) {
-	return control.AddressesResult{Local: f.ips}, nil
+	return control.AddressesResult{Local: f.ips, PortIP: true}, nil
 }
 
 func (f *fakeServer) RemoveTest(p control.RemoveTestPayload) (control.RemoveTestResult, error) {
@@ -269,6 +269,14 @@ func TestCLIChoosesIPs(t *testing.T) {
 	want(t, code, out, 0, "removed")
 	code, out = mg(t, dir, "tunnel", "create", "three", "-iran", "tehran", "-kharej", "frank", "-method", "wireguard", "-iran-ip", "192.0.2.11")
 	want(t, code, out, 1, "cannot be kept to chosen IPs")
+	// WireGuard itself stays automatic, only its ports are on one IP.
+	code, out = mg(t, dir, "tunnel", "create", "wg", "-iran", "tehran", "-kharej", "frank", "-method", "wireguard", "-ports", "9443", "-port-ip", "192.0.2.11")
+	want(t, code, out, 0, "users connect to 192.0.2.11", "healthy")
+	code, out = mg(t, dir, "tunnel", "edit", "wg", "-port-ip", "auto")
+	want(t, code, out, 0, "healthy")
+	if strings.Contains(out, "users connect to") {
+		t.Errorf("still on one IP:\n%s", out)
+	}
 }
 
 func TestCLIManagesServersAndTunnels(t *testing.T) {

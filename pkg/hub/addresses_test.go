@@ -9,6 +9,7 @@ import (
 	"meshgate/pkg/catalog"
 	"meshgate/pkg/control"
 	"meshgate/pkg/hub"
+	"meshgate/pkg/node"
 )
 
 // ipExec is a server that says which addresses it has.
@@ -20,7 +21,7 @@ type ipExec struct {
 func (e *ipExec) Addresses() (control.AddressesResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return control.AddressesResult{Local: slices.Clone(e.ips)}, nil
+	return control.AddressesResult{Local: slices.Clone(e.ips), PortIP: true}, nil
 }
 
 func (e *ipExec) setIPs(ips ...string) { e.mu.Lock(); e.ips = ips; e.mu.Unlock() }
@@ -37,7 +38,7 @@ func (r *rig) view(id string) hub.NodeView {
 }
 
 // joinIPs enrolls a server and waits until the hub knows its addresses.
-func (r *rig) joinIPs(name, publicIP string, ex *ipExec) string {
+func (r *rig) joinIPs(name, publicIP string, ex node.Executor) string {
 	r.t.Helper()
 	id := r.join(name, publicIP, ex)
 	for end := time.Now().Add(5 * time.Second); len(r.view(id).IPs) == 0; time.Sleep(10 * time.Millisecond) {

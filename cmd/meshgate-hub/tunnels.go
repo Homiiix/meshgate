@@ -120,7 +120,7 @@ func showTunnel(s *apiState, p pairInfo) {
 	kv("Method", methodLabel(p.PairSpec))
 	kv("Iran", fmt.Sprintf("%s  (tunnel %s)", withIP(s.nodeName(p.Iran), p.IranIP), orDash(p.IranTunnel)))
 	kv("Kharej", fmt.Sprintf("%s  (tunnel %s)", withIP(s.nodeName(p.Kharej), p.KharejIP), orDash(p.KharejTunnel)))
-	kv("Ports", strings.Join(p.Ports, ", "))
+	kv("Ports", portsOn(p.PairSpec))
 	kv("Profile", p.Profile)
 	kv("State", stateColor(st)(st))
 	if hasProblem(p) {
@@ -359,8 +359,17 @@ func withIP(name, ip string) string {
 	return name + " " + ip
 }
 
+// portsOn lists the forwarded ports with the IP that users connect to.
+func portsOn(s hub.PairSpec) string {
+	v := strings.Join(s.Ports, ", ")
+	if v != "" && s.PortIP != "" {
+		v += "  (users connect to " + s.PortIP + ")"
+	}
+	return v
+}
+
 func tunnelCreate(c *client, o *opts, args []string) error {
-	const usage = "tunnel create NAME -iran SERVER -kharej SERVER -method METHOD|best [-iran-ip IP] [-kharej-ip IP] [-ports P] [-profile P] [-backup M] [-no-wait]"
+	const usage = "tunnel create NAME -iran SERVER -kharej SERVER -method METHOD|best [-iran-ip IP] [-kharej-ip IP] [-port-ip IP] [-ports P] [-profile P] [-backup M] [-no-wait]"
 	fs := flags(o, "tunnel create", usage)
 	name := fs.String("name", "", "tunnel name (1-10 characters: a-z, 0-9, -)")
 	iran := fs.String("iran", "", "Iran server")
@@ -371,6 +380,7 @@ func tunnelCreate(c *client, o *opts, args []string) error {
 	backup := fs.String("backup", "", "automatic fallback method")
 	iranIP := fs.String("iran-ip", "", "keep the tunnel and its ports to this IP of the Iran server (auto: any)")
 	kharejIP := fs.String("kharej-ip", "", "keep the tunnel to this IP of the Kharej server (auto: any)")
+	portIP := fs.String("port-ip", "", "IP of the Iran server where users reach the ports (auto: the -iran-ip, or any)")
 	noWait := fs.Bool("no-wait", false, "return at once")
 	pos, err := parse(fs, args, 0, 1)
 	if err != nil {
@@ -413,7 +423,7 @@ func tunnelCreate(c *client, o *opts, args []string) error {
 		bk = ""
 	}
 	spec := hub.PairSpec{Name: *name, Iran: in.ID, Kharej: kn.ID, Method: m, Ports: splitPorts(*ports), Profile: *profile, BackupMethod: bk,
-		IranIP: autoIP(*iranIP), KharejIP: autoIP(*kharejIP)}
+		IranIP: autoIP(*iranIP), KharejIP: autoIP(*kharejIP), PortIP: autoIP(*portIP)}
 	fmt.Printf("▸ Creating %s: %s between %s (Iran) and %s (Kharej)...\n", spec.Name, m, in.Name, kn.Name)
 	var out pairInfo
 	if err := c.do("POST", "/api/pairs"+map[bool]string{true: "?wait=1"}[!*noWait], spec, &out, 0); err != nil {
@@ -430,7 +440,7 @@ func tunnelCreate(c *client, o *opts, args []string) error {
 }
 
 func tunnelEdit(c *client, o *opts, args []string) error {
-	const usage = "tunnel edit TUNNEL [-name N] [-iran S] [-kharej S] [-iran-ip IP|auto] [-kharej-ip IP|auto] [-method M] [-ports P|none] [-profile P] [-backup M|none] [-no-wait]"
+	const usage = "tunnel edit TUNNEL [-name N] [-iran S] [-kharej S] [-iran-ip IP|auto] [-kharej-ip IP|auto] [-port-ip IP|auto] [-method M] [-ports P|none] [-profile P] [-backup M|none] [-no-wait]"
 	fs := flags(o, "tunnel edit", usage)
 	name := fs.String("name", "", "new name")
 	iran := fs.String("iran", "", "Iran server")
@@ -441,6 +451,7 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 	backup := fs.String("backup", "", "fallback method (none: no fallback)")
 	iranIP := fs.String("iran-ip", "", "keep the tunnel and its ports to this IP of the Iran server (auto: any)")
 	kharejIP := fs.String("kharej-ip", "", "keep the tunnel to this IP of the Kharej server (auto: any)")
+	portIP := fs.String("port-ip", "", "IP of the Iran server where users reach the ports (auto: the -iran-ip, or any)")
 	noWait := fs.Bool("no-wait", false, "return at once")
 	if _, err := parse(fs, args, 1, 1); err != nil {
 		return err
@@ -465,7 +476,7 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 			return err
 		}
 		if spec.Iran != n.ID {
-			spec.Iran, spec.IranIP = n.ID, "" // the old server's address
+			spec.Iran, spec.IranIP, spec.PortIP = n.ID, "", "" // the old server's addresses
 		}
 	}
 	if set["kharej"] {
@@ -482,6 +493,9 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 	}
 	if set["kharej-ip"] {
 		spec.KharejIP = autoIP(*kharejIP)
+	}
+	if set["port-ip"] {
+		spec.PortIP = autoIP(*portIP)
 	}
 	if set["method"] {
 		spec.Method = *method
@@ -509,7 +523,7 @@ func tunnelEdit(c *client, o *opts, args []string) error {
 		}
 	}
 	if len(set) == 0 || (len(set) == 1 && set["no-wait"]) {
-		return fmt.Errorf("nothing to change: give at least one of -name -iran -kharej -iran-ip -kharej-ip -method -ports -profile -backup")
+		return fmt.Errorf("nothing to change: give at least one of -name -iran -kharej -iran-ip -kharej-ip -port-ip -method -ports -profile -backup")
 	}
 	fmt.Printf("▸ Changing %s and setting it up again...\n", p.Name)
 	var out pairInfo

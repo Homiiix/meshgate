@@ -120,6 +120,7 @@ type TunnelResult struct {
 	Link       string `json:"link,omitempty"` // setup link for the peer (create only)
 	Started    bool   `json:"started"`
 	StartError string `json:"start_error,omitempty"`
+	PortIP     string `json:"port_ip,omitempty"` // the only IP that offers the ports, if one was asked for
 }
 
 // TunnelStatus is one tunnel's observed state on a node.
@@ -141,7 +142,8 @@ type TunnelStatus struct {
 // AddressesResult lists the IPv4 addresses on a node's network interfaces,
 // the one it reaches the internet from first.
 type AddressesResult struct {
-	Local []string `json:"local"`
+	Local  []string `json:"local"`
+	PortIP bool     `json:"port_ip,omitempty"` // knows TunnelConfig.PortIP
 }
 
 // SubnetsResult lists the 10.77.N subnet indices in use on a node.

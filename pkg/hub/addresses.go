@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,6 +39,8 @@ func (a NodeIP) bindIP() string {
 }
 
 var errOldPin = errors.New("the MeshGate there cannot keep a tunnel to a chosen IP; update it with: meshgate-hub server update")
+
+var errOldPortIP = errors.New("the MeshGate there cannot offer ports on one IP only; update it with: meshgate-hub server update")
 
 func ip4(s string) (string, error) {
 	ip := net.ParseIP(strings.TrimSpace(s)).To4()
@@ -110,14 +113,26 @@ func (n NodeRec) pick(ip string) (NodeIP, error) {
 	return NodeIP{}, fmt.Errorf("%s has no address %s that a tunnel can use; it has %s (add another one with: meshgate-hub server ip)", n.Name, ip, strings.Join(have, ", "))
 }
 
+// pinned: the tunnel itself is kept to one IP on each server.
 func (s PairSpec) pinned() bool { return s.IranIP != "" || s.KharejIP != "" }
+
+func (s PairSpec) choosesIPs() bool { return s.pinned() || s.PortIP != "" }
+
+// pickPorts is pick for the IP that users connect to.
+func (n NodeRec) pickPorts(ip string) (NodeIP, error) {
+	a, err := n.pick(ip)
+	if err == nil && !n.PortIP {
+		err = fmt.Errorf("%s: %w", n.Name, errOldPortIP)
+	}
+	return a, err
+}
 
 // checkIPsLocked validates the addresses a pair asks for.
 func (h *Hub) checkIPsLocked(s *PairSpec) error {
 	for _, side := range []struct {
 		node string
 		ip   *string
-	}{{s.Iran, &s.IranIP}, {s.Kharej, &s.KharejIP}} {
+	}{{s.Iran, &s.IranIP}, {s.Kharej, &s.KharejIP}, {s.Iran, &s.PortIP}} {
 		if *side.ip = strings.TrimSpace(*side.ip); *side.ip == "" {
 			continue
 		}
@@ -127,17 +142,28 @@ func (h *Hub) checkIPsLocked(s *PairSpec) error {
 		}
 		*side.ip = ip
 	}
-	if !s.pinned() {
+	if !s.choosesIPs() {
 		return nil
 	}
 	for _, m := range methodsOf(s.Method, s.BackupMethod) {
-		if !catalog.PinsIPs(m) {
+		if s.pinned() && !catalog.PinsIPs(m) {
 			return fmt.Errorf("%s cannot be kept to chosen IPs; choose another method, or leave the IPs on automatic", m)
+		}
+		if s.PortIP != "" && !catalog.PortsOnIP(m) {
+			return fmt.Errorf("%s cannot offer its ports on one IP: the add-on listens on every IP; choose another method, or leave the users' IP on automatic", m)
 		}
 	}
 	iran, kharej := h.st.Nodes[s.Iran], h.st.Nodes[s.Kharej]
 	if iran == nil || kharej == nil {
 		return errors.New("a server was removed")
+	}
+	if s.PortIP != "" {
+		if _, err := iran.pickPorts(s.PortIP); err != nil {
+			return err
+		}
+	}
+	if !s.pinned() {
+		return nil
 	}
 	if _, err := iran.pick(s.IranIP); err != nil {
 		return err
@@ -150,10 +176,10 @@ func (h *Hub) checkIPsLocked(s *PairSpec) error {
 // offer its ports if it were set up now; "" means all of them.
 func (h *Hub) iranBindLocked(s PairSpec) string {
 	n := h.st.Nodes[s.Iran]
-	if !s.pinned() || n == nil {
+	if !s.choosesIPs() || n == nil {
 		return ""
 	}
-	a, err := n.pick(s.IranIP)
+	a, err := n.pick(cmp.Or(s.PortIP, s.IranIP))
 	if err != nil {
 		return ""
 	}
@@ -186,7 +212,7 @@ func (h *Hub) learnAddresses(ctx context.Context, id string) error {
 	r, err := h.Call(ctx, id, "", control.ActAddresses, nil)
 	if err != nil {
 		if strings.Contains(err.Error(), "unsupported action") {
-			h.setLocalIPs(id, nil) // downgraded: it would ignore a choice
+			h.setLocalIPs(id, nil, false) // downgraded: it would ignore a choice
 			return fmt.Errorf("%s: %w", h.nodeName(id), errOldPin)
 		}
 		return fmt.Errorf("%s did not list its IPs: %w", h.nodeName(id), err)
@@ -201,41 +227,67 @@ func (h *Hub) learnAddresses(ctx context.Context, id string) error {
 			ips = append(ips, ip)
 		}
 	}
-	h.setLocalIPs(id, ips)
+	h.setLocalIPs(id, ips, res.PortIP)
 	return nil
 }
 
 const maxNodeIPs = 256
 
-func (h *Hub) setLocalIPs(id string, ips []string) {
+func (h *Hub) setLocalIPs(id string, ips []string, portIP bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if n := h.st.Nodes[id]; n != nil && !slices.Equal(n.LocalIPs, ips) {
-		n.LocalIPs = ips
+	if n := h.st.Nodes[id]; n != nil && (n.PortIP != portIP || !slices.Equal(n.LocalIPs, ips)) {
+		n.LocalIPs, n.PortIP = ips, portIP
 		_ = h.saveLocked()
 	}
 }
 
-// chosenIPs resolves a pinned pair with what both servers have right now.
-func (h *Hub) chosenIPs(ctx context.Context, s PairSpec) (iran, kharej NodeIP, err error) {
-	one := func(id, ip string) (NodeIP, error) {
+// pairIPs are the addresses of one tunnel. iran and kharej are set if it is
+// pinned, ports if its ports have an IP of their own.
+type pairIPs struct{ iran, kharej, ports NodeIP }
+
+// chosenIPs resolves a pair's IPs with what its servers have right now.
+func (h *Hub) chosenIPs(ctx context.Context, s PairSpec) (c pairIPs, err error) {
+	ask := func(id string) (NodeRec, error) {
 		if err := h.learnAddresses(ctx, id); err != nil {
-			return NodeIP{}, err
+			return NodeRec{}, err
 		}
 		n, ok := h.node(id)
 		if !ok {
-			return NodeIP{}, fmt.Errorf("unknown server %q", id)
+			return NodeRec{}, fmt.Errorf("unknown server %q", id)
 		}
-		a, err := n.pick(ip)
+		return n, nil
+	}
+	present := func(n NodeRec, a NodeIP, err error) (NodeIP, error) {
 		if err == nil && !slices.Contains(n.LocalIPs, a.bindIP()) {
 			err = fmt.Errorf("%s has no address %s on a network interface now; it has %s", n.Name, a.bindIP(), strings.Join(n.LocalIPs, ", "))
 		}
 		return a, err
 	}
-	if iran, err = one(s.Iran, s.IranIP); err == nil {
-		kharej, err = one(s.Kharej, s.KharejIP)
+	iran, err := ask(s.Iran)
+	if err != nil {
+		return c, err
 	}
-	return iran, kharej, err
+	if s.PortIP != "" {
+		a, err := iran.pickPorts(s.PortIP)
+		if c.ports, err = present(iran, a, err); err != nil {
+			return c, err
+		}
+	}
+	if !s.pinned() {
+		return c, nil
+	}
+	a, err := iran.pick(s.IranIP)
+	if c.iran, err = present(iran, a, err); err != nil {
+		return c, err
+	}
+	kharej, err := ask(s.Kharej)
+	if err != nil {
+		return c, err
+	}
+	a, err = kharej.pick(s.KharejIP)
+	c.kharej, err = present(kharej, a, err)
+	return c, err
 }
 
 // SetNodeIPs replaces the addresses that the owner added to a server.
@@ -275,19 +327,24 @@ func (h *Hub) SetNodeIPs(id string, ips []NodeIP) error {
 	after := *n
 	after.IPs = list
 	for _, p := range h.st.Pairs {
-		ip := p.IranIP
-		if p.Kharej == id {
-			ip = p.KharejIP
+		var used []string
+		if p.pinned() && p.Iran == id {
+			used = append(used, p.IranIP)
 		}
-		if (p.Iran != id && p.Kharej != id) || !p.pinned() {
-			continue
+		if p.pinned() && p.Kharej == id {
+			used = append(used, p.KharejIP)
 		}
-		was, err := n.pick(ip)
-		if err != nil {
-			continue // it was lost before
+		if p.PortIP != "" && p.Iran == id {
+			used = append(used, p.PortIP)
 		}
-		if now, err := after.pick(ip); err != nil || now.bindIP() != was.bindIP() {
-			return fmt.Errorf("%s is used by tunnel %q; change that tunnel first", was.IP, p.Name)
+		for _, ip := range used {
+			was, err := n.pick(ip)
+			if err != nil {
+				continue // it was lost before
+			}
+			if now, err := after.pick(ip); err != nil || now.bindIP() != was.bindIP() {
+				return fmt.Errorf("%s is used by tunnel %q; change that tunnel first", was.IP, p.Name)
+			}
 		}
 	}
 	n.IPs = list

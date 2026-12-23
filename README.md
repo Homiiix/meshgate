@@ -142,6 +142,7 @@ meshgate-hub test stop                           # stop; what is being tested is
 meshgate-hub tunnel create web -iran tehran -kharej frankfurt -method best -ports 443
 meshgate-hub server ip tehran                     # the IPs that tunnels can choose
 meshgate-hub tunnel create web2 -iran tehran -kharej frankfurt -iran-ip 203.0.113.8 -method best -ports 443
+meshgate-hub tunnel edit web2 -port-ip 203.0.113.9   # users connect to this IP, the tunnel keeps its own
 meshgate-hub tunnels                             # state, latency, speed
 meshgate-hub tunnel test web                     # probe and measure again
 meshgate-hub live -watch                         # traffic and server load
@@ -161,6 +162,10 @@ ports are then open on that Iran IP only, so two tunnels can both serve 443.
 In the dashboard, the tunnel form shows the choice when a server has more than
 one public IP. Behind a NAT, add the public IP under **Servers → IPs**. Add-ons,
 WireGuard, GENEVE and IPv6 methods cannot be kept to an IP.
+
+Users can also connect to another IP than the one the tunnel uses: **Users
+connect to** in the form, or `-port-ip`. That suits an IP that works inside Iran
+but does not reach the Kharej server. It works with every method except add-ons.
 
 Servers, tunnels and groups are found by name, id or a unique beginning of
 either. `-json` prints machine-readable output and `-yes` skips the confirmation

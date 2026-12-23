@@ -313,6 +313,17 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 			return fmt.Errorf("a forward bind address requires a Layer-4 or zero-interface method")
 		}
 	}
+	if tc.PortIP = strings.TrimSpace(tc.PortIP); tc.Role != "iran" {
+		tc.PortIP = ""
+	}
+	if tc.PortIP != "" {
+		if ip := net.ParseIP(tc.PortIP).To4(); ip == nil || !ip.IsGlobalUnicast() {
+			return fmt.Errorf("the IP for the forwarded ports, %q, is not an IPv4 address of a server", tc.PortIP)
+		}
+		if !catalog.PortsOnIP(tc.Method) {
+			return fmt.Errorf("%s cannot offer its ports on one IP: the add-on listens on every address of the server", tc.Method)
+		}
+	}
 	if tc.SendRealClientIP && !noIface {
 		return fmt.Errorf("Send Real Client IP requires Layer-4 or zero-interface TCP forwarding")
 	}

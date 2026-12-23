@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.13.0]
+
+### Users on one IP, the tunnel on another
+
+- **An IP for the forwarded ports only.** The tunnel form has **Users connect to** when the Iran server has more than one IP: the ports are then open on that IP only, while the tunnel itself runs over another one, or over any. This makes an IP useful that works inside Iran but does not reach the Kharej server. On the command line: `-port-ip` for `tunnel create` and `tunnel edit`; the guided menu asks too. "Automatic" works as before.
+- **Works with more methods than a chosen tunnel IP.** WireGuard, GENEVE and the methods over IPv6 can offer their ports on one IP too. Add-ons listen on every IP, so it is refused for them. Only the Iran server needs this version, besides the hub.
+- The same port can be used by several tunnels of one Iran server, each on its own IP.
+
+### Fixes
+
+- When an edited tunnel passed no traffic and its old settings could not come back either, because another tunnel now had their port, the useless new tunnel stayed on both servers. It is removed now.
+
 ## [2.12.0]
 
 ### Servers with several IPs: a tunnel on each

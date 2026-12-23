@@ -4,6 +4,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -69,7 +70,11 @@ type NodeRec struct {
 	LastSeen time.Time              `json:"last_seen"`
 	Tunnels  []control.TunnelStatus `json:"tunnels,omitempty"`
 
-	bind string // during a deploy: the server's own address of a pinned tunnel
+	PortIP bool `json:"port_ip,omitempty"` // can offer ports on one IP only (AddressesResult)
+
+	// During a deploy, the server's own addresses: of a pinned tunnel, and of
+	// the forwarded ports if they have one.
+	bind, portBind string
 }
 
 // Address is the IP peers should use to reach this node.
@@ -121,6 +126,10 @@ type PairSpec struct {
 	// automatic, any address. One empty: that server's main address.
 	IranIP   string `json:"iran_ip,omitempty"`
 	KharejIP string `json:"kharej_ip,omitempty"`
+	// PortIP is the only IP of the Iran server where users reach the ports;
+	// the tunnel itself may use another one. Empty: IranIP if the tunnel is
+	// kept to IPs, else every IP.
+	PortIP string `json:"port_ip,omitempty"`
 }
 
 // Pair is a PairSpec plus what the hub observed while realising it.
@@ -853,10 +862,9 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 	if off := h.offlineNames(p.Iran, p.Kharej); deployed && off != "" {
 		return refuse(fmt.Errorf("%s, so nothing was changed", off))
 	}
-	var iranIP, kharejIP NodeIP
-	if p.pinned() {
-		var err error
-		if iranIP, kharejIP, err = h.chosenIPs(ctx, p.PairSpec); err != nil && deployed {
+	if p.choosesIPs() {
+		ips, err := h.chosenIPs(ctx, p.PairSpec)
+		if err != nil && deployed {
 			return refuse(err)
 		}
 		if err != nil {
@@ -873,8 +881,11 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 		}
 		// Only in these copies: this tunnel's ends, instead of the servers'
 		// main addresses.
-		iranN.PublicIP, iranN.bind = iranIP.IP, iranIP.bindIP()
-		kharejN.PublicIP, kharejN.bind = kharejIP.IP, kharejIP.bindIP()
+		if p.pinned() {
+			iranN.PublicIP, iranN.bind = ips.iran.IP, ips.iran.bindIP()
+			kharejN.PublicIP, kharejN.bind = ips.kharej.IP, ips.kharej.bindIP()
+		}
+		iranN.portBind = ips.ports.bindIP()
 	}
 	trial := isTrialPairName(p.Name)
 	ictx := ctx
@@ -927,7 +938,7 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 	}
 	tc := catalog.TunnelConfig{Name: p.Name, Role: "iran", Method: p.Method, RemoteIP: kharejN.Address(),
 		Ports: append([]string(nil), p.Ports...), Profile: p.Profile, BackupMethod: p.BackupMethod,
-		LocalIP: iranN.bind, PinIPs: p.pinned()}
+		LocalIP: iranN.bind, PinIPs: p.pinned(), PortIP: iranN.portBind}
 	if activeTrial(p) {
 		tc.Token = p.testToken // everything else gets its secret from the server
 	}
@@ -1081,7 +1092,7 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 		}
 	}
 	// Also before it exists: a lost answer must not leave the old address here.
-	_, _ = h.updatePair(id, func(q *Pair) { q.IranBind = iranN.bind })
+	_, _ = h.updatePair(id, func(q *Pair) { q.IranBind = cmp.Or(iranN.portBind, iranN.bind) })
 	r, sent, err := call(p.Iran, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if !sent {
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = iranWas })
@@ -1105,6 +1116,10 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 			_ = h.rollback(id, p.Iran, created.Name, "", "")
 			return created, imported, false, fmt.Errorf("%s (iran): %w", iranN.Name, errOldPin)
 		}
+	}
+	if created.PortIP != tc.PortIP { // likewise; its ports are open on every IP
+		_ = h.rollback(id, p.Iran, created.Name, "", "")
+		return created, imported, false, fmt.Errorf("%s (iran): %w", iranN.Name, errOldPortIP)
 	}
 	_, _ = h.updatePair(id, func(q *Pair) {
 		q.IranTunnel = created.Name

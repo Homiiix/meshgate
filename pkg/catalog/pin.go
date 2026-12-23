@@ -15,13 +15,25 @@ func PinsIPs(method string) bool {
 	return ok && !m.Addon() && !m.IPv6Underlay && m.Name != "wireguard" && m.Name != "geneve"
 }
 
+// PortsOnIP reports whether a method can offer its forwarded ports on one
+// address only. Add-on tools listen on every address.
+func PortsOnIP(method string) bool {
+	m, ok := LookupMethod(method)
+	return ok && !m.Addon()
+}
+
 // ForwardBind is the address of this server that the forwarded ports are
 // offered on; "" means all of them.
 func (tc TunnelConfig) ForwardBind() string {
-	if tc.ForwardHost != "" || !tc.PinIPs || tc.Role != "iran" || net.ParseIP(tc.LocalIP).To4() == nil {
+	switch {
+	case tc.ForwardHost != "" || tc.Role != "iran":
 		return tc.ForwardHost
+	case tc.PortIP != "":
+		return tc.PortIP
+	case tc.PinIPs && net.ParseIP(tc.LocalIP).To4() != nil:
+		return tc.LocalIP
 	}
-	return tc.LocalIP
+	return ""
 }
 
 // SharesForwardAddress reports whether the forwarded ports of two tunnels on

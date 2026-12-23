@@ -51,7 +51,7 @@ func (f *fakeExec) Create(tc catalog.TunnelConfig) (control.TunnelResult, error)
 	f.created = append(f.created, tc)
 	f.running[tc.Name] = true
 	link, err := catalog.EncodeSetupLink(tc)
-	return control.TunnelResult{Name: tc.Name, Link: link, Started: true}, err
+	return control.TunnelResult{Name: tc.Name, Link: link, Started: true, PortIP: tc.PortIP}, err
 }
 
 func (f *fakeExec) Import(p control.ImportPayload) (control.TunnelResult, error) {

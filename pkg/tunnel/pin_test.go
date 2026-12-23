@@ -138,3 +138,40 @@ func TestWildcardForwardHostHoldsEveryAddress(t *testing.T) {
 		}
 	}
 }
+
+// Users connect to one IP of the Iran server, the tunnel runs over another.
+func TestPortsOnTheirOwnIP(t *testing.T) {
+	for _, tc := range []catalog.TunnelConfig{
+		pinned("a", "tcp", "192.0.2.1", "198.51.100.1", "443"),
+		{Name: "a", Role: "iran", Method: "wireguard", LocalIP: "192.0.2.1", RemoteIP: "198.51.100.1", Ports: []string{"443"}}, // any method that is not an add-on
+	} {
+		tc.PortIP = "192.0.2.2"
+		if err := Normalize(&tc, nil); err != nil {
+			t.Fatal(err)
+		}
+		if env := Env(tc); !strings.Contains(env, `FORWARD_HOST="192.0.2.2"`) || !strings.Contains(env, `LOCAL_IP="192.0.2.1"`) {
+			t.Errorf("%s:\n%s", tc.Method, env)
+		}
+		b := pinned("b", "gre", "192.0.2.1", "198.51.100.2", "443")
+		if err := Normalize(&b, []catalog.TunnelConfig{tc}); err != nil {
+			t.Errorf("443 on the other IP was refused: %v", err)
+		}
+		c := pinned("c", "gre", "192.0.2.2", "198.51.100.2", "443")
+		if err := Normalize(&c, []catalog.TunnelConfig{tc}); err == nil {
+			t.Error("443 was accepted twice on 192.0.2.2")
+		}
+		tc.ForwardHost = "127.0.0.1" // a group member stays inside
+		if tc.ForwardBind() != "127.0.0.1" {
+			t.Errorf("group member offers its port on %s", tc.ForwardBind())
+		}
+		if k := catalog.PeerConfig(tc); k.PortIP != "" {
+			t.Errorf("the Kharej side got an IP of the Iran server: %s", k.PortIP)
+		}
+	}
+	for _, bad := range []catalog.TunnelConfig{{Method: "backpack", PortIP: "192.0.2.2"}, {Method: "tcp", PortIP: "second"}, {Method: "tcp", PortIP: "0.0.0.0"}} {
+		bad.Name, bad.Role, bad.LocalIP, bad.RemoteIP, bad.Ports = "x", "iran", "192.0.2.1", "198.51.100.1", []string{"443"}
+		if err := Normalize(&bad, nil); err == nil {
+			t.Errorf("%s with ports on %s was accepted", bad.Method, bad.PortIP)
+		}
+	}
+}
