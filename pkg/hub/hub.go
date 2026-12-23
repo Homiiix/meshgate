@@ -143,7 +143,10 @@ type Pair struct {
 	KharejTunnel string `json:"kharej_tunnel,omitempty"`
 	// IranBind is the only address of the Iran server on which IranTunnel
 	// offers its ports; empty: all of them.
-	IranBind   string              `json:"iran_bind,omitempty"`
+	IranBind string `json:"iran_bind,omitempty"`
+	// HeldPort is the port that IranTunnel listens on instead of its own ones
+	// since it left a group; the server leaves it the one it had there.
+	HeldPort   int                 `json:"held_port,omitempty"`
 	IranTest   *control.TestResult `json:"iran_test,omitempty"`
 	KharejTest *control.TestResult `json:"kharej_test,omitempty"`
 	TestedAt   time.Time           `json:"tested_at,omitempty"`
@@ -862,16 +865,6 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 	if off := h.offlineNames(p.Iran, p.Kharej); deployed && off != "" {
 		return refuse(errors.New(off + untouched))
 	}
-	if deployed && !activeTrial(p) {
-		// It had its ports, but the main address may have changed since, or the
-		// tunnel gave them up to a group and another one took them.
-		h.mu.Lock()
-		err := h.portTakenLocked(id, p.PairSpec)
-		h.mu.Unlock()
-		if err != nil {
-			return refuse(err)
-		}
-	}
 	if p.choosesIPs() {
 		ips, err := h.chosenIPs(ctx, p.PairSpec)
 		if err != nil && deployed {
@@ -887,6 +880,16 @@ func (h *Hub) installPair(ctx context.Context, id string, install time.Duration)
 			kharejN.PublicIP, kharejN.bind = ips.kharej.IP, ips.kharej.bindIP()
 		}
 		iranN.portBind = ips.ports.bindIP()
+	}
+	if deployed && !activeTrial(p) {
+		// It had its ports, but the main address may have changed since, or the
+		// tunnel gave them up to a group and another one took them.
+		h.mu.Lock()
+		err := h.portTakenLocked(id, p.PairSpec)
+		h.mu.Unlock()
+		if err != nil {
+			return refuse(err)
+		}
 	}
 	trial := isTrialPairName(p.Name)
 	ictx := ctx
@@ -1093,7 +1096,7 @@ func (h *Hub) attemptDeploy(ctx context.Context, id string, p Pair, iranN, khare
 		}
 	}
 	// Also before it exists: a lost answer must not leave the old address here.
-	_, _ = h.updatePair(id, func(q *Pair) { q.IranBind = cmp.Or(iranN.portBind, iranN.bind) })
+	_, _ = h.updatePair(id, func(q *Pair) { q.IranBind, q.HeldPort = cmp.Or(iranN.portBind, iranN.bind), 0 })
 	r, sent, err := call(p.Iran, control.ActCreate, control.CreatePayload{Tunnel: tc})
 	if !sent {
 		_, _ = h.updatePair(id, func(q *Pair) { q.IranTunnel = iranWas })

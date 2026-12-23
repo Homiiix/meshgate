@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -146,6 +147,7 @@ func (h *Hub) PutGroup(id string, s GroupSpec) (Group, error) {
 			return Group{}, errors.New("a group's name and Iran server cannot change; delete it and create a new one")
 		}
 		g.Local = old.Local
+		h.leaveLocked(old, s.Members)
 	}
 	h.st.Groups[id] = g
 	for _, m := range s.Members {
@@ -157,6 +159,17 @@ func (h *Hub) PutGroup(id string, s GroupSpec) (Group, error) {
 		}
 	}
 	return *g, h.saveLocked()
+}
+
+// leaveLocked records which port the tunnels listen on that are in g but not
+// among the members that stay.
+func (h *Hub) leaveLocked(g *Group, stay []GroupMemberSpec) {
+	for _, m := range g.Members { // Local can still list one that left before
+		p, port := h.st.Pairs[m.Pair], g.Local[m.Pair]
+		if p != nil && port != 0 && !slices.ContainsFunc(stay, func(s GroupMemberSpec) bool { return s.Pair == m.Pair }) {
+			p.HeldPort = port
+		}
+	}
 }
 
 func (h *Hub) Groups() []Group {
@@ -260,6 +273,9 @@ func (h *Hub) RemoveGroup(ctx context.Context, id string, force bool) error {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if g := h.st.Groups[id]; g != nil {
+		h.leaveLocked(g, nil)
+	}
 	delete(h.st.Groups, id)
 	return h.saveLocked()
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,6 +77,12 @@ func (h *Hub) checkEdit(id string, s *PairSpec) (Pair, error) {
 // A group member gave its ports up to the group, so it holds none.
 func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 	listen := func(port string) string { return strings.TrimSpace(strings.SplitN(port, "=", 2)[0]) }
+	holds := func(o *Pair) []string {
+		if o.HeldPort != 0 {
+			return []string{strconv.Itoa(o.HeldPort)}
+		}
+		return o.Ports
+	}
 	grouped := map[string]bool{}
 	for _, g := range h.st.Groups {
 		for _, m := range g.Members {
@@ -93,7 +100,7 @@ func (h *Hub) portTakenLocked(id string, s PairSpec) error {
 			continue // the same port on another address
 		}
 		for _, a := range s.Ports {
-			for _, b := range o.Ports {
+			for _, b := range holds(o) {
 				if listen(a) == listen(b) {
 					return fmt.Errorf("port %s is already forwarded by tunnel %q on that server"+untouched, listen(a), o.Name)
 				}
@@ -266,24 +273,19 @@ func (h *Hub) restorePair(ctx context.Context, old Pair, cause error) (Pair, err
 	if err := online(old.Iran, old.Kharej); err != nil {
 		return giveUp(err)
 	}
-	p, err := h.deployLocked(ctx, old.ID, 0, defaultTestWindow) // removes what is left, then builds
+	// What is left does not work, neither the tunnel of the edit nor a half of
+	// the old one. Without it the deploy has nothing to protect, so the hub's
+	// own checks cannot stand in the way: the servers decide.
+	if left, ok := h.Pair(old.ID); ok {
+		if errs := h.teardown(ctx, left); len(errs) > 0 {
+			return giveUp(fmt.Errorf("what was left of it could not be removed: %w", errors.Join(errs...)))
+		}
+	}
+	p, err := h.deployLocked(ctx, old.ID, 0, defaultTestWindow)
 	switch {
 	case err == nil:
 		err = fmt.Errorf(editNotApplied+"%w; the previous settings are running again", cause)
-	case errors.Is(err, errNotRedeployed):
-		// Refused before anything was removed, so what the edit set up, or what
-		// was left of the old tunnel, is still there. Neither works.
-		why := strings.TrimSuffix(strings.TrimPrefix(err.Error(), errNotRedeployed.Error()+": "), untouched)
-		now := "no tunnel is running now; solve that and press Redeploy, or edit the tunnel"
-		if left, ok := h.Pair(old.ID); ok {
-			tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
-			defer cancel()
-			if errs := h.teardown(tctx, left); len(errs) > 0 {
-				now = fmt.Sprintf("what was left could not be removed (%v); press Redeploy to try again", errors.Join(errs...))
-			}
-		}
-		return h.fail(old.ID, fmt.Errorf(editNotApplied+"%w; the previous tunnel could not be restored: %s; %s", cause, why, now))
-	case p.State != StateDegraded:
+	case p.State != StateDegraded || errors.Is(err, errNotRedeployed):
 		return giveUp(err)
 	default:
 		err = fmt.Errorf(editNotApplied+"%w; the previous settings are back, but: %v", cause, err)
