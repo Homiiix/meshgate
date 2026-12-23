@@ -9,7 +9,7 @@ while IFS= read -r line; do
     name="${line#*: }"; name="${name%%:*}"; name="${name%%@*}"
     case "$name" in
         lo) ;;
-        gre0|gretap0|erspan0|ip6tnl0|ip6gre0|tunl0|sit0)
+        gre0|gretap0|erspan0|ip6tnl0|ip6gre0|tunl0|sit0|ip_vti0|ip6_vti0)
             [[ "$line" != *",UP,"* && "$line" != *"<UP,"* ]] || exit 1 ;;
         *) echo 'refusing a namespace with external interfaces' >&2; exit 1 ;;
     esac
