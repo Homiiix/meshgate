@@ -1,5 +1,7 @@
 # MeshGate 2.11.0 release QA
 
+**Release gate blocked:** the unmodified GRE integration fixture refuses this host's fresh namespace before either engine runs. The real GRE data-plane control passed with a scratch-only fixture adjustment; that does not waive the exact CI check.
+
 Tested product and documentation commit: `3b7e70ada8d0fe74a1c832ef6e45f6fd6f3aabd4`. The merge is `0a702413e1f04a66fd3ed4ad6608ccbdd78a2aeb`, with `56c48b9` as its second parent. All tests are local; no deployment, tag or push took place. The version and change-log heading were changed only in a scratch clone.
 
 ## Release gate
@@ -7,8 +9,8 @@ Tested product and documentation commit: `3b7e70ada8d0fe74a1c832ef6e45f6fd6f3aab
 | Card check | Verdict | Evidence |
 |---|---|---|
 | 1. Ancestry, formatting, build, vet, Go, race | PASS | Both ancestry checks returned 0; no staged/unmerged entries or tracked conflict markers; `gofmt -l .` empty. Build, vet, full Go suite and both race suites returned 0. Hub race tests took 361.265 s; CI's L4 race tests took 50.454 s. |
-| 2. Browser, Python, shell, kernel and GRE | PASS (GRE fixture adjusted locally) | Hub and panel Chromium scripts returned 0; Python reported 37 tests in 8.475 s, OK. ShellCheck 0.11.0 and 0.9.0 returned 0. Kernel matrix 47/47; opt-in IPsec passed reconnect and preflight in 14.43 s. GRE old/current exits 42/0 with the fixture adjustment described below. |
-| 3. Earlier testing-upgrade criteria | PASS with known UDP upload exception | 9 passed and 1 passed with exception. All 43 acceptance-harness cases (including 2.10.1 compatibility) exited 0; no timed batch was repeated. |
+| 2. Browser, Python, shell, kernel and GRE | FAIL on the unmodified GRE fixture | Hub and panel Chromium scripts returned 0; Python reported 37 tests in 8.475 s, OK. Both ShellCheck versions returned 0. Kernel matrix 47/47; opt-in IPsec passed reconnect and preflight in 14.43 s. Unmodified GRE exits were 1/1, not the expected old/current 42/0. A scratch-only guard adjustment gave 42/0 and verified the data plane but does not pass the unmodified CI command. |
+| 3. Earlier testing-upgrade criteria | FAIL on the standard-suite GRE rerun; trial harness passed | Eight earlier criteria passed, concurrency passed with the known UDP upload exception, and criterion 10 is blocked by the same GRE fixture failure as row 2. All 43 acceptance-harness cases (including 2.10.1 compatibility) exited 0; no timed batch was repeated. |
 | 4. Compatibility with 2.10.1 | PASS | Both mixed cases and both-old refused with the exact update hint. The 2.10.1 hub with both new nodes completed its default trial: 25 measured of 37 rows in 328.238 s, 18/18 node snapshots. |
 | 5. Safe edit and owner tunnel behavior | PASS | All five final netns scenarios exited 0; old tunnel restored and carried traffic, including during an active test and after hub SIGTERM. Offline edit/redeploy/backup refused unchanged. Local owner `trial` survived. |
 | 6. Scratch release dry run | PASS | `go test ./...` returned 0 as UID 65534, affinity exactly `0-3`; `pkg/hub` 303.483 s. ShellCheck 0.9.0 returned 0. Release build cross-compiled all nine binaries, produced all six offline archives, and passed the generated checksum manifest. Release notes extraction yielded 30 lines; built hub reported `meshgate-hub 2.11.0`. |
@@ -61,7 +63,7 @@ python3 tests/netns/trial-accept-report.py "$qa" flow
 | 7. Cleanup | PASS | All six D16 scenarios returned 0 and matched 18/18 node snapshots each. Continuous owner receive intervals, respectively: normal 38/38, stop 3/3, Ctrl-C 38/38, hub SIGTERM 8/8, node reconnect 33/33, failed GRE 28/28. Ports preset and both standalone PCK trials also returned 0 and matched node state. |
 | 8. Auto concurrency | PASS | Uncached `TestAutoConcurrency` passed; real trial chose C=4 and completed 4 rows in 7.693 s. |
 | 9. Legacy interoperability and refusal | PASS | Both legacy refs refused exactly the old nodes in all three pairings and completed the reverse default trial with new nodes. See the matrix below. |
-| 10. Standard regression suites | PASS | Release gate rows 1–2. |
+| 10. Standard regression suites | FAIL on the unmodified GRE fixture | The exact GRE fixture is blocked by local down VTI fallbacks (release gate row 2). The adjusted control passed; all other standard suites passed. |
 
 ### Quick timing, matched accuracy and concurrency
 
