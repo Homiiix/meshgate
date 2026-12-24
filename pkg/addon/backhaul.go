@@ -1,6 +1,7 @@
 package addon
 
 import (
+	"encoding/hex"
 	"fmt"
 	"strings"
 )
@@ -74,8 +75,11 @@ func renderBackhaul(name string) func(Side) (Plan, error) {
 		} else {
 			fmt.Fprintf(&b, "[client]\nremote_addr = \"%s:%d\"\nconnection_pool = 8\ndial_timeout = 10\nretry_interval = 3\n", s.RemoteIP, s.Port)
 		}
+		// Most transports send the token in clear text, so it is not the tunnel
+		// secret itself.
+		token := hex.EncodeToString(derive(s.Secret, "backhaul/token"))
 		// skip_optz: without it Backhaul rewrites the host's sysctls at start.
-		fmt.Fprintf(&b, "transport = %q\ntoken = %q\nnodelay = true\nkeepalive_period = 40\nskip_optz = true\nlog_level = \"warn\"\n", v.transport, s.Secret)
+		fmt.Fprintf(&b, "transport = %q\ntoken = %q\nnodelay = true\nkeepalive_period = 10\nskip_optz = true\nlog_level = \"warn\"\n", v.transport, token)
 		if v.mux {
 			b.WriteString("mux_version = 2\nmux_framesize = 32768\nmux_recievebuffer = 4194304\nmux_streambuffer = 2097152\n")
 		}
@@ -109,7 +113,8 @@ func renderBackhaul(name string) func(Side) (Plan, error) {
 				if v.transport == "udp" && len(target) > backhaulMaxTarget {
 					return Plan{}, fmt.Errorf("the forward target %s is too long for backhaul-udp (%d characters at most)", target, backhaulMaxTarget)
 				}
-				ports[i] = fmt.Sprintf("%q", fmt.Sprintf("%d=%s", f.Listen, target))
+				// ":port", because Backhaul misreads a bare 1 or 65535.
+				ports[i] = fmt.Sprintf("%q", fmt.Sprintf(":%d=%s", f.Listen, target))
 			}
 			fmt.Fprintf(&b, "ports = [%s]\n", strings.Join(ports, ", "))
 		}

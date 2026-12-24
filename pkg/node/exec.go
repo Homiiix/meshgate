@@ -337,6 +337,10 @@ func (e *TunnelExecutor) Test(ctx context.Context, name string) (control.TestRes
 		return control.TestResult{}, err
 	}
 	res := control.TestResult{Name: name}
+	if catalog.RemovedMethod(tc.Method) {
+		res.Detail = catalog.UnknownMethodError(tc.Method).Error()
+		return res, nil
+	}
 	s := tunnel.GetStatus(tc)
 	if isAddon(tc) {
 		return testAddon(ctx, tc, s.Service), nil

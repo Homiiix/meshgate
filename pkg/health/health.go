@@ -321,6 +321,9 @@ func tunnelChecksFor(storeDir string, t catalog.TunnelConfig) []Check {
 			}
 		}
 		if t.Role == "iran" && t.Reverse {
+			if t.Method == "backhaul-udp" {
+				network = "tcp and udp" // control connection and data
+			}
 			out = append(out, Check{Group: g, Name: "Firewall", Level: Info, Detail: fmt.Sprintf("kharej dials in: %s/%s must be open here", ports, network)})
 		} else if t.Role == "kharej" && (t.DirectL4 || t.Carrier || (m.StreamStealth() && !t.Reverse)) {
 			out = append(out, Check{Group: g, Name: "Firewall", Level: Info, Detail: fmt.Sprintf("iran dials in: %s/%s must be open here", ports, network)})

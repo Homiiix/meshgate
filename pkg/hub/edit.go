@@ -158,6 +158,7 @@ func (h *Hub) editPair(ctx context.Context, id string, s PairSpec) (p Pair, rebu
 		return old, false, err
 	}
 	leftover := old.Trial || isOldLeftover(old)
+	gone := h.methodGone(old)
 	// Held until the edit or its restore has ended, and claimed before the old
 	// tunnel goes: no test may begin in between that either one conflicts with.
 	claims := []PairSpec{s}
@@ -192,7 +193,7 @@ func (h *Hub) editPair(ctx context.Context, id string, s PairSpec) (p Pair, rebu
 			err := fmt.Errorf("could not remove the current tunnel (%w)", errors.Join(errs...))
 			q, _ := h.Pair(id)
 			untouched := q.IranTunnel == old.IranTunnel && q.KharejTunnel == old.KharejTunnel
-			if untouched || leftover { // a leftover keeps its identity for the next try
+			if untouched || leftover || gone { // a leftover keeps its identity for the next try
 				what := "it was left as it is, with the old settings"
 				if !untouched {
 					what = "one server still has it; try again"
@@ -215,10 +216,26 @@ func (h *Hub) editPair(ctx context.Context, id string, s PairSpec) (p Pair, rebu
 		return Pair{}, true, err
 	}
 	p, err = h.deployLocked(ctx, id, 0, defaultTestWindow)
-	if err != nil && worthRestoring(old, p, err) {
+	if err != nil && !gone && worthRestoring(old, p, err) {
 		p, err = h.restorePair(ctx, old, err)
 	}
 	return p, true, err
+}
+
+// methodGone: a server of the pair has a version without the pair's method, so
+// its tunnel does not run and cannot be set up again.
+func (h *Hub) methodGone(p Pair) bool {
+	if !catalog.RemovedMethod(p.Method) {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, id := range []string{p.Iran, p.Kharej} {
+		if n := h.st.Nodes[id]; n != nil && atLeast(n.Software, [3]int{2, 14, 0}) {
+			return true
+		}
+	}
+	return false
 }
 
 // worthRestoring decides whether a failed edit goes back to the old settings:

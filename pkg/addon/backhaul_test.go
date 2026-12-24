@@ -3,6 +3,7 @@ package addon
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"net"
@@ -57,8 +58,8 @@ func TestBackhaulRender(t *testing.T) {
 		v := backhaulVariants[name]
 		srv, p := backhaulConfig(t, name, backhaulSide("iran"))
 		cli, _ := backhaulConfig(t, name, backhaulSide("kharej"))
-		both := []string{`transport = "` + v.transport + `"`, `token = "` + strings.Repeat("ab", 32) + `"`, "skip_optz = true"}
-		for _, want := range append(both, "[server]\nbind_addr = \"0.0.0.0:24001\"", `ports = ["443=127.0.0.1:443", "2053=127.0.0.1:8443"]`) {
+		both := []string{`transport = "` + v.transport + `"`, `token = "` + hex.EncodeToString(derive(strings.Repeat("ab", 32), "backhaul/token")) + `"`, "skip_optz = true"}
+		for _, want := range append(both, "[server]\nbind_addr = \"0.0.0.0:24001\"", `ports = [":443=127.0.0.1:443", ":2053=127.0.0.1:8443"]`) {
 			if !strings.Contains(srv, want) {
 				t.Errorf("%s server lacks %q:\n%s", name, want, srv)
 			}
@@ -67,6 +68,9 @@ func TestBackhaulRender(t *testing.T) {
 			if !strings.Contains(cli, want) {
 				t.Errorf("%s client lacks %q:\n%s", name, want, cli)
 			}
+		}
+		if strings.Contains(srv+cli, strings.Repeat("ab", 32)) {
+			t.Errorf("%s sends the tunnel secret itself", name)
 		}
 		for key, want := range map[string]bool{"accept_udp = true": v.acceptUDP, "mux_con": v.mux, "proxy_protocol": v.proxy, "tls_cert": v.tls} {
 			if strings.Contains(srv, key) != want {

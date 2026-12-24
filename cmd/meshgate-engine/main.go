@@ -162,9 +162,6 @@ func loadConfigWithOverrides(path string, overrides map[string]string) (config, 
 	directL4 := env["DIRECT_L4"] == "1" || env["DIRECT_L4"] == "true"
 	noInterface := env["NO_INTERFACE"] == "1" || env["NO_INTERFACE"] == "true"
 	m, ok := catalog.LookupMethod(env["KIND"])
-	if catalog.RemovedMethod(env["KIND"]) {
-		return config{}, fmt.Errorf("%s: %w", path, catalog.UnknownMethodError(env["KIND"]))
-	}
 	if !ok || (!m.Userspace && !rev && !car) {
 		return config{}, fmt.Errorf("%s: KIND %q is not an engine transport", path, env["KIND"])
 	}

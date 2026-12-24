@@ -6,9 +6,12 @@
 
 - **The closed-source Backhaul build is gone.** Versions 2.7.0 to 2.13.0 contained a modified copy of a proprietary Backhaul program. MeshGate had no right to distribute it, and it should not have been there. It is removed from MeshGate, and those releases are withdrawn. Updating also deletes the copies kept on your servers.
 - **MeshGate now runs the public [Backhaul](https://github.com/Musixal/Backhaul) 0.7.2 by Musixal** (AGPL-3.0): the author's own release file, checked against its published SHA-256 and downloaded when first used, like the other add-ons. It runs on arm64 too.
-- **Removed methods**, because the public Backhaul does not have them: `backhaul-anytls`, `backhaul-xtcpmux`, `backhaul-xwsmux`, `backhaul-tun` and `backhaul-ipx-icmp`, `-ipip`, `-udp`, `-tcp`, `-gre`, `-bip`. A tunnel that uses one **stops working after the update**: edit it and choose another method, for example `backhaul-wssmux`.
-- **New: `backhaul-udp`**, Backhaul's UDP transport, for UDP forwards only.
-- `backhaul`, `-tcpmux`, `-ws`, `-wss`, `-wsmux` and `-wssmux` stay. **Update both servers of such a tunnel**: the two versions do not understand each other.
+- **Removed methods**, because the public Backhaul does not have them: `backhaul-anytls`, `backhaul-xtcpmux`, `backhaul-xwsmux`, `backhaul-tun` and `backhaul-ipx-icmp`, `-ipip`, `-udp`, `-tcp`, `-gre`, `-bip`. A tunnel that uses one **stops working after the update**: edit it in the dashboard and choose another method, for example `backhaul-wssmux`. With the classic menu, delete the tunnel and create it again.
+- **New: `backhaul-udp`**, Backhaul's UDP transport, for UDP forwards only. Don't use it for WireGuard or other traffic that can be idle: a flow that gets no answer for 60 seconds receives nothing more while its user keeps sending. `backhaul` and `udp` do not have this limit.
+- `backhaul`, `-tcpmux`, `-ws`, `-wss`, `-wsmux` and `-wssmux` stay. **Update both servers of such a tunnel**: the two versions do not understand each other, and a test between them fails.
+- **Update the hub first.** It downloads Backhaul from GitHub for servers that cannot. If neither the hub nor a server reaches GitHub, its Backhaul tunnels stay down.
+- **`backhaul-wss` no longer sends the real client IP** (PROXY v2): the public version cannot do that over `ws` and `wss`. If your service expects it, use `backhaul-wssmux`, or turn the option off in the tunnel and in the service.
+- Backhaul tunnels no longer send the tunnel's secret over the network as their token, but a value derived from it.
 
 ### Credits
 

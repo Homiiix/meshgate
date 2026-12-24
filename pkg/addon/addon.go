@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"meshgate/pkg/catalog"
 	"meshgate/pkg/lazyre"
 )
 
@@ -195,7 +196,7 @@ type Prepared struct {
 func Prepare(ctx context.Context, env map[string]string, baseDir string, fetchers []Fetcher) (Prepared, error) {
 	spec, ok := Lookup(env["KIND"])
 	if !ok {
-		return Prepared{}, fmt.Errorf("unknown add-on %q", env["KIND"])
+		return Prepared{}, catalog.UnknownMethodError(env["KIND"])
 	}
 	dir := filepath.Join(baseDir, "run", filepath.Base(env["NAME"]))
 	side, err := SideFromEnv(env, dir)

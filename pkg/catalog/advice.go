@@ -66,7 +66,7 @@ var methodAdvice = map[string]Advice{
 	"backhaul-wss":    {Pros: []string{"TLS-encrypted WebSocket: looks like HTTPS traffic"}},
 	"backhaul-wsmux":  {Pros: []string{"Multiplexed WebSocket streams"}},
 	"backhaul-wssmux": {Pros: []string{"TLS-encrypted multiplexed WebSocket: looks like HTTPS"}},
-	"backhaul-udp":    {Pros: []string{"Plain UDP between the servers: no TCP-in-TCP delay for games and VoIP"}, Cons: []string{"Carries UDP only"}},
+	"backhaul-udp":    {Pros: []string{"Plain UDP between the servers: no TCP-in-TCP delay for games and VoIP"}, Cons: []string{"Carries UDP only", "Not for WireGuard or other traffic that can be idle: a flow that gets no answer for 60 seconds receives nothing more while its user keeps sending (a limit of Backhaul). Use backhaul or udp instead"}},
 }
 
 // plaintextMethods are add-on tools whose pinned setup carries no encryption
@@ -122,6 +122,8 @@ func ExplainFailure(method, err string) (reason, action string) {
 	switch {
 	case strings.HasPrefix(low, "not tried: "):
 		return err, "Test it when the conflicting tunnel is gone, or between other servers"
+	case strings.Contains(low, "was removed in meshgate"):
+		return "This MeshGate version no longer has the method " + method, "Edit the tunnel and choose another method, for example backhaul-wssmux"
 	case strings.Contains(low, "is not installed"):
 		pkg := "the missing package"
 		// Index the original text: lowercasing can change byte lengths.

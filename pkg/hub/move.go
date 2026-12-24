@@ -145,17 +145,21 @@ func NormalizeMoveTarget(s string) (string, error) {
 }
 
 // followsMove reports whether a node running version v moves on its own.
-func followsMove(v string) bool {
+func followsMove(v string) bool { return atLeast(v, repointSince) }
+
+// atLeast reports whether v is that version or a later one; pre-releases of it
+// count. An unreadable version does not.
+func atLeast(v string, since [3]int) bool {
 	s, ok := parseSemver(v)
 	if !ok {
 		return false
 	}
 	for i := range s.nums {
-		if s.nums[i] != repointSince[i] {
-			return s.nums[i] > repointSince[i]
+		if s.nums[i] != since[i] {
+			return s.nums[i] > since[i]
 		}
 	}
-	return true // pre-releases of that version have it too
+	return true
 }
 
 func (h *Hub) movePreflight() (older, offline []string) {

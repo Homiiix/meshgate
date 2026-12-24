@@ -76,7 +76,7 @@ func (h *Hub) bundleDir() string {
 
 // Never include a backup placed in the bundle directory in a join or update.
 // This is the release layout from scripts/build-release.sh, not a generic tar.
-var bundleFile = lazyre.New(`^(SHA256SUMS|install\.sh|meshgate-kernel\.sh|LICENSE|NOTICE|OFFLINE\.txt|meshgate(-(engine|hub))?-linux-(amd64|arm64|armv7)|meshgate(@|-(engine@|agent|hub|panel|proxy|node|watchdog@))\.service)$`)
+var bundleFile = lazyre.New(`^(SHA256SUMS|install\.sh|meshgate-kernel\.sh|LICENSE|NOTICE|THIRD_PARTY_LICENSES|OFFLINE\.txt|meshgate(-(engine|hub))?-linux-(amd64|arm64|armv7)|meshgate(@|-(engine@|agent|hub|panel|proxy|node|watchdog@))\.service)$`)
 var archFile = lazyre.New(`^meshgate-linux-(amd64|arm64|armv7)$`)
 
 // Check the opened file, not just its name: a backup can even be named

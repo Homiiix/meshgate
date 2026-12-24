@@ -18,3 +18,14 @@ func TestTunnelWithARemovedMethod(t *testing.T) {
 		t.Errorf("normalize: %v", err)
 	}
 }
+
+// The public Backhaul sends no PROXY header over ws and wss; it must not be
+// ignored silently.
+func TestRealClientIPOverBackhaul(t *testing.T) {
+	for method, ok := range map[string]bool{"backhaul": true, "backhaul-tcpmux": true, "backhaul-wsmux": true, "backhaul-wssmux": true, "backhaul-ws": false, "backhaul-wss": false} {
+		tc := catalog.TunnelConfig{Name: "t", Role: "iran", Method: method, LocalIP: "198.51.100.1", RemoteIP: "203.0.113.1", Ports: []string{"443"}, SendRealClientIP: true}
+		if err := Normalize(&tc, nil); (err == nil) != ok {
+			t.Errorf("%s: %v", method, err)
+		}
+	}
+}

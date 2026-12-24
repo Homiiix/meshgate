@@ -327,6 +327,9 @@ func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	if tc.SendRealClientIP && !noIface {
 		return fmt.Errorf("Send Real Client IP requires Layer-4 or zero-interface TCP forwarding")
 	}
+	if tc.SendRealClientIP && (tc.Method == "backhaul-ws" || tc.Method == "backhaul-wss") {
+		return fmt.Errorf("%s cannot send the real client IP; use %smux, or turn Send Real Client IP off here and in the service", tc.Method, tc.Method)
+	}
 	if strings.TrimSpace(tc.Profile) == "" {
 		tc.Profile = catalog.EffectiveProfile(*tc)
 	} else {
