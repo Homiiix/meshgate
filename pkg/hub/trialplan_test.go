@@ -113,9 +113,9 @@ func TestTrialSelection(t *testing.T) {
 		count     int
 		partial   bool
 	}{
-		{"default", TrialRequest{}, "shortlist", 36, false},
-		{"scope all", TrialRequest{Scope: "all"}, "all", 79, false},
-		{"preset all", TrialRequest{Preset: " ALL "}, "all", 79, false},
+		{"default", TrialRequest{}, "shortlist", 33, false},
+		{"scope all", TrialRequest{Scope: "all"}, "all", 71, false},
+		{"preset all", TrialRequest{Preset: " ALL "}, "all", 71, false},
 		{"preset", TrialRequest{Preset: "ports"}, "ports", 11, true},
 		{"methods win over scope", TrialRequest{Methods: []string{"gre"}, Scope: "all"}, "custom", 1, true},
 		{"duplicates", TrialRequest{Methods: []string{"IPIP", "gre", "ipip ", "gre"}}, "custom", 2, true},

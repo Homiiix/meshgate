@@ -904,7 +904,7 @@ func TestTrialHTTP(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &st); code != 200 || err != nil {
 		t.Fatalf("state: %d %v", code, err)
 	}
-	if len(st.Shortlist) != 36 || len(st.Presets) != 7 || len(st.Methods) != 79 {
+	if len(st.Shortlist) != 33 || len(st.Presets) != 7 || len(st.Methods) != 71 {
 		t.Fatalf("state: %d in the shortlist, %d presets, %d methods", len(st.Shortlist), len(st.Presets), len(st.Methods))
 	}
 	// The admin socket streams one line per method and saves the result.

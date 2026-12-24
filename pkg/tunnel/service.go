@@ -32,7 +32,7 @@ var Run = func(name string, args ...string) (string, error) {
 // a long-running engine process for userspace or carrier ones.
 func Unit(tc catalog.TunnelConfig) string {
 	tc = Effective(tc)
-	if m, ok := catalog.LookupMethod(tc.Method); ok && (m.Userspace || ((tc.Reverse || tc.Carrier) && m.Name != "wireguard")) {
+	if m, ok := catalog.LookupMethod(tc.Method); ok && (m.Userspace || ((tc.Reverse || tc.Carrier) && m.Name != "wireguard")) || catalog.RemovedMethod(tc.Method) {
 		return "meshgate-engine@" + tc.Name + ".service"
 	}
 	return "meshgate@" + tc.Name + ".service"

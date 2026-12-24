@@ -61,7 +61,7 @@ make_offline_bundle() {
     stage="$(mktemp -d)"
     bundle_dir="${stage}/meshgate-offline"
     mkdir -p "${bundle_dir}"
-    cp dist/meshgate-kernel.sh dist/*.service dist/install.sh LICENSE NOTICE "${bundle_dir}/"
+    cp dist/meshgate-kernel.sh dist/*.service dist/install.sh LICENSE NOTICE THIRD_PARTY_LICENSES "${bundle_dir}/"
     local a
     for a in "$@"; do
         cp "dist/meshgate-linux-${a}" "dist/meshgate-engine-linux-${a}" "dist/meshgate-hub-linux-${a}" "${bundle_dir}/"
@@ -85,7 +85,7 @@ Install and immediately connect a tunnel from a setup link:
 The built-in proxy is configured from Manage > Built-in Proxy on the exit server.
 Upgrade both peers before reconnecting a WS/WSS tunnel with Stream encryption enabled.
 EOF
-    (cd "${bundle_dir}" && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-hub-linux-* meshgate-kernel.sh ./*.service install.sh OFFLINE.txt LICENSE NOTICE | sed 's#  \./#  #' > SHA256SUMS)
+    (cd "${bundle_dir}" && sha256sum meshgate-linux-* meshgate-engine-linux-* meshgate-hub-linux-* meshgate-kernel.sh ./*.service install.sh OFFLINE.txt LICENSE NOTICE THIRD_PARTY_LICENSES | sed 's#  \./#  #' > SHA256SUMS)
     pack_zip "${stage}" "${PWD}/dist/${zip_name}"
     if [[ -n "${tgz_name}" ]]; then
         tar -C "${stage}" -czf "${PWD}/dist/${tgz_name}" meshgate-offline

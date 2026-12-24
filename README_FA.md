@@ -120,6 +120,13 @@ meshgate-hub server update -all
 حالت قدیمی (تنظیم دو طرف از منوی ترمینال و اتصال با لینک `ctunnel://`) هنوز کار می‌کند: `sudo meshgate classic`.
 راهنما: [docs/STANDALONE_FA.md](docs/STANDALONE_FA.md)
 
+## سازندگان
+
+MeshGate یک **فورک** از [C-Tunnel](https://github.com/CIAUB/C-Tunnel) (سازنده: CIAUB) است و بخش‌هایی از کد [BackPack](https://github.com/AminMGMT/BackPack) (سازنده: Amin Mohammadi) را دارد.
+افزونه‌ها فورک نیستند؛ برنامهٔ اصلی و دست‌نخوردهٔ سازندگانشان هستند که هنگام نیاز دانلود می‌شوند: [Backhaul](https://github.com/Musixal/Backhaul) (Musixal)، [frp](https://github.com/fatedier/frp) (fatedier)، [rathole](https://github.com/rathole-org/rathole) (rapiz1)، [chisel](https://github.com/jpillora/chisel) (Jaime Pillora)، [gost](https://github.com/go-gost/gost) (ginuerzh)، [Hysteria 2](https://github.com/apernet/hysteria) (Toby، apernet)، [pingtunnel](https://github.com/esrrhs/pingtunnel) (esrrhs)، [udp2raw](https://github.com/wangyu-/udp2raw) (wangyu-)، [paqet](https://github.com/hanselime/paqet) (hanselime)، [Xray-core](https://github.com/XTLS/Xray-core) (XTLS) و [WaterWall](https://github.com/radkesvat/WaterWall) (radkesvat).
+
+مجوز و شرایط هر پروژه: [docs/THIRD-PARTY.md](docs/THIRD-PARTY.md)
+
 ## مجوز
 
 MeshGate نرم‌افزار آزاد با مجوز [AGPL-3.0](LICENSE) است. برای انتساب و شرایط نام تجاری [NOTICE](NOTICE) را ببینید.

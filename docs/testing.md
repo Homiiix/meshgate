@@ -43,13 +43,13 @@ Every preset holds only methods a test can try on an IPv4 path.
 
 | Preset | Methods | What it contains |
 |---|---:|---|
-| `shortlist` | 36 | the methods that most often work; the default test |
-| `all` | 79 | every method a test can try |
+| `shortlist` | 33 | the methods that most often work; the default test |
+| `all` | 71 | every method a test can try |
 | `kernel` | 18 | kernel tunnels only: `6to4`, `6to4-gre`, `ipip`, `gre`, `wireguard`, `xfrm-ipsec`, `vti`, `fou-gre`, `gue-ipip`, `ecmp-lanes`, `bareudp`, `xgre`, `xgre-ip`, `gretap`, `vxlan`, `geneve`, `erspan`, `l2tpv3` |
 | `encrypted` | 31 | built-in methods that encrypt, with no add-ons |
 | `udp` | 27 | methods whose outer transport is UDP |
 | `ports` | 11 | built-in port forwarding: `tcp`, `tcpmux`, `pck`, `ws`, `wsmux`, `wss`, `wssmux`, `udp`, `udpmux`, `quic-datagram`, `game-kcp` |
-| `addons` | 30 | third-party programs: `frp`, `rathole`, `chisel`, `gost`, `hysteria2`, `backpack*`, `xray`, `pingtunnel`, `paqet`, `udp2raw`, `waterwall`, `backhaul*` |
+| `addons` | 22 | third-party programs: `frp`, `rathole`, `chisel`, `gost`, `hysteria2`, `backpack*`, `xray`, `pingtunnel`, `paqet`, `udp2raw`, `waterwall`, `backhaul*` |
 
 The exact list of each preset on your hub: `meshgate-hub methods -presets`, or
 the Preset menu on the dashboard.
@@ -127,8 +127,8 @@ An explicit 1 to 4 overrides Auto. Two things can lower it further:
 - Methods that would collide on the wire are never set up together. A method
   that conflicts with another one being tested waits for it. For example,
   `xfrm-ipsec` conflicts with every GRE method; `vxlan` and `geneve` use fixed
-  UDP ports and conflict with methods using the same one; `udp2raw`,
-  `waterwall` and the `backhaul-ipx-*` methods run alone.
+  UDP ports and conflict with methods using the same one; `udp2raw`
+  and `waterwall` run alone.
 - Explicit port mappings (not a single base port) need concurrency 1. The test
   then says so in a note.
 

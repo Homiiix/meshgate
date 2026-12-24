@@ -226,7 +226,7 @@ func TestCLIWithAnOlderHub(t *testing.T) {
 
 const runningFour = `{"running":true,"iran":"n1","kharej":"n2","total":8,"current":"gre","mode":"quick","selection":"custom","partial":true,"concurrency":4,"estimate_seconds":40,
 "notes":["Something to know."],"started":"2026-01-02T03:04:05Z","finished":"0001-01-01T00:00:00Z",
-"active":[{"method":"gre","phase":"speed","up_mbps":1850.5,"down_mbps":940},{"method":"backhaul-ipx-icmp","phase":"waiting","up_mbps":0,"down_mbps":0},
+"active":[{"method":"gre","phase":"speed","up_mbps":1850.5,"down_mbps":940},{"method":"backhaul-wss","phase":"waiting","up_mbps":0,"down_mbps":0},
 {"method":"tcp","phase":"setup","up_mbps":0,"down_mbps":0},{"method":"ws","phase":"cleanup","up_mbps":0,"down_mbps":0}],
 "results":[{"method":"ipip","ok":true,"rtt_ms":80.25,"jitter_ms":0.3,"loss_pct":10,"seconds":7,
 "speed":{"up_mbps":1810,"down_mbps":1720,"up_peak_mbps":1960,"down_peak_mbps":950,"up_streams":8,"down_streams":8,
@@ -235,15 +235,15 @@ const runningFour = `{"running":true,"iran":"n1","kharej":"n2","total":8,"curren
 func TestCLIStatusShowsEveryActiveMethod(t *testing.T) {
 	dir := (&scriptedHub{states: []string{runningFour}}).start(t)
 	code, out := mg(t, dir, "test", "status")
-	want(t, code, out, 0, "running (1 of 8 done, now gre, backhaul-ipx-icmp, tcp, ws)",
+	want(t, code, out, 0, "running (1 of 8 done, now gre, backhaul-wss, tcp, ws)",
 		"8 methods · quick mode · 4 at a time · about 40 s", "partial test", "Something to know.",
 		"SUSTAINED", "PEAK", "JITTER", "LOSS")
 	for method, parts := range map[string][]string{
-		"ipip":              {"80.2 ms", "0.3 ms", "10%", "1.81/1.72 Gbps", "1.96 Gbps/950 Mbps", "limited by test host: Kharej: CPU saturated"},
-		"gre":               {"measuring speed", "1.85 Gbps/940 Mbps"},
-		"backhaul-ipx-icmp": {"waiting"},
-		"tcp":               {"setting up"},
-		"ws":                {"removing"},
+		"ipip":         {"80.2 ms", "0.3 ms", "10%", "1.81/1.72 Gbps", "1.96 Gbps/950 Mbps", "limited by test host: Kharej: CPU saturated"},
+		"gre":          {"measuring speed", "1.85 Gbps/940 Mbps"},
+		"backhaul-wss": {"waiting"},
+		"tcp":          {"setting up"},
+		"ws":           {"removing"},
 	} {
 		l := rowOf(t, out, method+" ")
 		for _, p := range parts {
@@ -256,7 +256,7 @@ func TestCLIStatusShowsEveryActiveMethod(t *testing.T) {
 		t.Errorf("a rate for a method whose speed is not being measured: %q", l)
 	}
 	code, out = mg(t, dir, "status")
-	want(t, code, out, 0, "now gre, backhaul-ipx-icmp, tcp, ws")
+	want(t, code, out, 0, "now gre, backhaul-wss, tcp, ws")
 }
 
 // With an older Iran server the hub falls back to the fixed-size transfer in
@@ -357,7 +357,7 @@ func TestCLITestJSONIsOnlyJSON(t *testing.T) {
 func TestCLIListsPresets(t *testing.T) {
 	dir := cliHub(t)
 	code, out := mg(t, dir, "methods", "-presets")
-	want(t, code, out, 0, "shortlist (36)", "all (79)", "kernel (18)", "udp (27)",
+	want(t, code, out, 0, "shortlist (33)", "all (71)", "kernel (18)", "udp (27)",
 		"  tcp, tcpmux, pck, ws, wsmux, wss, wssmux, udp, udpmux, quic-datagram, game-kcp\n")
 	if a, b, c := strings.Index(out, "shortlist ("), strings.Index(out, "all ("), strings.Index(out, "addons ("); a > b || b > c {
 		t.Errorf("not in the hub's order:\n%s", out)
@@ -400,7 +400,7 @@ func TestCompletionOfTestOptions(t *testing.T) {
 	// Only methods a test accepts.
 	code, out = mg(t, dir, "__complete", "test", "-methods")
 	want(t, code, out, 0, "gre\n", "wireguard\n")
-	if strings.Contains(out, "backhaul-anytls") || strings.Contains(out, "ip6ip6") {
+	if strings.Contains(out, "xray-reality") || strings.Contains(out, "ip6ip6") {
 		t.Errorf("offers methods a test refuses:\n%s", out)
 	}
 }
@@ -418,7 +418,7 @@ func TestMenuOffersPresetsModeAndConcurrency(t *testing.T) {
 	}
 	// Tehran is 2. A wrong choice and a wrong name ask again.
 	out := menuInput(t, "1\n2\n1\n99\n8\ngre,nope\nipip, gre\n9\n1\n7\n2\n\n\n", m.test)
-	want(t, 0, out, 0, "shortlist", "36 methods · about ", "all", "79 methods · about ", "kernel", "18 methods", "addons",
+	want(t, 0, out, 0, "shortlist", "33 methods · about ", "all", "71 methods · about ", "kernel", "18 methods", "addons",
 		`unknown method "nope"`, "quick", "deep", "at a time", "2 of 2 methods worked (partial test).")
 	if strings.Contains(out, "about 15 minutes") {
 		t.Errorf("a fixed duration:\n%s", out)

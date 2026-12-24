@@ -250,7 +250,7 @@ func ReassignIndex(tc *catalog.TunnelConfig, newIndex int) {
 func Normalize(tc *catalog.TunnelConfig, others []catalog.TunnelConfig) error {
 	m, ok := catalog.LookupMethod(tc.Method)
 	if !ok {
-		return fmt.Errorf("unknown method %q", tc.Method)
+		return catalog.UnknownMethodError(tc.Method)
 	}
 	tc.Method = m.Name
 	if m.Name == catalog.MethodQUICDatagram {

@@ -33,14 +33,10 @@ const (
 
 // Asset is one pinned release file for one OS/architecture.
 type Asset struct {
-	URL    string // upstream download URL (empty when Embedded is set)
+	URL    string // upstream download URL
 	SHA256 string // hex SHA-256 of the asset file (archive or raw binary)
 	Member string // path of the binary inside the archive ("" for raw)
 	Format string
-	// Embedded holds the asset's exact bytes when MeshGate carries it in its
-	// own binary. It is used before any fetcher or upstream download, so no
-	// network request is made for it.
-	Embedded []byte
 }
 
 var ErrChecksum = errors.New("addon: download does not match the pinned SHA-256")
@@ -150,20 +146,6 @@ func Ensure(ctx context.Context, cacheDir string, a Asset, fetchers []Fetcher) (
 	}
 	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
 		return "", err
-	}
-	if len(a.Embedded) > 0 {
-		raw, err := Verify(a, a.Embedded)
-		if err != nil {
-			return "", err
-		}
-		bin, err := extract(a, raw)
-		if err != nil {
-			return "", err
-		}
-		if err := atomicfile.Write(dst, bin, 0o755); err != nil {
-			return "", err
-		}
-		return dst, nil
 	}
 	var errs []error
 	for _, f := range append(append([]Fetcher(nil), fetchers...), Upstream) {

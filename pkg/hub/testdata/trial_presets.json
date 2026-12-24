@@ -33,10 +33,7 @@
       "backhaul",
       "backhaul-tcpmux",
       "backhaul-wss",
-      "backhaul-wssmux",
-      "backhaul-xtcpmux",
-      "backhaul-xwsmux",
-      "backhaul-tun"
+      "backhaul-wssmux"
     ],
     "all": [
       "6to4",
@@ -108,15 +105,7 @@
       "backhaul-wss",
       "backhaul-wsmux",
       "backhaul-wssmux",
-      "backhaul-xtcpmux",
-      "backhaul-xwsmux",
-      "backhaul-tun",
-      "backhaul-ipx-icmp",
-      "backhaul-ipx-ipip",
-      "backhaul-ipx-udp",
-      "backhaul-ipx-tcp",
-      "backhaul-ipx-gre",
-      "backhaul-ipx-bip",
+      "backhaul-udp",
       "game-dtls"
     ],
     "kernel": [
@@ -198,7 +187,7 @@
       "game-kcp",
       "hysteria2",
       "backpack-kcp",
-      "backhaul-ipx-udp",
+      "backhaul-udp",
       "game-dtls"
     ],
     "ports": [
@@ -236,15 +225,7 @@
       "backhaul-wss",
       "backhaul-wsmux",
       "backhaul-wssmux",
-      "backhaul-xtcpmux",
-      "backhaul-xwsmux",
-      "backhaul-tun",
-      "backhaul-ipx-icmp",
-      "backhaul-ipx-ipip",
-      "backhaul-ipx-udp",
-      "backhaul-ipx-tcp",
-      "backhaul-ipx-gre",
-      "backhaul-ipx-bip"
+      "backhaul-udp"
     ]
   },
   "trial_methods": [
@@ -317,15 +298,7 @@
     "backhaul-wss",
     "backhaul-wsmux",
     "backhaul-wssmux",
-    "backhaul-xtcpmux",
-    "backhaul-xwsmux",
-    "backhaul-tun",
-    "backhaul-ipx-icmp",
-    "backhaul-ipx-ipip",
-    "backhaul-ipx-udp",
-    "backhaul-ipx-tcp",
-    "backhaul-ipx-gre",
-    "backhaul-ipx-bip",
+    "backhaul-udp",
     "game-dtls"
   ]
 }

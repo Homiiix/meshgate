@@ -61,3 +61,12 @@ BackPack's NOTICE requires this line to stay visible and unaltered:
 
 "BackPack" is a mark of Amin Mohammadi (AminMGMT); C-Tunnel is a separate
 project with its own name and is not BackPack.
+
+The add-on programs (Backhaul by Musixal, BackPack, frp, rathole, chisel, gost,
+Hysteria 2, Xray-core, pingtunnel, paqet, udp2raw and WaterWall) are separate
+programs by their own authors. They are not part of this distribution: a server
+downloads the author's unmodified release file when a tunnel needs it. Authors,
+versions, licences and conditions are listed in docs/THIRD-PARTY.md.
+
+The licence texts of the Go modules linked into MeshGate's programs are in
+THIRD_PARTY_LICENSES.

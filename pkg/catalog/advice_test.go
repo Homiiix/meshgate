@@ -25,7 +25,7 @@ func TestEveryActiveMethodHasAdvice(t *testing.T) {
 	if a := AdviceFor("backhaul"); a.Encrypted || len(a.Cons) == 0 || !strings.Contains(strings.Join(a.Cons, " "), "not encrypted") {
 		t.Errorf("backhaul advice = %+v, want plaintext warning", a)
 	}
-	if !AdviceFor("backhaul-wssmux").Encrypted || !AdviceFor("backhaul-anytls").Encrypted || AdviceFor("backhaul-ws").Encrypted {
+	if !AdviceFor("backhaul-wssmux").Encrypted || AdviceFor("backhaul-udp").Encrypted || AdviceFor("backhaul-ws").Encrypted {
 		t.Error("backhaul transport encryption flags wrong")
 	}
 }

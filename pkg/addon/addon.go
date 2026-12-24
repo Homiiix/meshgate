@@ -44,8 +44,6 @@ type Side struct {
 	SNI          string // TLS server name for tools that borrow a real site (xray-reality)
 	Profile      string // MeshGate performance profile: auto, eco, turbo, hyper
 	RealClientIP bool   // send a PROXY v2 header to forwarded TCP destinations
-	TunLocal4    string // this side's tunnel IPv4 address (10.77.N.x)
-	TunRemote4   string // the peer's tunnel IPv4 address
 	Dir          string // private directory for rendered config files
 }
 
@@ -64,10 +62,6 @@ type Plan struct {
 	// RawTCP lists ports the tool drives with crafted TCP packets; the kernel
 	// is told to ignore them for the tool's lifetime (see rawnet.go).
 	RawTCP []int
-	// TunRelay makes the engine supervise the tool (instead of exec'ing it)
-	// and relay the Kharej-side TUN address back to ForwardHost, so TUN tools
-	// reach services bound on 127.0.0.1 like every other MeshGate add-on.
-	TunRelay bool
 }
 
 // Spec describes one third-party tool.
@@ -152,7 +146,7 @@ func SideFromEnv(env map[string]string, dir string) (Side, error) {
 	}
 	s := Side{Tunnel: env["NAME"], Role: env["ROLE"], LocalIP: env["LOCAL_IP"], RemoteIP: env["REMOTE_IP"],
 		Port: port, Secret: env["SECRET"], Forwards: fw, ForwardHost: env["FORWARD_HOST"], SNI: env["SNI"], Profile: env["PROFILE"],
-		RealClientIP: env["SEND_REAL_CLIENT_IP"] == "1", TunLocal4: env["TUN_LOCAL4"], TunRemote4: env["TUN_REMOTE4"], Dir: dir}
+		RealClientIP: env["SEND_REAL_CLIENT_IP"] == "1", Dir: dir}
 	if s.ForwardHost == "" {
 		s.ForwardHost = "127.0.0.1"
 	}
@@ -194,11 +188,6 @@ type Prepared struct {
 	RawTCP []int
 	Tunnel string
 	Dir    string
-	// TunRelay is set when this side must relay its TUN address to ForwardHost.
-	TunRelay  bool
-	TunIP     string
-	TunTarget string
-	Forwards  []Forward
 }
 
 // Prepare renders the spec for env, writes its files (0600 in a 0700 dir) and
@@ -238,9 +227,6 @@ func Prepare(ctx context.Context, env map[string]string, baseDir string, fetcher
 		}
 	}
 	p := Prepared{Bin: bin, Args: plan.Args, Env: plan.Env, More: plan.More, RawTCP: plan.RawTCP, Tunnel: side.Tunnel, Dir: dir}
-	if plan.TunRelay && side.Role == "kharej" && side.TunLocal4 != "" && len(side.Forwards) > 0 {
-		p.TunRelay, p.TunIP, p.TunTarget, p.Forwards = true, side.TunLocal4, side.ForwardHost, side.Forwards
-	}
 	return p, nil
 }
 
@@ -270,13 +256,6 @@ func (p Prepared) Exec() error {
 			err = rerr
 		}
 		return err
-	}
-	if p.TunRelay {
-		// Not exec: this process runs the TUN-address relay for the tool's
-		// lifetime instead of replacing the engine.
-		stop := startTunRelays(p.TunIP, p.TunTarget, p.Forwards)
-		defer stop()
-		return superviseGroup(p.Bin, append([][]string{p.Args}, p.More...), p.Dir, env)
 	}
 	if len(p.More) == 0 {
 		return syscall.Exec(p.Bin, append([]string{filepath.Base(p.Bin)}, p.Args...), env)

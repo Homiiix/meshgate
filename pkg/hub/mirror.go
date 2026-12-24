@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"meshgate/pkg/addon"
-	"meshgate/pkg/atomicfile"
 	"meshgate/pkg/control"
 	"meshgate/pkg/lazyre"
 )
@@ -80,13 +79,6 @@ func (h *Hub) fetchToMirror(ctx context.Context, sha string, a addon.Asset, path
 	defer cancel()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
-	}
-	if len(a.Embedded) > 0 {
-		raw, err := addon.Verify(a, a.Embedded)
-		if err != nil {
-			return err
-		}
-		return atomicfile.Write(path, raw, 0o600)
 	}
 	f, err := os.CreateTemp(filepath.Dir(path), ".fetch-*") // mode 0600
 	if err != nil {

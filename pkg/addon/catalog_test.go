@@ -20,21 +20,11 @@ func TestCatalogAndRegistryAgree(t *testing.T) {
 			t.Errorf("catalog method %s has no add-on spec", m.Name)
 			continue
 		}
-		// A tool may ship for fewer architectures (Backhaul premium is
-		// amd64-only); every architecture it does list must be pinned for
-		// both roles with a URL or embedded bytes and a valid SHA-256.
-		if len(s.Assets) == 0 {
-			t.Errorf("%s: no pinned assets", m.Name)
-		}
 		for _, arch := range []string{"amd64", "arm64"} {
-			a1, err1 := s.AssetFor("linux", arch, "iran")
-			a2, err2 := s.AssetFor("linux", arch, "kharej")
-			if err1 != nil && err2 != nil {
-				continue
-			}
-			for _, a := range []Asset{a1, a2} {
-				if len(a.SHA256) != 64 || (a.URL == "" && len(a.Embedded) == 0) {
-					t.Errorf("%s: no pinned linux/%s asset: %+v", m.Name, arch, a)
+			for _, role := range []string{"iran", "kharej"} {
+				a, err := s.AssetFor("linux", arch, role)
+				if err != nil || len(a.SHA256) != 64 || a.URL == "" {
+					t.Errorf("%s: no pinned linux/%s %s asset: %+v %v", m.Name, arch, role, a, err)
 				}
 			}
 		}

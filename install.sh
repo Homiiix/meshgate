@@ -606,6 +606,9 @@ atomic_binary() {
         die "cannot install $2"
     fi
 }
+# 2.7.0 to 2.13.0 kept a closed-source Backhaul build in the add-on caches.
+rm -f /etc/meshgate/addons/bin/9ca8ce89611a6070-backhaul_premium \
+    /etc/meshgate-hub/addons/9ca8ce89611a6070d13c107bbde4facdc448d03bf6a25cba8dc788eb99545a18
 # On one of the hub's servers (ONTO_NODE) the same MeshGate version already
 # runs: leave its programs and services, and so its tunnels, untouched.
 if [[ "$ONTO_NODE" == 0 ]]; then

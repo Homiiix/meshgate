@@ -225,6 +225,30 @@ More: [ARCHITECTURE](docs/ARCHITECTURE.md) · [GROUPS](docs/GROUPS.md) ·
 [TESTING](docs/testing.md) · [CHANGELOG](CHANGELOG.md) ·
 [CONTRIBUTING](CONTRIBUTING.md)
 
+## Credits
+
+MeshGate is a **fork** of C-Tunnel and contains code from BackPack. The add-ons
+are **not** forks: they are the authors' own unmodified programs, downloaded
+when a tunnel needs them.
+
+| Project | Author | Licence | In MeshGate |
+|---|---|---|---|
+| [C-Tunnel](https://github.com/CIAUB/C-Tunnel) | CIAUB | AGPL-3.0 | MeshGate is a fork of it |
+| [BackPack](https://github.com/AminMGMT/BackPack) | Amin Mohammadi (AminMGMT) | AGPL-3.0 | ported code, and an add-on |
+| [Backhaul](https://github.com/Musixal/Backhaul) | Musixal | AGPL-3.0 | add-on |
+| [frp](https://github.com/fatedier/frp) | fatedier | Apache-2.0 | add-on |
+| [rathole](https://github.com/rathole-org/rathole) | rapiz1 and contributors | Apache-2.0 | add-on |
+| [chisel](https://github.com/jpillora/chisel) | Jaime Pillora | MIT | add-on |
+| [gost](https://github.com/go-gost/gost) | ginuerzh | MIT | add-on |
+| [Hysteria 2](https://github.com/apernet/hysteria) | Toby and apernet | MIT | add-on |
+| [pingtunnel](https://github.com/esrrhs/pingtunnel) | zhao xin (esrrhs) | MIT | add-on |
+| [udp2raw](https://github.com/wangyu-/udp2raw) | Yu Wang (wangyu-) | MIT | add-on |
+| [paqet](https://github.com/hanselime/paqet) | hanselime | MIT | add-on |
+| [Xray-core](https://github.com/XTLS/Xray-core) | XTLS (Project X) | MPL-2.0 | add-on |
+| [WaterWall](https://github.com/radkesvat/WaterWall) | radkesvat | MPL-2.0 | add-on |
+
+Versions, conditions and the Go modules: [Credits and licences](docs/THIRD-PARTY.md).
+
 ## License
 
 MeshGate is free software under [AGPL-3.0](LICENSE). See [NOTICE](NOTICE) for the attribution and trademark terms.

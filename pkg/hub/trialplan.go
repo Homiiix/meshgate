@@ -321,14 +321,11 @@ var trialConflicts = func() map[string][]string {
 		// One or two ports per forward from the tunnel port up, or firewall
 		// rules for everything from the peer.
 		"alone rawtcp": "udp2raw",
-		"alone icmp":   "backhaul-ipx-icmp",
-		"alone ipip":   "backhaul-ipx-ipip",
-		"alone gre":    "backhaul-ipx-gre",
-		"alone":        "waterwall backhaul-ipx-udp backhaul-ipx-tcp backhaul-ipx-bip",
+		"alone":        "waterwall",
 		"": "wireguard quic-v1 srtp-direct wg-stealth rudp-fec dnscrypt-udp ntp-direct openvpn-dco stealth-tcp stealth-ws " +
 			"tcp tcpmux ws wsmux wss wssmux udp udpmux quic-datagram game-udp game-fec game-dup game-kcp game-dtls " +
 			"frp rathole chisel gost hysteria2 backpack backpack-kcp backpack-wss xray " +
-			"backhaul backhaul-tcpmux backhaul-ws backhaul-wss backhaul-wsmux backhaul-wssmux backhaul-xtcpmux backhaul-xwsmux backhaul-tun",
+			"backhaul backhaul-tcpmux backhaul-ws backhaul-wss backhaul-wsmux backhaul-wssmux backhaul-udp",
 	} {
 		for _, m := range strings.Fields(methods) {
 			out[m] = strings.Fields(keys)

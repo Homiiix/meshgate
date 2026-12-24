@@ -512,7 +512,7 @@ func (h *Hub) validate(s *PairSpec, existingID string) error {
 	}
 	m, ok := catalog.LookupMethod(s.Method)
 	if !ok {
-		return fmt.Errorf("unknown method %q", s.Method)
+		return catalog.UnknownMethodError(s.Method)
 	}
 	if m.Legacy {
 		return fmt.Errorf("method %q is not available for new tunnels", s.Method)

@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.14.0]
+
+### Backhaul: the public version only
+
+- **The closed-source Backhaul build is gone.** Versions 2.7.0 to 2.13.0 contained a modified copy of a proprietary Backhaul program. MeshGate had no right to distribute it, and it should not have been there. It is removed from MeshGate, and those releases are withdrawn. Updating also deletes the copies kept on your servers.
+- **MeshGate now runs the public [Backhaul](https://github.com/Musixal/Backhaul) 0.7.2 by Musixal** (AGPL-3.0): the author's own release file, checked against its published SHA-256 and downloaded when first used, like the other add-ons. It runs on arm64 too.
+- **Removed methods**, because the public Backhaul does not have them: `backhaul-anytls`, `backhaul-xtcpmux`, `backhaul-xwsmux`, `backhaul-tun` and `backhaul-ipx-icmp`, `-ipip`, `-udp`, `-tcp`, `-gre`, `-bip`. A tunnel that uses one **stops working after the update**: edit it and choose another method, for example `backhaul-wssmux`.
+- **New: `backhaul-udp`**, Backhaul's UDP transport, for UDP forwards only.
+- `backhaul`, `-tcpmux`, `-ws`, `-wss`, `-wsmux` and `-wssmux` stay. **Update both servers of such a tunnel**: the two versions do not understand each other.
+
+### Credits
+
+- [Credits and licences](docs/THIRD-PARTY.md) names the author, licence and conditions of every project MeshGate is based on, runs or contains. The licence texts of the Go modules are in `THIRD_PARTY_LICENSES` and in the offline bundles.
+
 ## [2.13.0]
 
 ### Users on one IP, the tunnel on another
@@ -165,7 +179,7 @@
 ### New add-on methods
 
 - **Backhaul** reverse tunnel methods for Kharej → Iran port forwards: `backhaul` (TCP with UDP-over-TCP, so one forward carries both protocols), `backhaul-tcpmux`, `backhaul-ws`, `backhaul-wss` (TLS), `backhaul-wsmux`, `backhaul-wssmux` (TLS + mux) and `backhaul-anytls` (TLS with a configurable SNI, default `www.digikala.com`). The Backhaul TUN/IPX and xtcpmux/xwsmux modes are not included yet.
-- These methods ran a closed-source build of Backhaul that MeshGate had no right to distribute. It was removed in 2.14.0.
+- These methods ran a closed-source build of Backhaul that MeshGate had no right to distribute. It was removed in 2.14.0, and the releases that contained it were withdrawn.
 - Backhaul options follow MeshGate's existing settings: the performance profile maps to Backhaul tuning and buffer profiles, `Send Real Client IP` enables PROXY protocol where the transport supports it, and only AnyTLS exposes the SNI field.
 - Backhaul is linux/amd64 only.
 
